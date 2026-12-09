@@ -7,7 +7,7 @@ import { toast, zestBurst } from '../lib/ui.js';
 import { offerS3, segPath } from './login.js';
 import { GAMES, SHOP_BY_ID, s3TitlesFor } from '../data/catalog.js';
 import { avatarSvg } from '../lib/people.js';
-import { isOpen } from '../lib/features.js';
+import { isOpen, isPrelaunch } from '../lib/features.js';
 import { TEAMS } from '../data/network.js';
 
 const BG = [
@@ -25,7 +25,7 @@ export default {
     const me = store.me;
     el.innerHTML = `<div class="page" style="gap:28px">
       <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">Pomel Wrapped</span><h1 class="h2">Ta saison <b>en résumé.</b></h1></div>
-      <div class="pills"><a class="pill ${season === 's4' ? 'on' : ''}" href="#/wrapped/s4">Saison 4</a><a class="pill ${season === 's3' ? 'on' : ''}" href="#/wrapped/s3">Saison 3</a></div></div>
+      ${isPrelaunch() ? '' : `<div class="pills"><a class="pill ${season === 's4' ? 'on' : ''}" href="#/wrapped/s4">Saison 4</a><a class="pill ${season === 's3' ? 'on' : ''}" href="#/wrapped/s3">Saison 3</a></div>`}</div>
       <div data-host></div>
     </div>`;
     const host = el.querySelector('[data-host]');

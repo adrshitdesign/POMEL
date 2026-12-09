@@ -48,8 +48,8 @@ export default {
           'Passe chaque jour : ta série grimpe, et les bonus avec.',
           streak.claimed_today ? '<div class="tag leaf" style="height:40px;justify-content:center;font-size:12px">À demain</div>' : '<button class="btn btn-pink" data-streak-claim>Valider aujourd’hui</button>'),
         card('user', 'var(--sky)', 'TON PROFIL', 'Prépare <b>ton arrivée</b>',
-          me.s3 ? 'Dessine ton avatar avant l’ouverture.' : 'Dessine ton avatar, et relie ton compte de la saison 3 si tu jouais l’an dernier.',
-          `<div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn btn-ghost" href="#/profil">${icon('edit')}Mon profil</a>${me.s3 ? '' : `<button class="btn btn-ghost" data-s3>${icon('star')}Relier S3</button>`}</div>`),
+          me.s3 ? 'Dessine ton avatar avant l’ouverture, et revois ta saison 3 en attendant.' : 'Dessine ton avatar, et relie ton compte de la saison 3 si tu jouais l’an dernier.',
+          `<div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn btn-ghost" href="#/profil">${icon('edit')}Mon profil</a>${me.s3 ? `<a class="btn btn-ghost" href="#/wrapped/s3">${icon('wrapped')}Mon Wrapped S3</a>` : `<button class="btn btn-ghost" data-s3>${icon('star')}Relier S3</button>`}</div>`),
       ].join('');
       box.querySelector('[data-streak-claim]')?.addEventListener('click', async () => {
         const r = await act('streak_claim').catch(() => null);

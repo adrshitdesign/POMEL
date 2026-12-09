@@ -200,7 +200,7 @@ async function route() {
   const lock = lockedFeatureForRoute(name);
   // Avant le lancement, ou nouveauté pas encore ouverte : retour à l'accueil, sans rien dévoiler
   // (les admins gardent la page « Bientôt » pour savoir où on en est)
-  if (!routeAllowed(name) || (lock && !seesAll()) || (name === 'saison' && !seesAll())) {
+  if (!routeAllowed(name, arg) || (lock && !seesAll()) || (name === 'saison' && !seesAll())) {
     clearTimeout(slow);
     if (name !== 'accueil') { location.replace('#/accueil'); return; }
   }

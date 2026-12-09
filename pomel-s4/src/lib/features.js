@@ -43,7 +43,8 @@ export function msToLaunch() {
 }
 export const isPrelaunch = () => features.loaded && msToLaunch() > 0 && !seesAll();
 export const PRELAUNCH_ROUTES = ['accueil', 'roulette', 'profil', 'regles'];
-export const routeAllowed = (name) => !isPrelaunch() || PRELAUNCH_ROUTES.includes(name);
+// Le Wrapped de la saison 3 reste visible avant l'ouverture (celui de la S4 n'a encore rien à raconter)
+export const routeAllowed = (name, arg = null) => !isPrelaunch() || PRELAUNCH_ROUTES.includes(name) || (name === 'wrapped' && arg === 's3');
 
 // Les nouveautés dans l'ordre où elles arrivent, avec leur état
 export function roadmap() {
