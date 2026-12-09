@@ -1,0 +1,1440 @@
+// ═══════════════════════════════════════════════════════════
+// SERVEUR DÉMO — tourne dans le navigateur (localStorage).
+// Mêmes noms de fonctions et mêmes règles que les fonctions SQL
+// Supabase (supabase/schema.sql). Sert au mode démo et aux tests.
+// ═══════════════════════════════════════════════════════════
+import {
+  SHOP_BY_ID, GROUP_SHOP_BY_ID, ROULETTE_PRIZES, STREAK_REWARDS, GIFT_MAX, GAMES, gameReward, WEEKLY_PRIZES, WEEKLY_CONSOLATION,
+  BP_GAMES, bpThreshold, BP_REWARD, BP_REROLL_COST, PFC_WINS, PFC_REWARD, QUETE_MAX, MISSION_MAX, BET_ODDS, S3_LINK_REWARD, s3TitlesFor, SHOP, bpThemeFor } from '../data/catalog.js';
+import { STATIONS, EDGES, TEAMS, TEAM_IDS, ACTIONS_PER_DAY, MAX_STRENGTH, INCIDENTS, adjacency, LINES } from '../data/network.js';
+import { FEATURES, FEATURE_BY_ID, COLLECTIVE_EXCLUDED } from '../data/roadmap.js';
+import { rouletteOpenNow, rollPrize, dayKey, weekKey, daysBetween, seeded, bpGameFor } from './rules.js';
+
+const KEY = 'pomel-s4-demo-v2';
+const uid = (p = '') => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const nowIso = () => new Date().toISOString();
+const err = (msg) => { const e = new Error(msg); e.userFacing = true; throw e; };
+const ensure = (c, msg) => { if (!c) err(msg); };
+const clampInt = (v, a, b) => Math.max(a, Math.min(b, Math.floor(Number(v) || 0)));
+
+let DB = null;
+function load() {
+  if (DB) return DB;
+  try { DB = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { DB = null; }
+  if (!DB || !DB.v) DB = seed();
+  return DB;
+}
+let saveT;
+function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch {} }, 60); }
+export function resetDemo() { localStorage.removeItem(KEY); DB = null; load(); save(); }
+
+async function hash(pw) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pomel-s4|' + pw));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// ── Modèle ──────────────────────────────────────
+function newUser(pseudo, pwHash) {
+  return {
+    id: uid('u'), pseudo, pw: pwHash, created_at: nowIso(), balance: 0, total_earned: 0, total_spent: 0,
+    avatar: null, bio: '', owned: [], custom_titles: {}, equip: { title: null, name: null, banner: null, badge: null },
+    group_id: null, team: null, streak: { days: 0, last: null }, last_spin: null, last_gift: null,
+    bp: { palier: 0, last_done: null, today: null }, s3: null, pfc_last: null, mission_day: null, hotel_day: null,
+    jardin: { seeds: 0, stock: 0, upgrades: {}, last_sync: Date.now(), clicks: 0 }, scores: {}, earn_day: {},
+    conquete: { day: null, used: 0, captures: 0, reinforce: 0 }, stats: { spins: 0, games: 0, bets_won: 0, quetes_done: 0 },
+  };
+}
+const userById = (id) => load().users[id];
+function pub(u) {
+  if (!u) return null;
+  const g = u.group_id ? DB.groups.find((x) => x.id === u.group_id) : null;
+  return {
+    id: u.id, pseudo: u.pseudo, avatar: u.avatar, bio: u.bio, equip: u.equip, title: titleName(u, u.equip.title),
+    group: g ? { id: g.id, name: g.name } : null, team: u.team, balance: u.balance, total_earned: u.total_earned,
+    created_at: u.created_at, bp_palier: u.bp.palier, streak_days: streakDays(u), veteran: !!u.s3, bot: !!u.bot,
+    status: u.mood && u.mood.day === dayKey() ? { emoji: u.mood.emoji, text: u.mood.text } : null, showcase: u.showcase || [], last_game: u.last_game || null,
+    online: !!u.last_seen && Date.now() - Date.parse(u.last_seen) < 5 * 6e4 || (u.bot && (u.id.charCodeAt(u.id.length - 1) + new Date().getHours()) % 3 === 0),
+  };
+}
+function titleName(u, id) {
+  if (!id) return null;
+  if (id.startsWith('c_')) return u.custom_titles[id] || null;
+  return SHOP_BY_ID[id]?.name || null;
+}
+function streakDays(u) {
+  if (!u.streak.last) return 0;
+  const gap = daysBetween(u.streak.last, dayKey());
+  return gap > 1 ? 0 : u.streak.days;
+}
+function credit(u, amount, type, label, meta) {
+  amount = Math.round(amount);
+  if (amount < 0) ensure(u.balance + amount >= 0, `Solde insuffisant : il te faut ${(-amount).toLocaleString('fr-FR')} Pomels.`);
+  u.balance += amount;
+  if (amount > 0) u.total_earned += amount; else u.total_spent += -amount;
+  DB.tx.unshift({ id: uid('t'), user_id: u.id, amount, type, label, meta: meta || null, at: nowIso() });
+  if (DB.tx.length > 4000) DB.tx.length = 4000;
+  return u.balance;
+}
+// ── Feuille de route (mêmes règles que _feature_open en SQL) ──
+const DAY_MS = 86400000;
+function meta() {
+  if (!DB.meta) DB.meta = { launch_at: nowIso(), forced: {}, announced: [], shift_days: 0 };
+  return DB.meta;
+}
+const featNow = () => Date.now() + (meta().shift_days || 0) * DAY_MS;
+function collective() {
+  const t0 = Date.parse(meta().launch_at);
+  return DB.tx.reduce((s, t) => (t.amount > 0 && Date.parse(t.at) >= t0 && !COLLECTIVE_EXCLUDED.includes(t.type) ? s + t.amount : s), 0) + (meta().bonus || 0);
+}
+function featureOpen(id, coll = null) {
+  const f = FEATURE_BY_ID[id];
+  if (!f) return true;
+  const forced = meta().forced[id];
+  if (typeof forced === 'boolean') return forced;
+  if (f.after && !featureOpen(f.after, coll)) return false;
+  if (featNow() >= Date.parse(meta().launch_at) + f.day * DAY_MS) return true;
+  return (coll ?? collective()) >= f.goal;
+}
+function need(id) { if (!featureOpen(id)) err(`${FEATURE_BY_ID[id].name} n’est pas encore ouvert. Patience, ça arrive.`); }
+const GATE = {
+  quete_create: 'quetes', quete_respond: 'quetes', quete_done: 'quetes', quete_validate: 'quetes',
+  mission_create: 'quetes', mission_accept: 'quetes', mission_complete: 'quetes', mission_validate: 'quetes',
+  bp_reroll: 'battlepass', carriere_submit: 'carriere', bet_create: 'paris', bet_place: 'paris',
+  pokepom_reward: 'pokepom', pokepom_spend: 'pokepom', kv_set: 'pokepom',
+  pokepom_feed: 'pokepom', pokepom_raid: 'pokepom', pokepom_raid_hit: 'pokepom', pokepom_raid_claim: 'pokepom', pokepom_challenges_done: 'pokepom',
+  pokepom_trade_offer: 'pokepom', pokepom_trade_answer: 'pokepom', pokepom_trade_cancel: 'pokepom', pokepom_trade_claim: 'pokepom', pokepom_trades: 'pokepom',
+  group_create: 'groupes', group_join: 'groupes', group_donate: 'groupes', group_buy: 'groupes',
+  pfc_challenge: 'pfc', pfc_respond: 'pfc', hotel_create: 'hotel', hotel_buy: 'hotel', conquete_action: 'conquete',
+  marche_sell: 'marche_noir', marche_request: 'marche_noir', marche_respond: 'marche_noir',
+  jardin_sync: 'verger', jardin_upgrade: 'verger', jardin_exchange: 'verger', orchard_plant: 'verger',
+};
+function featuresState(u) {
+  const m = meta(), coll = collective(), t0 = Date.parse(m.launch_at);
+  const list = FEATURES.map((f) => {
+    const open = featureOpen(f.id, coll);
+    if (open && !m.announced.includes(f.id)) { m.announced.push(f.id); feed('feature', null, `${f.name} : c’est ouvert !`); }
+    return { id: f.id, open, opens_at: new Date(t0 + f.day * DAY_MS).toISOString(), goal: f.goal, forced: typeof m.forced[f.id] === 'boolean' ? m.forced[f.id] : null };
+  });
+  return { launch_at: m.launch_at, now: new Date(featNow()).toISOString(), collective: coll, features: list, is_admin: !!u?.is_admin, demo: true, shift_days: m.shift_days || 0, eco: eco() };
+}
+
+function feed(kind, actor, text, extra = {}) {
+  const item = { id: uid('f'), kind, actor_id: actor?.id || null, actor: actor?.pseudo || 'Pomel', text, at: nowIso(), ...extra };
+  DB.feed.unshift(item);
+  if (DB.feed.length > 300) DB.feed.length = 300;
+  emit('feed', item);
+}
+const listeners = new Set();
+export function onRealtime(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+function emit(channel, payload) { setTimeout(() => listeners.forEach((fn) => fn(channel, payload)), 0); }
+
+function meView(u) {
+  const today = dayKey();
+  return {
+    ...pub(u), is_admin: !!u.is_admin, owned: u.owned, custom_titles: u.custom_titles, streak: { days: streakDays(u), last: u.streak.last, claimed_today: u.streak.last === today },
+    can_spin: u.last_spin !== today && rouletteOpenNow(), spun_today: u.last_spin === today, gift_today: u.last_gift === today,
+    bp: u.bp, s3: u.s3, total_spent: u.total_spent, pfc_today: u.pfc_last === today, mission_today: u.mission_day === today,
+    hotel_today: u.hotel_day === today, stats: u.stats,
+  };
+}
+
+// ── Rotations quotidiennes / hebdo ─────────────
+function tick() {
+  const wk = weekKey();
+  if (DB.week !== wk) {
+    const prev = DB.week;
+    DB.week = wk;
+    if (prev) payWeekly(prev);
+  }
+  const d = dayKey();
+  if (DB.conquete.day !== d) conqueteRoll(d);
+}
+function payWeekly(prevWeek) {
+  for (const g of Object.keys(GAMES)) {
+    const rows = Object.values(DB.users).map((u) => ({ u, s: u.scores[g]?.week === prevWeek ? u.scores[g].week_best : 0 })).filter((r) => r.s > 0).sort((a, b) => b.s - a.s);
+    rows.forEach((r, i) => credit(r.u, i < 3 ? WEEKLY_PRIZES[i] : WEEKLY_CONSOLATION, 'weekly', `Classement hebdo ${GAMES[g].name} — #${i + 1}`));
+  }
+  // Verger
+  const counts = {};
+  (DB.orchard.trees || []).filter((t) => t.week === prevWeek).forEach((t) => (counts[t.user_id] = (counts[t.user_id] || 0) + 1));
+  Object.entries(counts).sort((a, b) => b[1] - a[1]).forEach(([id, n], i) => { const u = userById(id); if (u) credit(u, i < 3 ? WEEKLY_PRIZES[i] : WEEKLY_CONSOLATION, 'weekly', `Verger — #${i + 1} (${n} arbres)`); });
+  DB.orchard.trees = (DB.orchard.trees || []).filter((t) => t.week !== prevWeek);
+}
+
+// ── Accès aux jeux ─────────────────────────────
+const eco = () => ({ gain: 1, shop: 1, daily_total: 0, ...(meta().eco || {}) });
+const isDouble = (game) => (DB.events || []).some((e) => e.kind === 'double' && Date.now() >= Date.parse(e.starts_at) && Date.now() <= Date.parse(e.ends_at) && (!e.game || e.game === game));
+const shopPrice = (it) => Math.ceil((it.price * Math.min(5, Math.max(0.1, eco().shop))) / 50) * 50;
+function earnToday(u, game, amount) {
+  const d = dayKey(), E = eco();
+  if (!u.earn_day || u.earn_day.day !== d) u.earn_day = { day: d };
+  let cap = GAMES[game]?.cap ?? (game === 'pokepom' ? 5000 : 3000);
+  let mult = Math.min(3, Math.max(0.1, E.gain));
+  if (isDouble(game)) { mult *= 2; cap *= 2; }
+  amount = Math.round(amount * mult);
+  const already = u.earn_day[game] || 0;
+  let give = Math.max(0, Math.min(amount, cap - already));
+  const total = u.earn_day._total || 0;
+  if (E.daily_total > 0) give = Math.max(0, Math.min(give, E.daily_total - total));
+  u.earn_day[game] = already + give; u.earn_day._total = total + give;
+  return give;
+}
+// Événements : tournoi du vendredi automatique, clôture et versement des prix
+function eventsTick() {
+  DB.events = DB.events || [];
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  const fri = new Date(d); fri.setDate(d.getDate() + ((5 - (d.getDay() || 7) + 7) % 7));
+  const key = 'fri-' + fri.toISOString().slice(0, 10);
+  if (!DB.events.some((e) => e.auto === key)) {
+    const wk = Math.floor((fri - new Date(fri.getFullYear(), 0, 1)) / (7 * 864e5));
+    DB.events.push({ id: (DB.events.at(-1)?.id || 0) + 1, kind: 'tournoi', title: 'Tournoi du vendredi', game: ['snake', 'tetris', 'g2048', 'flappy', 'rer'][wk % 5], starts_at: fri.toISOString(), ends_at: new Date(+fri + 864e5 - 1000).toISOString(), prize: 3000, auto: key, settled: false, scores: {} });
+  }
+  DB.events.filter((e) => !e.settled && Date.parse(e.ends_at) < Date.now()).forEach((e) => {
+    if (e.kind === 'tournoi') {
+      Object.entries(e.scores || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).forEach(([uid, best], i) => {
+        const u = userById(uid); if (!u) return;
+        credit(u, Math.round(e.prize * [1, 0.6, 0.35][i]), 'event', `${e.title} — ${i + 1}${i ? 'e' : 'er'}`);
+        notify(uid, 'event', `${e.title} : tu finis ${i + 1}${i ? 'e' : 'er'} !`, '#/accueil');
+        if (!i) feed('event', u, `remporte « ${e.title} » avec ${best.toLocaleString('fr-FR')}.`);
+      });
+    } else if (e.kind === 'objectif') {
+      const inWin = DB.tx.filter((t) => t.amount > 0 && Date.parse(t.at) >= Date.parse(e.starts_at) && Date.parse(t.at) <= Date.parse(e.ends_at));
+      if (inWin.filter((t) => !COLLECTIVE_EXCLUDED.includes(t.type)).reduce((a, t) => a + t.amount, 0) >= e.goal) {
+        [...new Set(inWin.map((t) => t.user_id))].forEach((uid) => { const u = userById(uid); if (u) credit(u, e.prize, 'event', `${e.title} — objectif atteint`); });
+        feed('event', null, `L’étage a atteint l’objectif « ${e.title} » : ${e.prize.toLocaleString('fr-FR')} Pomels pour chaque participant !`);
+      }
+    }
+    e.settled = true;
+  });
+}
+function eventView(e, me) {
+  const live = Date.now() >= Date.parse(e.starts_at) && Date.now() <= Date.parse(e.ends_at);
+  return { id: e.id, kind: e.kind, title: e.title, game: e.game, starts_at: e.starts_at, ends_at: e.ends_at, goal: e.goal, prize: e.prize, auto: !!e.auto, live, ended: Date.parse(e.ends_at) < Date.now(),
+    top: e.kind === 'tournoi' ? Object.entries(e.scores || {}).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([uid, best]) => ({ player: pub(userById(uid)), best })) : null,
+    mine: e.kind === 'tournoi' ? (e.scores || {})[me.id] ?? null : null,
+    progress: e.kind === 'objectif' ? DB.tx.filter((t) => t.amount > 0 && Date.parse(t.at) >= Date.parse(e.starts_at) && Date.parse(t.at) <= Math.min(Date.now(), Date.parse(e.ends_at)) && !COLLECTIVE_EXCLUDED.includes(t.type)).reduce((a, t) => a + t.amount, 0) : null };
+}
+
+// ── Battle Pass ────────────────────────────────
+function bpToday(u) {
+  const d = dayKey();
+  if (!u.bp.today || u.bp.today.day !== d) {
+    const game = bpGameFor(u.id, d, 0);
+    u.bp.today = { day: d, game, threshold: bpThreshold(game, u.bp.palier + 1), done: u.bp.last_done === d, rerolls: 0 };
+  }
+  return u.bp.today;
+}
+function bpCheck(u, game, score) {
+  const t = bpToday(u);
+  if (t.done || t.game !== game || u.bp.palier >= 100 || score < t.threshold) return null;
+  t.done = true;
+  u.bp.last_done = t.day;
+  u.bp.palier += 1;
+  credit(u, BP_REWARD, 'battlepass', `Battle Pass — palier ${u.bp.palier}`);
+  const unlocked = SHOP.filter((i) => i.bp === u.bp.palier).map((i) => i.id);
+  unlocked.forEach((id) => { if (!u.owned.includes(id)) u.owned.push(id); });
+  if (u.bp.palier % 10 === 0) feed('bp', u, `a atteint le palier ${u.bp.palier} du Battle Pass.`);
+  // thème du mois : 5 paliers → titre du mois, 10 → bannière de saison, 20 → cadre de saison
+  const d = new Date(), mk = d.toISOString().slice(0, 7), th = bpThemeFor(d);
+  const n = (u.bp.month?.key === mk ? u.bp.month.n : 0) + 1;
+  u.bp.month = { key: mk, n };
+  const give = { 5: `bpm_t${String(th.month + 1).padStart(2, '0')}`, 10: `bpm_${th.id}_b`, 20: `bpm_${th.id}_f` }[n];
+  if (give && !u.owned.includes(give)) { u.owned.push(give); unlocked.push(give); }
+  return { palier: u.bp.palier, unlocked };
+}
+
+// ── Conquête ───────────────────────────────────
+function conqueteRoll(d) {
+  const C = DB.conquete;
+  // points du jour précédent
+  if (C.day) {
+    const days = Math.max(1, Math.min(7, daysBetween(C.day, d)));
+    for (const t of TEAM_IDS) C.points[t] = (C.points[t] || 0) + days * Object.values(C.stations).filter((s) => s.team === t).length;
+  }
+  C.day = d;
+  const r = seeded('incident|' + d);
+  const inc = INCIDENTS[Math.floor(r() * INCIDENTS.length)];
+  const lineIds = Object.keys(LINES);
+  const line = lineIds[Math.floor(r() * lineIds.length)];
+  let frozen = null;
+  if (inc.kind === 'colis') {
+    const onLine = STATIONS.filter((s) => s.lines.includes(line));
+    frozen = onLine.sort((a, b) => (C.stations[b.id]?.strength || 0) - (C.stations[a.id]?.strength || 0))[0]?.id;
+  }
+  C.incident = { ...inc, line: inc.kind === 'calme' ? null : line, frozen };
+}
+function assignTeam(u) {
+  if (u.team) return u.team;
+  const counts = Object.fromEntries(TEAM_IDS.map((t) => [t, 0]));
+  Object.values(DB.users).forEach((x) => { if (x.team) counts[x.team]++; });
+  u.team = TEAM_IDS.slice().sort((a, b) => counts[a] - counts[b] || (Math.random() - 0.5))[0];
+  feed('conquete', u, `a rejoint ${TEAMS[u.team].name}.`);
+  return u.team;
+}
+
+// ── Tous les appels ────────────────────────────
+const H = {
+  me: (ctx) => { bpToday(ctx.me); return meView(ctx.me); },
+  features_state: (ctx) => featuresState(ctx.me),
+  admin_feature: (ctx, { id, mode }) => {
+    ensure(ctx.me.is_admin, 'Réservé aux admins.');
+    ensure(FEATURE_BY_ID[id], 'Fonctionnalité inconnue.');
+    if (mode === 'open') meta().forced[id] = true; else if (mode === 'closed') meta().forced[id] = false; else delete meta().forced[id];
+    return featuresState(ctx.me);
+  },
+  admin_launch: (ctx, { at }) => { ensure(ctx.me.is_admin, 'Réservé aux admins.'); meta().launch_at = at || nowIso(); meta().shift_days = 0; return featuresState(ctx.me); },
+  // Démo seulement : avancer le calendrier, simuler des gains collectifs
+  demo_shift: (ctx, { days = 0, bonus = 0 }) => { ensure(ctx.me.is_admin, 'Réservé aux admins.'); meta().shift_days = Math.max(0, (meta().shift_days || 0) + days); meta().bonus = Math.max(0, (meta().bonus || 0) + bonus); return featuresState(ctx.me); },
+  admin_stats: (ctx) => {
+    adminOnly(ctx.me); const day = dayKey(), U = Object.values(DB.users), since = (d) => (x) => x.at && Date.parse(x.at) >= d;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const byKind = {}; DB.tx.filter((t) => t.amount > 0 && Date.parse(t.at) >= Date.now() - 7 * 864e5).forEach((t) => { byKind[t.type] = (byKind[t.type] || 0) + t.amount; });
+    return { players: U.length, active_today: U.filter((u) => u.last_seen && Date.parse(u.last_seen) >= +today).length, active_week: U.filter((u) => u.last_seen && Date.parse(u.last_seen) >= Date.now() - 7 * 864e5).length,
+      banned: U.filter((u) => u.banned).length, money: U.reduce((a, u) => a + u.balance, 0), earned_today: DB.tx.filter((t) => t.amount > 0 && since(+today)(t)).reduce((a, t) => a + t.amount, 0),
+      messages_today: DB.chat.filter(since(+today)).length, flags_week: (DB.flags || []).filter((f) => Date.parse(f.at) >= Date.now() - 7 * 864e5).length, by_kind: byKind, day };
+  },
+  admin_users: (ctx, { q = '' }) => { adminOnly(ctx.me); return Object.values(DB.users).filter((u) => !q || u.pseudo.toLowerCase().includes(String(q).toLowerCase())).sort((a, b) => a.pseudo.localeCompare(b.pseudo)).map((u) => ({ ...pub(u), banned: !!u.banned, is_admin: !!u.is_admin, last_seen: u.last_seen, flags: (DB.flags || []).filter((f) => f.user_id === u.id).length })); },
+  admin_adjust: (ctx, { user, amount, reason }) => {
+    adminOnly(ctx.me); const t = userById(user); ensure(t, 'Joueur introuvable.');
+    amount = Math.round(Number(amount) || 0); ensure(amount && Math.abs(amount) <= 1e6, 'Montant invalide.'); ensure(String(reason || '').trim().length >= 3, 'Indique une raison.');
+    credit(t, amount, 'admin', `Ajustement de l’équipe — ${String(reason).slice(0, 60)}`);
+    adminLog(ctx.me, t, 'solde', `${amount} · ${String(reason).slice(0, 120)}`);
+    notify(t.id, 'admin', `L’équipe a ajusté ton solde de ${amount.toLocaleString('fr-FR')} Pomels : ${String(reason).slice(0, 80)}`, '#/banque');
+    return { balance: t.balance };
+  },
+  admin_ban: (ctx, { user, on }) => { adminOnly(ctx.me); const t = userById(user); ensure(t && t.id !== ctx.me.id, 'Pas sur toi-même.'); t.banned = !!on; adminLog(ctx.me, t, on ? 'suspension' : 'levée de suspension'); return { banned: !!on }; },
+  admin_set_admin: (ctx, { user, on }) => { adminOnly(ctx.me); const t = userById(user); ensure(t && t.id !== ctx.me.id, 'Pas sur toi-même.'); t.is_admin = !!on; adminLog(ctx.me, t, on ? 'admin donné' : 'admin retiré'); return { is_admin: !!on }; },
+  admin_chat: (ctx, { channel = null }) => { adminOnly(ctx.me); return DB.chat.filter((m) => !channel || m.channel === channel).slice(-80).reverse().map((m) => ({ id: m.id, channel: m.channel, text: m.text, at: m.at, deleted: !!m.deleted, author: pub(userById(m.user_id)) })); },
+  admin_chat_delete: (ctx, { id }) => { adminOnly(ctx.me); const m = DB.chat.find((x) => String(x.id) === String(id)); ensure(m, 'Message introuvable.'); m.deleted = true; m.text = ''; m.drawing = null; adminLog(ctx.me, userById(m.user_id), 'message supprimé', m.channel); return { ok: true }; },
+  admin_flags: (ctx) => { adminOnly(ctx.me); return { flags: (DB.flags || []).slice(0, 60).map((f) => ({ ...f, player: pub(userById(f.user_id)) })), log: (DB.adminLog || []).slice(0, 40).map((l) => ({ ...l, admin: pub(userById(l.admin_id)), target: l.target_id ? pub(userById(l.target_id)) : null })) }; },
+  events_list: (ctx) => { eventsTick(); return (DB.events || []).filter((e) => Date.parse(e.ends_at) > Date.now() - 864e5 && Date.parse(e.starts_at) < Date.now() + 7 * 864e5).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at)).map((e) => eventView(e, ctx.me)); },
+  admin_event_create: (ctx, { kind, title, game = null, starts, ends, goal = null, prize = 0 }) => {
+    adminOnly(ctx.me);
+    ensure(['double', 'tournoi', 'objectif'].includes(kind), 'Type d’événement inconnu.');
+    ensure(String(title || '').trim().length >= 3, 'Donne un titre.');
+    ensure(kind !== 'tournoi' || GAMES[game], 'Choisis un jeu pour le tournoi.');
+    ensure(kind !== 'objectif' || (goal || 0) >= 1000, 'Objectif trop petit.');
+    ensure(starts && ends && Date.parse(ends) > Date.parse(starts), 'Dates invalides.');
+    DB.events = DB.events || [];
+    const e = { id: (DB.events.at(-1)?.id || 0) + 1, kind, title: String(title).trim().slice(0, 60), game: game || null, starts_at: new Date(starts).toISOString(), ends_at: new Date(ends).toISOString(), goal, prize: clampInt(prize, 0, 100000), auto: null, settled: false, scores: {} };
+    DB.events.push(e); adminLog(ctx.me, null, 'événement créé', e.title); feed('event', null, `Nouvel événement : « ${e.title} ».`);
+    return eventView(e, ctx.me);
+  },
+  admin_event_delete: (ctx, { id }) => { adminOnly(ctx.me); DB.events = (DB.events || []).filter((e) => e.id !== id || e.settled); adminLog(ctx.me, null, 'événement supprimé', String(id)); return true; },
+  admin_economy: (ctx) => {
+    adminOnly(ctx.me);
+    const days = {}; DB.tx.filter((t) => Date.now() - Date.parse(t.at) < 14 * 864e5).forEach((t) => { const d = t.at.slice(0, 10); days[d] = days[d] || { day: d, in: 0, out: 0 }; if (t.amount > 0) days[d].in += t.amount; else days[d].out -= t.amount; });
+    const bal = Object.values(DB.users).map((u) => u.balance).sort((a, b) => a - b);
+    const sinks = {}; DB.tx.filter((t) => t.amount < 0 && Date.now() - Date.parse(t.at) < 7 * 864e5).forEach((t) => { sinks[t.type] = (sinks[t.type] || 0) - t.amount; });
+    return { eco: eco(), days: Object.values(days).sort((a, b) => a.day.localeCompare(b.day)), median: bal[Math.floor(bal.length / 2)] || 0, richest: Object.values(DB.users).sort((a, b) => b.balance - a.balance).slice(0, 5).map((u) => ({ player: pub(u) })), sinks };
+  },
+  admin_eco: (ctx, { gain = 1, shop = 1, daily_total = 0 }) => {
+    adminOnly(ctx.me);
+    meta().eco = { gain: Math.min(2, Math.max(0.25, Number(gain) || 1)), shop: Math.min(3, Math.max(0.25, Number(shop) || 1)), daily_total: clampInt(daily_total, 0, 1e6) };
+    adminLog(ctx.me, null, 'économie', JSON.stringify(meta().eco)); return meta().eco;
+  },
+  inbox_list: (ctx) => { const items = (DB.inbox || []).filter((n) => n.user_id === ctx.me.id).slice(0, 30); return { items, unread: items.filter((n) => !n.read).length }; },
+  inbox_read: (ctx) => { (DB.inbox || []).forEach((n) => { if (n.user_id === ctx.me.id) n.read = true; }); return true; },
+  notifs: (ctx) => {
+    const id = ctx.me.id, d = dayKey();
+    const p = DB.proverbes[d];
+    return {
+      quetes: DB.quetes.filter((q) => (q.target_id === id && q.status === 'pending') || (q.creator_id === id && q.status === 'done')).length,
+      missions: DB.missions.filter((m) => (m.creator_id === id && m.status === 'done') || (m.taker_id === id && m.status === 'taken')).length,
+      marche: DB.marche.filter((l) => l.seller_id === id && l.status === 'reserved').length,
+      pfc: DB.pfc.filter((c) => c.to_id === id && c.status === 'pending').length,
+      proverbe: p && p.author_id === id && !p.text ? 1 : 0,
+      roulette: ctx.me.last_spin !== d && rouletteOpenNow() ? 1 : 0,
+      bp: ctx.me.bp.palier < 100 && !(ctx.me.bp.today?.day === d && ctx.me.bp.today.done) ? 1 : 0,
+      carriere: DB.carriere.some((r) => r.day === d && r.ranked && r.user_id === id) ? 0 : 1,
+      inbox: (DB.inbox || []).filter((n) => n.user_id === id && !n.read).length,
+    };
+  },
+
+  profiles_list: () => Object.values(DB.users).map(pub).sort((a, b) => a.pseudo.localeCompare(b.pseudo)),
+  profile_get: (ctx, { id }) => {
+    const u = userById(id); ensure(u, 'Joueur introuvable.');
+    const best = Object.fromEntries(Object.keys(GAMES).map((g) => [g, u.scores[g]?.best || 0]));
+    return { ...pub(u), best, owned_count: u.owned.length, stats: u.stats, feed: DB.feed.filter((f) => f.actor_id === id).slice(0, 8), last_seen: u.last_seen };
+  },
+  profile_mood: (ctx, { emoji, text = '' }) => {
+    if (!emoji) { ctx.me.mood = null; return null; }
+    ensure(['☕', '🔥', '😴', '🎧', '🏃', '🤒', '🎉', '🍊', '🧠', '🌴'].includes(emoji), 'Humeur inconnue.');
+    ctx.me.mood = { emoji, text: String(text || '').trim().slice(0, 60), day: dayKey() };
+    return { emoji, text: ctx.me.mood.text };
+  },
+  profile_showcase: (ctx, { ids = [] }) => {
+    const out = [];
+    (Array.isArray(ids) ? ids : []).slice(0, 3).forEach((id) => { ensure(ctx.me.owned.includes(id), 'Tu ne possèdes pas cet objet.'); if (!out.includes(id)) out.push(id); });
+    ctx.me.showcase = out; return out;
+  },
+  duel_create: (ctx, { to, game, stake = 0 }) => {
+    const t = userById(to); ensure(t && t.id !== ctx.me.id, 'Choisis un·e collègue.'); ensure(GAMES[game], 'Jeu inconnu.');
+    const best = ctx.me.scores[game]?.best || 0; ensure(best > 0, 'Fais d’abord un score à ce jeu.');
+    stake = clampInt(stake, 0, 2000);
+    DB.duels = DB.duels || [];
+    ensure(DB.duels.filter((d) => d.from_id === ctx.me.id && d.status === 'open').length < 3, 'Trois défis en cours au maximum.');
+    if (stake) credit(ctx.me, -stake, 'duel', 'Défi lancé — mise');
+    const d = { id: (DB.duels.at(-1)?.id || 0) + 1, from_id: ctx.me.id, to_id: t.id, game, target: best, stake, status: 'open', created_at: nowIso(), best: null };
+    DB.duels.push(d);
+    notify(t.id, 'defi', `${ctx.me.pseudo} te défie : bats ${best.toLocaleString('fr-FR')} à ${GAMES[game].name} d’ici demain.`, '#/' + ({ g2048: 'jeu-2048', rer: 'rer-runner', snake: 'serpent' }[game] || game));
+    // les collègues fictifs relèvent parfois le défi au bout de quelques secondes
+    if (t.bot) d.botAt = Date.now() + 6000;
+    return { id: d.id, target: best };
+  },
+  duels_list: (ctx) => {
+    duelTick();
+    const D = DB.duels || [];
+    return {
+      incoming: D.filter((d) => d.to_id === ctx.me.id && d.status === 'open').reverse().map((d) => ({ id: d.id, from: pub(userById(d.from_id)), game: d.game, target: d.target, stake: d.stake, ends_at: new Date(Date.parse(d.created_at) + 864e5).toISOString() })),
+      outgoing: D.filter((d) => d.from_id === ctx.me.id).slice(-8).reverse().map((d) => ({ id: d.id, to: pub(userById(d.to_id)), game: d.game, target: d.target, stake: d.stake, status: d.status, best: d.best })),
+    };
+  },
+  profile_update: (ctx, { avatar, bio }) => {
+    if (avatar !== undefined) { ensure(JSON.stringify(avatar || {}).length < 20000, 'Avatar trop lourd.'); ctx.me.avatar = avatar; }
+    if (bio !== undefined) ctx.me.bio = String(bio).slice(0, 160);
+    return meView(ctx.me);
+  },
+  equip: (ctx, { slot, item_id }) => {
+    const u = ctx.me;
+    ensure(['title', 'name', 'banner', 'badge', 'frame'].includes(slot), 'Emplacement inconnu.');
+    if (item_id) {
+      ensure(u.owned.includes(item_id), 'Tu ne possèdes pas cet objet.');
+      const it = SHOP_BY_ID[item_id];
+      const type = item_id.startsWith('c_') ? 'title' : it?.type;
+      ensure(type === slot, 'Cet objet ne va pas à cet emplacement.');
+    }
+    u.equip[slot] = item_id || null;
+    return meView(u);
+  },
+
+  roulette_spin: (ctx) => {
+    const u = ctx.me, d = dayKey();
+    ensure(rouletteOpenNow(), 'La roulette ouvre à 9h15.');
+    ensure(u.last_spin !== d, 'Tu as déjà tourné la roulette aujourd’hui.');
+    const index = rollPrize();
+    const amount = ROULETTE_PRIZES[index].amount;
+    u.last_spin = d; u.stats.spins++;
+    credit(u, amount, 'roulette', 'Roulette du jour');
+    if (amount >= 3500) feed('roulette', u, `a gagné ${amount.toLocaleString('fr-FR')} Pomels à la roulette.`);
+    return { index, amount, balance: u.balance };
+  },
+  streak_claim: (ctx) => {
+    const u = ctx.me, d = dayKey();
+    ensure(u.streak.last !== d, 'Série déjà validée aujourd’hui.');
+    let cur = u.streak.last && daysBetween(u.streak.last, d) === 1 ? u.streak.days : 0;
+    if (cur >= 5) cur = 0;
+    const reward = STREAK_REWARDS[cur];
+    u.streak = { days: cur + 1, last: d };
+    credit(u, reward, 'streak', `Série quotidienne — jour ${cur + 1}/5`);
+    return { day: cur + 1, reward, balance: u.balance };
+  },
+  gift_send: (ctx, { to }) => {
+    const u = ctx.me, d = dayKey(), r = userById(to);
+    ensure(r && r.id !== u.id, 'Choisis un·e collègue.');
+    ensure(u.last_gift !== d, 'Tu as déjà offert ton cadeau aujourd’hui.');
+    const amount = 1 + Math.floor(Math.random() * GIFT_MAX);
+    u.last_gift = d;
+    credit(r, amount, 'gift', `Cadeau surprise de ${u.pseudo}`);
+    feed('gift', u, `a offert un cadeau surprise à ${r.pseudo}.`);
+    return { amount, to: r.pseudo };
+  },
+  transfer: (ctx, { to, amount, note }) => {
+    const u = ctx.me, r = userById(to);
+    amount = clampInt(amount, 0, 1e9);
+    ensure(r && r.id !== u.id, 'Destinataire introuvable.');
+    ensure(amount >= 1, 'Montant invalide.');
+    credit(u, -amount, 'transfer', `Virement à ${r.pseudo}${note ? ` — ${String(note).slice(0, 60)}` : ''}`);
+    credit(r, amount, 'transfer', `Virement de ${u.pseudo}${note ? ` — ${String(note).slice(0, 60)}` : ''}`);
+    return { balance: u.balance };
+  },
+  history: (ctx, { limit = 60 } = {}) => DB.tx.filter((t) => t.user_id === ctx.me.id).slice(0, limit),
+
+  shop_buy: (ctx, { id }) => {
+    const u = ctx.me, it = SHOP_BY_ID[id];
+    ensure(it && !it.hidden, 'Objet introuvable.');
+    ensure(!u.owned.includes(id), 'Tu possèdes déjà cet objet.');
+    credit(u, -shopPrice(it), 'shop', `Boutique — ${it.name}`);
+    u.owned.push(id);
+    if (it.price >= 50000) feed('shop', u, `s’est offert « ${it.name} ».`);
+    return meView(u);
+  },
+
+  game_start: (ctx, { game }) => {
+    ensure(GAMES[game] || game === 'carriere', 'Jeu inconnu.');
+    DB.sessions = (DB.sessions || []).filter((x) => Date.now() - Date.parse(x.started_at) < 864e5);
+    const t = { id: uid('gs'), user_id: ctx.me.id, game, started_at: nowIso(), used: false };
+    DB.sessions.push(t);
+    return { token: t.id };
+  },
+  score_submit: (ctx, { game, score, token }) => {
+    const u = ctx.me, g = GAMES[game];
+    ensure(g, 'Jeu inconnu.');
+    score = clampInt(score, 0, 1e7);
+    const bad = sessionCheck(u, game, token, score);
+    if (bad) return { error: bad };
+    const wk = weekKey();
+    const s = u.scores[game] || (u.scores[game] = { best: 0, week: wk, week_best: 0 });
+    if (s.week !== wk) { s.week = wk; s.week_best = 0; }
+    const record = score > s.best;
+    s.best = Math.max(s.best, score); s.week_best = Math.max(s.week_best, score);
+    u.stats.games++;
+    u.last_game = { game, score, at: nowIso() };
+    duelCheck(u, game, score);
+    (DB.events || []).filter((e) => e.kind === 'tournoi' && e.game === game && Date.now() >= Date.parse(e.starts_at) && Date.now() <= Date.parse(e.ends_at)).forEach((e) => { e.scores = e.scores || {}; e.scores[u.id] = Math.max(e.scores[u.id] || 0, score); });
+    const reward = earnToday(u, game, gameReward(game, score));
+    if (reward > 0) credit(u, reward, game, `${g.name} — ${score.toLocaleString('fr-FR')} ${g.unit}`);
+    const bp = featureOpen('battlepass') ? bpCheck(u, game, score) : null;
+    if (record && score > 0) {
+      const top = Math.max(0, ...Object.values(DB.users).filter((x) => x.id !== u.id).map((x) => x.scores[game]?.best || 0));
+      if (score > top) feed('record', u, `a battu le record de ${g.name} : ${score.toLocaleString('fr-FR')} ${g.unit}.`);
+    }
+    return { reward, capped: reward < gameReward(game, score), best: s.best, week_best: s.week_best, record, bp, balance: u.balance };
+  },
+  lb_game: (ctx, { game, period = 'week' }) => {
+    const wk = weekKey();
+    return Object.values(DB.users).map((u) => {
+      const s = u.scores[game];
+      const v = !s ? 0 : period === 'week' ? (s.week === wk ? s.week_best : 0) : s.best;
+      return { ...pub(u), score: v };
+    }).filter((r) => r.score > 0).sort((a, b) => b.score - a.score).slice(0, 30);
+  },
+  lb_general: (ctx, { by = 'balance' } = {}) => Object.values(DB.users).map(pub).sort((a, b) => (b[by] || 0) - (a[by] || 0)),
+
+  bp_state: (ctx) => ({ palier: ctx.me.bp.palier, today: bpToday(ctx.me) }),
+  bp_reroll: (ctx) => {
+    const u = ctx.me, t = bpToday(u);
+    ensure(!t.done, 'Défi déjà validé aujourd’hui.');
+    credit(u, -BP_REROLL_COST, 'battlepass', 'Battle Pass — nouveau défi');
+    let game = t.game, n = t.rerolls;
+    while (game === t.game) { n++; game = bpGameFor(u.id, t.day, n); }
+    u.bp.today = { ...t, game, threshold: bpThreshold(game, u.bp.palier + 1), rerolls: n };
+    return { palier: u.bp.palier, today: u.bp.today, balance: u.balance };
+  },
+
+  proverbe_today: (ctx) => {
+    const d = dayKey();
+    if (!DB.proverbes[d]) {
+      const humans = Object.values(DB.users).sort((a, b) => a.id.localeCompare(b.id));
+      const r = seeded('proverbe|' + d);
+      const pick = humans[Math.floor(r() * humans.length)];
+      DB.proverbes[d] = { day: d, author_id: pick.id, text: null, reactions: {}, at: null };
+      if (pick.bot) { DB.proverbes[d].text = BOT_PROVERBES[Math.floor(r() * BOT_PROVERBES.length)]; DB.proverbes[d].at = nowIso(); }
+    }
+    const p = DB.proverbes[d];
+    const past = Object.values(DB.proverbes).filter((x) => x.day !== d && x.text).sort((a, b) => b.day.localeCompare(a.day)).slice(0, 6)
+      .map((x) => ({ ...x, author: pub(userById(x.author_id)) }));
+    return { ...p, author: pub(userById(p.author_id)), mine: p.author_id === ctx.me.id, my_reaction: Object.entries(p.reactions).find(([, ids]) => ids.includes(ctx.me.id))?.[0] || null, past };
+  },
+  proverbe_publish: (ctx, { text }) => {
+    const p = DB.proverbes[dayKey()];
+    ensure(p && p.author_id === ctx.me.id, 'Ce n’est pas ton tour aujourd’hui.');
+    ensure(!p.text, 'Déjà publié.');
+    text = String(text || '').trim(); ensure(text.length >= 3 && text.length <= 220, 'Entre 3 et 220 caractères.');
+    p.text = text; p.at = nowIso();
+    credit(ctx.me, 500, 'proverbe', 'Proverbe du jour publié');
+    feed('proverbe', ctx.me, `a publié le proverbe du jour.`);
+    return H.proverbe_today(ctx);
+  },
+  proverbe_react: (ctx, { emoji }) => {
+    const p = DB.proverbes[dayKey()]; ensure(p?.text, 'Rien à réagir pour l’instant.');
+    for (const k of Object.keys(p.reactions)) p.reactions[k] = p.reactions[k].filter((i) => i !== ctx.me.id);
+    (p.reactions[emoji] = p.reactions[emoji] || []).push(ctx.me.id);
+    return H.proverbe_today(ctx);
+  },
+
+  chat_list: (ctx, { channel = 'general' }) => DB.chat.filter((m) => m.channel === channel).slice(-120).map((m) => ({ ...m, author: pub(userById(m.user_id)) })),
+  chat_send: (ctx, { channel = 'general', text, reply_to = null, drawing = null }) => {
+    text = String(text || '').trim().slice(0, 600);
+    ensure(text || drawing, 'Message vide.');
+    const m = { id: uid('m'), channel, user_id: ctx.me.id, text, reply_to, drawing, reactions: {}, at: nowIso() };
+    DB.chat.push(m); if (DB.chat.length > 1500) DB.chat.splice(0, DB.chat.length - 1500);
+    const clean = text.replace(/:sticker:[a-z_]+:/g, '(sticker)').slice(0, 80);
+    const mentioned = Object.values(DB.users).filter((u) => u.id !== ctx.me.id && new RegExp(`(^|[^\\p{L}\\p{N}_])@${u.pseudo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'iu').test(text));
+    mentioned.forEach((u) => notify(u.id, 'mention', `${ctx.me.pseudo} t’a mentionné : « ${clean} »`, '#/chat'));
+    const parent = reply_to ? DB.chat.find((x) => x.id === reply_to) : null;
+    if (parent && parent.user_id !== ctx.me.id && !mentioned.some((u) => u.id === parent.user_id)) notify(parent.user_id, 'chat', `${ctx.me.pseudo} t’a répondu dans le chat.`, '#/chat');
+    const out = { ...m, author: pub(ctx.me) };
+    emit('chat', out);
+    return out;
+  },
+  chat_react: (ctx, { id, emoji }) => {
+    const m = DB.chat.find((x) => x.id === id); ensure(m, 'Message introuvable.');
+    const arr = m.reactions[emoji] || (m.reactions[emoji] = []);
+    const i = arr.indexOf(ctx.me.id); if (i >= 0) arr.splice(i, 1); else arr.push(ctx.me.id);
+    const out = { ...m, author: pub(userById(m.user_id)) };
+    emit('chat_update', out);
+    return out;
+  },
+  feed_list: (ctx, { limit = 40 } = {}) => DB.feed.slice(0, limit).map((f) => ({ reactions: {}, ...f })),
+  feed_react: (ctx, { id, emoji }) => {
+    ensure(['🔥', '👏', '😂', '😮', '🍊'].includes(emoji), 'Réaction inconnue.');
+    const f = DB.feed.find((x) => String(x.id) === String(id)); ensure(f, 'Événement introuvable.');
+    f.reactions = f.reactions || {}; const ids = f.reactions[emoji] || [];
+    f.reactions[emoji] = ids.includes(ctx.me.id) ? ids.filter((x) => x !== ctx.me.id) : [...ids, ctx.me.id];
+    if (f.reactions[emoji].includes(ctx.me.id) && f.actor_id && f.actor_id !== ctx.me.id && f.reactions[emoji].length === 1) notify(f.actor_id, 'fil', `${ctx.me.pseudo} a réagi ${emoji} : « ${f.text.slice(0, 60)} »`, '#/fil');
+    return { id: f.id, reactions: f.reactions };
+  },
+  pokepom_feed: (ctx, { kind, name }) => {
+    ensure(['shiny', 'legendaire', 'secret', 'tour'].includes(kind), 'Événement inconnu.');
+    if (DB.feed.filter((f) => f.actor_id === ctx.me.id && f.kind === 'pokepom' && Date.now() - Date.parse(f.at) < 864e5).length >= 4) return false;
+    const n = String(name || '').slice(0, 30);
+    feed('pokepom', ctx.me, kind === 'shiny' ? `a capturé un ${n} chromatique ✨` : kind === 'legendaire' ? `a capturé le légendaire ${n} !` : kind === 'secret' ? `a trouvé ${n} dans une zone secrète.` : `a atteint l’étage ${n.slice(0, 6)} de la Tour de combat.`);
+    return true;
+  },
+
+  // ── Paris ──
+  bets_list: (ctx) => DB.bets.filter((b) => b.status === 'open' || Date.now() - new Date(b.closed_at || b.created_at).getTime() < 86400000)
+    .map((b) => betView(b, ctx.me)),
+  bet_create: (ctx, { question, opt1, opt2, odds1, odds2 }) => {
+    question = String(question || '').trim(); opt1 = String(opt1 || '').trim(); opt2 = String(opt2 || '').trim();
+    ensure(question && opt1 && opt2, 'Remplis la question et les deux choix.');
+    odds1 = Math.round(Number(odds1) * 100) / 100; odds2 = Math.round(Number(odds2) * 100) / 100;
+    ensure(odds1 >= BET_ODDS.min && odds1 <= BET_ODDS.max && odds2 >= BET_ODDS.min && odds2 <= BET_ODDS.max, 'Cotes entre 1,20 et 3,00.');
+    const b = { id: uid('b'), creator_id: ctx.me.id, question: question.slice(0, 140), opt1: opt1.slice(0, 40), opt2: opt2.slice(0, 40), odds1, odds2, entries: [], status: 'open', winner: null, created_at: nowIso() };
+    DB.bets.unshift(b);
+    feed('bet', ctx.me, `a lancé un pari : « ${b.question} »`);
+    return betView(b, ctx.me);
+  },
+  bet_place: (ctx, { id, choice, amount }) => {
+    const b = DB.bets.find((x) => x.id === id); ensure(b && b.status === 'open', 'Pari fermé.');
+    ensure(!b.entries.some((e) => e.user_id === ctx.me.id), 'Tu as déjà parié ici.');
+    ensure(b.creator_id !== ctx.me.id, 'Tu ne peux pas parier sur ton propre pari.');
+    amount = clampInt(amount, 0, 1e9); ensure(amount >= 10, 'Mise minimum : 10 Pomels.');
+    ensure([1, 2].includes(Number(choice)), 'Choix invalide.');
+    credit(ctx.me, -amount, 'bet', `Pari : « ${b.question} »`);
+    b.entries.push({ user_id: ctx.me.id, choice: Number(choice), amount });
+    return betView(b, ctx.me);
+  },
+  bet_close: (ctx, { id, winner }) => {
+    const b = DB.bets.find((x) => x.id === id); ensure(b && b.status === 'open', 'Pari déjà fermé.');
+    ensure(b.creator_id === ctx.me.id, 'Seul le créateur peut fermer le pari.');
+    winner = Number(winner); ensure([1, 2].includes(winner), 'Choix invalide.');
+    const odds = winner === 1 ? b.odds1 : b.odds2;
+    const pot = b.entries.reduce((a, e) => a + e.amount, 0);
+    const winners = b.entries.filter((e) => e.choice === winner);
+    b.status = 'closed'; b.winner = winner; b.closed_at = nowIso();
+    if (winners.length) winners.forEach((e) => { const u = userById(e.user_id); credit(u, Math.floor(e.amount * odds), 'bet', `Pari gagné ×${odds} : « ${b.question} »`); u.stats.bets_won++; });
+    else b.entries.forEach((e) => credit(userById(e.user_id), e.amount, 'bet', `Pari remboursé : « ${b.question} »`));
+    const cut = Math.floor(pot * 0.2);
+    if (cut > 0) credit(ctx.me, cut, 'bet', `Commission pari : « ${b.question} »`);
+    feed('bet', ctx.me, `a clôturé « ${b.question} » : ${winner === 1 ? b.opt1 : b.opt2}.`);
+    return betView(b, ctx.me);
+  },
+  bet_delete: (ctx, { id }) => {
+    const b = DB.bets.find((x) => x.id === id); ensure(b && b.status === 'open' && b.creator_id === ctx.me.id, 'Impossible.');
+    b.entries.forEach((e) => credit(userById(e.user_id), e.amount, 'bet', `Pari annulé : « ${b.question} »`));
+    DB.bets = DB.bets.filter((x) => x.id !== id);
+    return true;
+  },
+
+  // ── Quêtes (assignées à un joueur) ──
+  quetes_list: (ctx) => DB.quetes.filter((q) => q.creator_id === ctx.me.id || q.target_id === ctx.me.id || q.status === 'validated')
+    .slice(0, 60).map((q) => ({ ...q, creator: pub(userById(q.creator_id)), target: pub(userById(q.target_id)) })),
+  quete_create: (ctx, { target, text, reward }) => {
+    const t = userById(target); ensure(t && t.id !== ctx.me.id, 'Choisis un·e joueur·se.');
+    text = String(text || '').trim(); ensure(text.length >= 3, 'Décris la quête.');
+    reward = clampInt(reward, 0, QUETE_MAX); ensure(reward >= 10, `Récompense entre 10 et ${QUETE_MAX.toLocaleString('fr-FR')}.`);
+    const open = DB.quetes.filter((q) => q.creator_id === ctx.me.id && ['pending', 'accepted', 'done'].includes(q.status)).length;
+    ensure(open < 3, 'Tu as déjà 3 quêtes en cours.');
+    const q = { id: uid('q'), creator_id: ctx.me.id, target_id: t.id, text: text.slice(0, 200), reward, status: 'pending', created_at: nowIso() };
+    DB.quetes.unshift(q);
+    notify(t.id, 'quete', `${ctx.me.pseudo} te propose une quête : « ${text.slice(0, 80)} »`, '#/quetes');
+    return q;
+  },
+  quete_respond: (ctx, { id, accept }) => {
+    const q = DB.quetes.find((x) => x.id === id); ensure(q && q.target_id === ctx.me.id && q.status === 'pending', 'Quête introuvable.');
+    q.status = accept ? 'accepted' : 'refused';
+    return q;
+  },
+  quete_done: (ctx, { id }) => {
+    const q = DB.quetes.find((x) => x.id === id); ensure(q && q.target_id === ctx.me.id && q.status === 'accepted', 'Impossible.');
+    q.status = 'done'; q.done_at = nowIso();
+    return q;
+  },
+  quete_validate: (ctx, { id, ok }) => {
+    const q = DB.quetes.find((x) => x.id === id); ensure(q && q.creator_id === ctx.me.id && ['accepted', 'done'].includes(q.status), 'Impossible.');
+    if (!ok) { q.status = 'accepted'; return q; }
+    q.status = 'validated'; q.validated_at = nowIso();
+    const t = userById(q.target_id);
+    credit(t, q.reward, 'quete', `Quête réussie : « ${q.text} »`);
+    credit(ctx.me, Math.floor(q.reward / 2), 'quete', `Bonus créateur de quête`);
+    t.stats.quetes_done++;
+    feed('quete', t, `a réussi la quête de ${ctx.me.pseudo}.`);
+    return q;
+  },
+  quete_cancel: (ctx, { id }) => {
+    const q = DB.quetes.find((x) => x.id === id); ensure(q && q.creator_id === ctx.me.id && q.status !== 'validated', 'Impossible.');
+    q.status = 'cancelled';
+    return q;
+  },
+
+  // ── Missions (ouvertes à tous) ──
+  missions_list: (ctx) => DB.missions.filter((m) => m.status !== 'cancelled').slice(0, 60)
+    .map((m) => ({ ...m, creator: pub(userById(m.creator_id)), taker: m.taker_id ? pub(userById(m.taker_id)) : null })),
+  mission_create: (ctx, { text, reward }) => {
+    const d = dayKey();
+    ensure(ctx.me.mission_day !== d, 'Une mission par jour.');
+    text = String(text || '').trim(); ensure(text.length >= 3, 'Décris la mission.');
+    reward = clampInt(reward, 0, MISSION_MAX); ensure(reward >= 10, `Récompense entre 10 et ${MISSION_MAX.toLocaleString('fr-FR')}.`);
+    ctx.me.mission_day = d;
+    const m = { id: uid('mi'), creator_id: ctx.me.id, text: text.slice(0, 200), reward, status: 'open', taker_id: null, taken_at: null, banned: [], created_at: nowIso() };
+    DB.missions.unshift(m);
+    feed('mission', ctx.me, `a lancé une mission à ${reward.toLocaleString('fr-FR')} Pomels.`);
+    return m;
+  },
+  mission_accept: (ctx, { id }) => {
+    const m = DB.missions.find((x) => x.id === id); ensure(m && m.status === 'open', 'Mission plus disponible.');
+    ensure(m.creator_id !== ctx.me.id, 'C’est ta propre mission.');
+    ensure(!m.banned.includes(ctx.me.id), 'Tu ne peux plus reprendre cette mission.');
+    m.status = 'taken'; m.taker_id = ctx.me.id; m.taken_at = nowIso();
+    notify(m.creator_id, 'mission', `${ctx.me.pseudo} a pris ta mission.`, '#/missions');
+    return m;
+  },
+  mission_complete: (ctx, { id }) => {
+    const m = DB.missions.find((x) => x.id === id); ensure(m && m.status === 'taken' && m.taker_id === ctx.me.id, 'Impossible.');
+    m.status = 'done'; m.done_at = nowIso();
+    return m;
+  },
+  mission_validate: (ctx, { id, ok }) => {
+    const m = DB.missions.find((x) => x.id === id); ensure(m && m.creator_id === ctx.me.id && m.status === 'done', 'Impossible.');
+    if (!ok) { m.banned.push(m.taker_id); m.status = 'open'; m.taker_id = null; m.taken_at = null; return m; }
+    m.status = 'validated'; m.validated_at = nowIso();
+    const t = userById(m.taker_id);
+    credit(t, m.reward, 'mission', `Mission accomplie : « ${m.text} »`);
+    credit(ctx.me, Math.floor(m.reward * 0.75), 'mission', 'Bonus créateur de mission');
+    feed('mission', t, `a accompli la mission de ${ctx.me.pseudo}.`);
+    return m;
+  },
+  mission_cancel: (ctx, { id }) => {
+    const m = DB.missions.find((x) => x.id === id); ensure(m && m.creator_id === ctx.me.id && m.status === 'open', 'Impossible.');
+    m.status = 'cancelled';
+    return true;
+  },
+
+  // ── Hôtel des Ventes (titres inventés, 24 h) ──
+  hotel_list: (ctx) => DB.hotel.filter((h) => Date.now() - new Date(h.created_at).getTime() < 86400000)
+    .map((h) => ({ ...h, creator: pub(userById(h.creator_id)), bought: h.buyers.includes(ctx.me.id) })),
+  hotel_create: (ctx, { name, price }) => {
+    const d = dayKey(); ensure(ctx.me.hotel_day !== d, 'Un titre par jour à l’Hôtel des Ventes.');
+    name = String(name || '').trim(); ensure(name.length >= 2 && name.length <= 50, 'Titre entre 2 et 50 caractères.');
+    price = clampInt(price, 0, 1e7); ensure(price >= 1, 'Prix invalide.');
+    ctx.me.hotel_day = d;
+    const h = { id: uid('h'), creator_id: ctx.me.id, name, price, buyers: [], created_at: nowIso() };
+    DB.hotel.unshift(h);
+    feed('hotel', ctx.me, `met en vente le titre « ${name} ».`);
+    return h;
+  },
+  hotel_buy: (ctx, { id }) => {
+    const h = DB.hotel.find((x) => x.id === id); ensure(h && Date.now() - new Date(h.created_at).getTime() < 86400000, 'Vente terminée.');
+    ensure(h.creator_id !== ctx.me.id, 'C’est ton propre titre.');
+    ensure(!h.buyers.includes(ctx.me.id), 'Déjà acheté.');
+    credit(ctx.me, -h.price, 'hotel', `Hôtel des Ventes — « ${h.name} »`);
+    credit(userById(h.creator_id), h.price, 'hotel', `Titre vendu : « ${h.name} »`);
+    h.buyers.push(ctx.me.id);
+    const cid = 'c_' + h.id;
+    ctx.me.custom_titles[cid] = h.name; if (!ctx.me.owned.includes(cid)) ctx.me.owned.push(cid);
+    return meView(ctx.me);
+  },
+
+  // ── Marché Noir (revente de titres entre joueurs) ──
+  marche_list: (ctx) => DB.marche.filter((l) => ['active', 'reserved'].includes(l.status) || (Date.now() - new Date(l.updated_at).getTime() < 86400000))
+    .map((l) => ({ ...l, seller: pub(userById(l.seller_id)), requester: l.requester_id ? pub(userById(l.requester_id)) : null })),
+  marche_sell: (ctx, { item_id, price }) => {
+    const u = ctx.me;
+    ensure(u.owned.includes(item_id), 'Tu ne possèdes pas ce titre.');
+    const isCustom = item_id.startsWith('c_');
+    const it = SHOP_BY_ID[item_id];
+    ensure(isCustom || it?.type === 'title', 'Seuls les titres se revendent.');
+    ensure(!DB.marche.some((l) => l.item_id === item_id && l.seller_id === u.id && ['active', 'reserved'].includes(l.status)), 'Déjà en vente.');
+    price = clampInt(price, 0, 1e8); ensure(price >= 1, 'Prix invalide.');
+    const name = isCustom ? u.custom_titles[item_id] : it.name;
+    const l = { id: uid('mn'), seller_id: u.id, item_id, name, price, status: 'active', requester_id: null, created_at: nowIso(), updated_at: nowIso() };
+    DB.marche.unshift(l);
+    return l;
+  },
+  marche_request: (ctx, { id }) => {
+    const l = DB.marche.find((x) => x.id === id); ensure(l && l.status === 'active', 'Annonce indisponible.');
+    ensure(l.seller_id !== ctx.me.id, 'C’est ton annonce.');
+    ensure(!ctx.me.owned.includes(l.item_id), 'Tu as déjà ce titre.');
+    credit(ctx.me, -l.price, 'marche', `Marché Noir — séquestre « ${l.name} »`);
+    l.status = 'reserved'; l.requester_id = ctx.me.id; l.updated_at = nowIso();
+    return l;
+  },
+  marche_respond: (ctx, { id, accept }) => {
+    const l = DB.marche.find((x) => x.id === id); ensure(l && l.status === 'reserved' && l.seller_id === ctx.me.id, 'Impossible.');
+    const buyer = userById(l.requester_id), seller = ctx.me;
+    if (!accept) { credit(buyer, l.price, 'marche', `Marché Noir — refusé, remboursement « ${l.name} »`); l.status = 'active'; l.requester_id = null; l.updated_at = nowIso(); return l; }
+    ensure(seller.owned.includes(l.item_id), 'Tu ne possèdes plus ce titre.');
+    seller.owned = seller.owned.filter((x) => x !== l.item_id);
+    if (seller.equip.title === l.item_id) seller.equip.title = null;
+    if (l.item_id.startsWith('c_')) { buyer.custom_titles[l.item_id] = seller.custom_titles[l.item_id]; delete seller.custom_titles[l.item_id]; }
+    if (!buyer.owned.includes(l.item_id)) buyer.owned.push(l.item_id);
+    credit(seller, l.price, 'marche', `Marché Noir — vente « ${l.name} »`);
+    l.status = 'sold'; l.buyer_id = buyer.id; l.updated_at = nowIso();
+    feed('marche', buyer, `a racheté « ${l.name} » au Marché Noir.`);
+    return l;
+  },
+  marche_cancel: (ctx, { id }) => {
+    const l = DB.marche.find((x) => x.id === id); ensure(l && ['active', 'reserved'].includes(l.status), 'Impossible.');
+    if (l.seller_id === ctx.me.id) {
+      if (l.status === 'reserved') credit(userById(l.requester_id), l.price, 'marche', `Marché Noir — annulé, remboursement « ${l.name} »`);
+      l.status = 'cancelled';
+    } else {
+      ensure(l.requester_id === ctx.me.id && l.status === 'reserved', 'Impossible.');
+      credit(ctx.me, l.price, 'marche', `Marché Noir — demande retirée « ${l.name} »`);
+      l.status = 'active'; l.requester_id = null;
+    }
+    l.updated_at = nowIso();
+    return l;
+  },
+
+  // ── Groupes ──
+  groups_list: () => DB.groups.map(groupView),
+  group_create: (ctx, { name }) => {
+    ensure(!ctx.me.group_id, 'Quitte d’abord ton groupe.');
+    name = String(name || '').trim(); ensure(name.length >= 2 && name.length <= 28, 'Nom entre 2 et 28 caractères.');
+    ensure(!DB.groups.some((g) => g.name.toLowerCase() === name.toLowerCase()), 'Ce nom est pris.');
+    const g = { id: uid('g'), name, owner_id: ctx.me.id, cagnotte: 0, owned: [], equip: { banner: null, badge: null, name: null }, created_at: nowIso() };
+    DB.groups.push(g); ctx.me.group_id = g.id;
+    feed('group', ctx.me, `a fondé le groupe ${name}.`);
+    return groupView(g);
+  },
+  group_join: (ctx, { id }) => {
+    const g = DB.groups.find((x) => x.id === id); ensure(g, 'Groupe introuvable.');
+    ensure(!ctx.me.group_id, 'Quitte d’abord ton groupe.');
+    ensure(Object.values(DB.users).filter((u) => u.group_id === id).length < 6, 'Groupe complet (6 max).');
+    ctx.me.group_id = id;
+    return groupView(g);
+  },
+  group_leave: (ctx) => {
+    const g = DB.groups.find((x) => x.id === ctx.me.group_id); ensure(g, 'Tu n’as pas de groupe.');
+    ctx.me.group_id = null;
+    const left = Object.values(DB.users).filter((u) => u.group_id === g.id);
+    if (!left.length) DB.groups = DB.groups.filter((x) => x.id !== g.id);
+    else if (g.owner_id === ctx.me.id) g.owner_id = left[0].id;
+    return true;
+  },
+  group_kick: (ctx, { user }) => {
+    const g = DB.groups.find((x) => x.id === ctx.me.group_id); ensure(g && g.owner_id === ctx.me.id, 'Réservé au chef de groupe.');
+    const u = userById(user); ensure(u && u.group_id === g.id && u.id !== ctx.me.id, 'Impossible.');
+    u.group_id = null; return groupView(g);
+  },
+  group_donate: (ctx, { amount }) => {
+    const g = DB.groups.find((x) => x.id === ctx.me.group_id); ensure(g, 'Tu n’as pas de groupe.');
+    amount = clampInt(amount, 0, 1e8); ensure(amount >= 10, 'Minimum 10 Pomels.');
+    credit(ctx.me, -amount, 'group', `Don à la cagnotte de ${g.name}`);
+    g.cagnotte += amount; return groupView(g);
+  },
+  group_buy: (ctx, { item }) => {
+    const g = DB.groups.find((x) => x.id === ctx.me.group_id); ensure(g && g.owner_id === ctx.me.id, 'Réservé au chef de groupe.');
+    const it = GROUP_SHOP_BY_ID[item]; ensure(it, 'Objet introuvable.');
+    ensure(!g.owned.includes(item), 'Déjà acheté.');
+    ensure(g.cagnotte >= it.price, 'Cagnotte insuffisante.');
+    g.cagnotte -= it.price; g.owned.push(item); g.equip[it.cat] = item;
+    return groupView(g);
+  },
+  group_equip: (ctx, { slot, item }) => {
+    const g = DB.groups.find((x) => x.id === ctx.me.group_id); ensure(g && g.owner_id === ctx.me.id, 'Réservé au chef de groupe.');
+    ensure(!item || g.owned.includes(item), 'Pas acheté.');
+    g.equip[slot] = item || null; return groupView(g);
+  },
+  lb_groups: () => DB.groups.map(groupView).sort((a, b) => b.week_score - a.week_score),
+
+  // ── Pierre-Feuille-Ciseaux ──
+  pfc_list: (ctx) => DB.pfc.filter((c) => c.from_id === ctx.me.id || c.to_id === ctx.me.id).slice(0, 30)
+    .map((c) => pfcView(c, ctx.me)),
+  pfc_challenge: (ctx, { to, hand }) => {
+    const t = userById(to); ensure(t && t.id !== ctx.me.id, 'Choisis un adversaire.');
+    ensure(PFC_WINS[hand], 'Choisis ta main.');
+    ensure(!DB.pfc.some((c) => c.from_id === ctx.me.id && c.status === 'pending'), 'Tu as déjà un défi en attente.');
+    const c = { id: uid('p'), from_id: ctx.me.id, to_id: t.id, from_hand: hand, to_hand: null, status: 'pending', result: null, created_at: nowIso() };
+    DB.pfc.unshift(c);
+    notify(t.id, 'pfc', `${ctx.me.pseudo} te défie à Pierre-Feuille-Ciseaux.`, '#/pfc');
+    if (t.bot) setTimeout(() => { try { botAnswerPfc(c.id); save(); emit('pfc', null); } catch {} }, 2500);
+    return pfcView(c, ctx.me);
+  },
+  pfc_respond: (ctx, { id, hand }) => {
+    const c = DB.pfc.find((x) => x.id === id); ensure(c && c.to_id === ctx.me.id && c.status === 'pending', 'Défi introuvable.');
+    ensure(PFC_WINS[hand], 'Choisis ta main.');
+    resolvePfc(c, hand);
+    return pfcView(c, ctx.me);
+  },
+  pfc_cancel: (ctx, { id }) => {
+    const c = DB.pfc.find((x) => x.id === id); ensure(c && c.from_id === ctx.me.id && c.status === 'pending', 'Impossible.');
+    c.status = 'cancelled'; return true;
+  },
+
+  // ── Verger (clicker + verger partagé) ──
+  jardin_get: (ctx) => jardinView(ctx.me),
+  jardin_sync: (ctx, { gained = 0, collected = 0 }) => {
+    const j = ctx.me.jardin, now = Date.now();
+    const dt = Math.max(1, (now - (j.last_sync || now - 30000)) / 1000);
+    const maxClick = Math.ceil(dt * 16 * (j.upgrades.secondFruit ? 2 : 1)) + 20;
+    j.seeds += clampInt(gained, 0, maxClick);
+    j.stock = Math.min(stockMax(j), (j.stock || 0) + autoRate(j) * dt / (autoInterval(j) / 1000));
+    if (collected) { j.seeds += Math.floor(j.stock); j.stock = 0; }
+    j.last_sync = now;
+    return jardinView(ctx.me);
+  },
+  jardin_upgrade: (ctx, { id }) => {
+    const j = ctx.me.jardin, cost = UPGRADES[id]?.cost;
+    ensure(cost, 'Amélioration inconnue.'); ensure(!j.upgrades[id], 'Déjà acheté.');
+    const req = UPGRADES[id].req; ensure(!req || j.upgrades[req], 'Débloque d’abord l’amélioration précédente.');
+    ensure(j.seeds >= cost, 'Pas assez de pépins.');
+    j.seeds -= cost; j.upgrades[id] = true;
+    return jardinView(ctx.me);
+  },
+  jardin_exchange: (ctx, { pomels }) => {
+    const j = ctx.me.jardin; pomels = clampInt(pomels, 0, 1e7); ensure(pomels >= 1, 'Montant invalide.');
+    ensure(j.seeds >= pomels * 100, 'Pas assez de pépins.');
+    j.seeds -= pomels * 100; credit(ctx.me, pomels, 'jardin', `Verger — ${(pomels * 100).toLocaleString('fr-FR')} pépins échangés`);
+    return jardinView(ctx.me);
+  },
+  orchard_get: () => ({ week: DB.week, trees: (DB.orchard.trees || []).filter((t) => t.week === DB.week).map((t) => ({ ...t, author: userById(t.user_id)?.pseudo })) }),
+  orchard_plant: (ctx, { x, y }) => {
+    const j = ctx.me.jardin; ensure(j.seeds >= 10000, 'Il faut 10 000 pépins pour planter un arbre.');
+    j.seeds -= 10000;
+    const t = { id: uid('tr'), user_id: ctx.me.id, x: Math.max(0, Math.min(1, +x || Math.random())), y: Math.max(0, Math.min(1, +y || Math.random())), seed: Math.floor(Math.random() * 1e6), week: DB.week, at: nowIso() };
+    DB.orchard.trees.push(t);
+    feed('jardin', ctx.me, 'a planté un arbre dans le verger.');
+    return H.orchard_get(ctx);
+  },
+
+  // ── PokePom (sauvegarde serveur) ──
+  pokepom_reward: (ctx, { amount, label }) => {
+    const give = earnToday(ctx.me, 'pokepom', clampInt(amount, 0, 5000));
+    if (give > 0) credit(ctx.me, give, 'pokepom', `PokePom — ${String(label || 'récompense').slice(0, 60)}`);
+    return { reward: give, balance: ctx.me.balance };
+  },
+  pokepom_spend: (ctx, { amount, label }) => {
+    amount = clampInt(amount, 0, 1e7); ensure(amount >= 1, 'Montant invalide.');
+    credit(ctx.me, -amount, 'pokepom', `PokePom — ${String(label || 'achat').slice(0, 60)}`);
+    return { balance: ctx.me.balance };
+  },
+  // ── PokePom : échanges (miroir des fonctions SQL ; les bots acceptent tout seuls après quelques secondes)
+  pokepom_trade_offer: (ctx, { to, uid }) => {
+    const dest = userById(to); ensure(dest && dest.id !== ctx.me.id, 'Destinataire invalide.');
+    DB.trades = DB.trades || [];
+    ensure(DB.trades.filter((t) => t.from_id === ctx.me.id && t.status === 'open').length < 5, 'Cinq échanges en attente au maximum.');
+    const inst = ppTake(ctx.me.id, uid);
+    const t = { id: (DB.trades.at(-1)?.id || 0) + 1, from_id: ctx.me.id, to_id: dest.id, give: inst, back: null, status: 'open', claimed_from: false, created_at: new Date().toISOString() };
+    DB.trades.push(t);
+    notify(dest.id, 'pokepom', `${ctx.me.pseudo} te propose un échange de PokePom.`, '#/pokepom');
+    return { id: t.id };
+  },
+  pokepom_trade_answer: (ctx, { id, uid }) => {
+    const t = (DB.trades || []).find((x) => x.id === id && x.to_id === ctx.me.id && x.status === 'open'); ensure(t, 'Échange introuvable ou déjà traité.');
+    if (!uid) { t.status = 'declined'; t.done_at = new Date().toISOString(); notify(t.from_id, 'pokepom', `${ctx.me.pseudo} a refusé ton échange.`, '#/pokepom'); return { status: 'declined' }; }
+    t.back = ppTake(ctx.me.id, uid); t.status = 'done'; t.done_at = new Date().toISOString();
+    notify(t.from_id, 'pokepom', `${ctx.me.pseudo} a accepté ton échange de PokePom.`, '#/pokepom');
+    return { status: 'done', received: t.give };
+  },
+  pokepom_trade_cancel: (ctx, { id }) => {
+    const t = (DB.trades || []).find((x) => x.id === id && x.from_id === ctx.me.id && x.status === 'open'); ensure(t, 'Échange introuvable ou déjà traité.');
+    t.status = 'cancelled'; t.done_at = new Date().toISOString(); return { status: 'cancelled' };
+  },
+  pokepom_trade_claim: (ctx) => {
+    botTrades();
+    const out = [];
+    (DB.trades || []).filter((t) => t.from_id === ctx.me.id && t.status !== 'open' && !t.claimed_from).forEach((t) => { t.claimed_from = true; out.push({ id: t.id, status: t.status, instance: t.status === 'done' ? t.back : t.give, with: pub(userById(t.to_id)) }); });
+    return out;
+  },
+  pokepom_trades: (ctx) => {
+    botTrades();
+    const T = DB.trades || [];
+    return {
+      incoming: T.filter((t) => t.to_id === ctx.me.id && t.status === 'open').reverse().map((t) => ({ id: t.id, from: pub(userById(t.from_id)), give: t.give, at: t.created_at })),
+      outgoing: T.filter((t) => t.from_id === ctx.me.id && t.status === 'open').reverse().map((t) => ({ id: t.id, to: pub(userById(t.to_id)), give: t.give, at: t.created_at })),
+    };
+  },
+  pokepom_raid: (ctx) => raidView(ctx.me),
+  pokepom_raid_hit: (ctx, { dmg }) => {
+    const r = raidRow(); ensure(!r.beaten_at, 'Le boss est déjà tombé cette semaine.');
+    const d = clampInt(dmg, 0, 1500), day = dayKey();
+    let h = r.hits.find((x) => x.user_id === ctx.me.id && x.day === day);
+    ensure(!h || h.tries < 3, 'Trois attaques par jour, pas plus.');
+    if (!h) { h = { user_id: ctx.me.id, day, tries: 0, dmg: 0, claimed: false }; r.hits.push(h); }
+    h.tries++; h.dmg += d; r.hp = Math.max(0, r.hp - d);
+    if (r.hp === 0) { r.beaten_at = new Date().toISOString(); [...new Set(r.hits.map((x) => x.user_id))].forEach((id) => notify(id, 'pokepom', 'Le boss du raid est tombé : ta récompense t’attend.', '#/pokepom')); }
+    return raidView(ctx.me);
+  },
+  pokepom_raid_claim: (ctx) => {
+    const r = raidRow(), mine = r.hits.filter((x) => x.user_id === ctx.me.id);
+    ensure(r.beaten_at && mine.some((x) => x.dmg > 0), 'Rien à récupérer.');
+    ensure(!mine.some((x) => x.claimed), 'Déjà récupéré.');
+    mine.forEach((x) => { x.claimed = true; });
+    credit(ctx.me, 1500, 'pokepom', 'PokePom — raid de la semaine');
+    return { reward: 1500, boss: r.boss, balance: ctx.me.balance };
+  },
+  pokepom_challenges_done: (ctx) => (featureOpen('battlepass') ? bpCheck(ctx.me, bpToday(ctx.me).game, 2 ** 31 - 1) : null),
+  kv_tree: (ctx, { path }) => kvTree(String(path || '')),
+  kv_set: (ctx, { key, value, merge }) => {
+    key = String(key || '').replace(/\/+$/, '');
+    const own = key === 'pommon/' + ctx.me.id || key.startsWith('pommon/' + ctx.me.id + '/');
+    const shared = ['pommon_league', 'pokepom_pvp', 'pokepom_battles'].some((p) => key === p || key.startsWith(p + '/') || key.startsWith(p + '_'));
+    ensure(own || shared, 'Écriture interdite.');
+    ensure(JSON.stringify(value ?? null).length < 400000, 'Donnée trop lourde.');
+    if (value === null || value === undefined) { Object.keys(DB.kv).forEach((k) => { if (k === key || k.startsWith(key + '/')) delete DB.kv[k]; }); return true; }
+    if (merge && value && typeof value === 'object') { const cur = kvTree(key) || {}; Object.keys(DB.kv).forEach((k) => { if (k.startsWith(key + '/')) delete DB.kv[k]; }); DB.kv[key] = { ...(typeof cur === 'object' ? cur : {}), ...value }; return true; }
+    Object.keys(DB.kv).forEach((k) => { if (k.startsWith(key + '/')) delete DB.kv[k]; });
+    DB.kv[key] = value;
+    return true;
+  },
+
+  // ── Carrière ──
+  carriere_today: (ctx) => {
+    const d = dayKey();
+    const runs = DB.carriere.filter((r) => r.day === d && r.ranked);
+    const mine = runs.find((r) => r.user_id === ctx.me.id) || null;
+    return { day: d, seed: 'carriere|' + d, played: !!mine, mine, count: runs.length, registry: ctx.me.carriere_reg || { parties: 0, fins: [], badges: [], debloques: [] }, top: runs.sort((a, b) => b.score - a.score).slice(0, 10).map((r) => ({ ...r, author: pub(userById(r.user_id)) })) };
+  },
+  carriere_submit: (ctx, { ranked, choices, result, flags, token }) => {
+    const d = dayKey();
+    const reg = ctx.me.carriere_reg || (ctx.me.carriere_reg = { parties: 0, fins: [], badges: [], debloques: [] });
+    reg.parties++;
+    const fin = String(result?.fin || '');
+    if (fin && !reg.fins.includes(fin)) reg.fins.push(fin);
+    if (fin === 'direction' && !reg.debloques.includes('direction')) reg.debloques.push('direction');
+    (Array.isArray(flags) ? flags : []).slice(0, 200).forEach((f) => { f = String(f).slice(0, 40); if (!reg.badges.includes(f)) reg.badges.push(f); });
+    const run = { id: uid('cr'), user_id: ctx.me.id, day: d, ranked: !!ranked, choices: Array.isArray(choices) ? choices.slice(0, 40) : [], ...pickResult(result), at: nowIso() };
+    if (run.ranked) {
+      ensure(!DB.carriere.some((r) => r.day === d && r.ranked && r.user_id === ctx.me.id), 'Tu as déjà joué la carrière du jour.');
+      const bad = sessionCheck(ctx.me, 'carriere', token, run.score, 30);
+      if (bad) return { error: bad };
+      if (run.score > 200 + 150 * run.choices.length) { flag(ctx.me, 'carriere', run.score, null, 'fiche incohérente'); return { error: 'Fiche de carrière incohérente : elle n’a pas été classée.' }; }
+      const reward = earnToday(ctx.me, 'carriere', Math.round(run.score * 2));
+      if (reward) credit(ctx.me, reward, 'carriere', `Carrière du jour — ${run.fin_label || 'fiche de sortie'}`);
+      run.reward = reward;
+      feed('carriere', ctx.me, `a fini sa carrière du jour : ${run.fin_label || '—'} (${run.score} pts).`);
+    }
+    DB.carriere.unshift(run); if (DB.carriere.length > 2000) DB.carriere.length = 2000;
+    const runs = DB.carriere.filter((r) => r.day === d && r.ranked).sort((a, b) => b.score - a.score);
+    return { run, rank: run.ranked ? runs.findIndex((r) => r.id === run.id) + 1 : null, count: runs.length, balance: ctx.me.balance, registry: reg };
+  },
+  carriere_stats: (ctx, { day }) => {
+    const runs = DB.carriere.filter((r) => r.day === (day || dayKey()) && r.ranked);
+    const ev = {};
+    runs.forEach((r) => r.choices.forEach((c) => { const k = c.ev; ev[k] = ev[k] || {}; ev[k][c.i] = (ev[k][c.i] || 0) + 1; }));
+    const fins = {};
+    runs.forEach((r) => { fins[r.fin] = (fins[r.fin] || 0) + 1; });
+    return { count: runs.length, events: ev, fins, exits: runs.map((r) => ({ pseudo: userById(r.user_id)?.pseudo, fin: r.fin, fin_label: r.fin_label, years: r.years, score: r.score })) };
+  },
+  carriere_lb: (ctx, { period = 'week' } = {}) => {
+    const wk = weekKey();
+    const agg = {};
+    DB.carriere.filter((r) => r.ranked && (period === 'all' || weekKey(new Date(r.day + 'T12:00:00')) === wk))
+      .forEach((r) => { const a = agg[r.user_id] || (agg[r.user_id] = { total: 0, best: 0, runs: 0 }); a.total += r.score; a.best = Math.max(a.best, r.score); a.runs++; });
+    return Object.entries(agg).map(([id, a]) => ({ ...pub(userById(id)), ...a })).sort((a, b) => b.total - a.total).slice(0, 30);
+  },
+
+  // ── Conquête ──
+  conquete_state: (ctx) => {
+    assignTeam(ctx.me);
+    const C = DB.conquete, d = dayKey();
+    if (ctx.me.conquete.day !== d) ctx.me.conquete = { ...ctx.me.conquete, day: d, used: 0 };
+    const members = Object.fromEntries(TEAM_IDS.map((t) => [t, Object.values(DB.users).filter((u) => u.team === t).length]));
+    const held = Object.fromEntries(TEAM_IDS.map((t) => [t, Object.values(C.stations).filter((s) => s.team === t).length]));
+    return {
+      stations: C.stations, points: C.points, held, members, incident: C.incident, log: C.log.slice(0, 25), my_team: ctx.me.team,
+      actions_left: ACTIONS_PER_DAY - ctx.me.conquete.used, my_captures: ctx.me.conquete.captures,
+      top: Object.values(DB.users).filter((u) => u.conquete.captures).sort((a, b) => b.conquete.captures - a.conquete.captures).slice(0, 8).map((u) => ({ ...pub(u), captures: u.conquete.captures })),
+    };
+  },
+  conquete_action: (ctx, { station, kind }) => {
+    const u = ctx.me, C = DB.conquete, d = dayKey();
+    assignTeam(u);
+    if (u.conquete.day !== d) u.conquete = { ...u.conquete, day: d, used: 0 };
+    const s = C.stations[station]; ensure(s, 'Gare inconnue.');
+    const st = STATIONS.find((x) => x.id === station);
+    const inc = C.incident || {};
+    ensure(inc.frozen !== station, 'Colis suspect : gare gelée aujourd’hui.');
+    const onIncidentLine = inc.line && st.lines.includes(inc.line);
+    if (kind === 'renforcer') {
+      ensure(s.team === u.team, 'Tu ne peux renforcer que les gares de ton équipe.');
+      ensure(!(inc.kind === 'travaux' && onIncidentLine), 'Travaux : pas de renfort sur cette ligne aujourd’hui.');
+      ensure(s.strength < MAX_STRENGTH, 'Gare déjà au maximum.');
+      ensure(u.conquete.used < ACTIONS_PER_DAY, 'Plus d’actions aujourd’hui.');
+      u.conquete.used++; u.conquete.reinforce = (u.conquete.reinforce || 0) + 1;
+      s.strength++;
+      C.log.unshift({ at: nowIso(), team: u.team, user: u.pseudo, text: `renforce ${st.name} (${s.strength}/${MAX_STRENGTH})` });
+      return H.conquete_state(ctx);
+    }
+    ensure(kind === 'racheter', 'Action inconnue.');
+    ensure(s.team !== u.team, 'Cette gare est déjà à ton équipe.');
+    const adj = adjacency[station].some((a) => C.stations[a.to].team === u.team);
+    ensure(adj, 'Il faut tenir une gare voisine sur la ligne.');
+    const cost = inc.kind === 'greve' && onIncidentLine ? 2 : 1;
+    ensure(u.conquete.used + cost <= ACTIONS_PER_DAY, cost > 1 ? 'Grève : il te faut 2 actions pour cette gare.' : 'Plus d’actions aujourd’hui.');
+    u.conquete.used += cost;
+    if (inc.kind === 'signal' && onIncidentLine && Math.random() < 0.5) {
+      C.log.unshift({ at: nowIso(), team: u.team, user: u.pseudo, text: `tente ${st.name}… panne de signalisation, échec` });
+      return { ...H.conquete_state(ctx), failed: true };
+    }
+    s.strength--;
+    if (s.strength <= 0) {
+      const prev = s.team;
+      s.team = u.team; s.strength = 1; u.conquete.captures++;
+      C.log.unshift({ at: nowIso(), team: u.team, user: u.pseudo, text: `rachète ${st.name}${prev ? ` aux ${TEAMS[prev].name.replace('Les ', '')}` : ''}` });
+      if (st.hub || st.terminus) feed('conquete', u, `a pris ${st.name} pour ${TEAMS[u.team].name}.`);
+      return { ...H.conquete_state(ctx), captured: true };
+    }
+    C.log.unshift({ at: nowIso(), team: u.team, user: u.pseudo, text: `fragilise ${st.name} (${s.strength})` });
+    return H.conquete_state(ctx);
+  },
+
+  // ── Wrapped ──
+  wrapped: (ctx, { season = 's4' } = {}) => {
+    if (season === 's3') {
+      ensure(ctx.me.s3, 'Relie d’abord ton compte de la saison 3.');
+      return { season: 's3', ...ctx.me.s3.wrapped, pseudo: ctx.me.s3.pseudo };
+    }
+    const u = ctx.me, tx = DB.tx.filter((t) => t.user_id === u.id);
+    const byType = {};
+    tx.filter((t) => t.amount > 0).forEach((t) => (byType[t.type] = (byType[t.type] || 0) + t.amount));
+    const fav = Object.entries(byType).sort((a, b) => b[1] - a[1])[0];
+    const ranked = Object.values(DB.users).sort((a, b) => b.total_earned - a.total_earned);
+    return {
+      season: 's4', pseudo: u.pseudo, earned: u.total_earned, spent: u.total_spent, balance: u.balance, rank: ranked.findIndex((x) => x.id === u.id) + 1, players: ranked.length,
+      spins: u.stats.spins, games: u.stats.games, best: Object.fromEntries(Object.entries(u.scores).map(([g, s]) => [g, s.best])), fav_source: fav ? fav[0] : null,
+      bp: u.bp.palier, streak: streakDays(u), titles: u.owned.filter((i) => i.startsWith('c_') || SHOP_BY_ID[i]?.type === 'title').length,
+      captures: u.conquete.captures, team: u.team, carriere: DB.carriere.filter((r) => r.user_id === u.id && r.ranked).length,
+      top_fin: (() => { const f = {}; DB.carriere.filter((r) => r.user_id === u.id).forEach((r) => (f[r.fin_label] = (f[r.fin_label] || 0) + 1)); return Object.entries(f).sort((a, b) => b[1] - a[1])[0]?.[0] || null; })(),
+    };
+  },
+};
+
+// ── Arbre clé/valeur (compat PokePom) ──────────
+// Raid de la semaine : les collègues fictifs tapent aussi un peu, pour que la barre bouge
+function raidRow() {
+  DB.raids = DB.raids || {};
+  const wk = weekKey();
+  if (!DB.raids[wk]) {
+    const bosses = ['nihilium', 'astraflore', 'hivernel', 'rouilleron'];
+    let h = 0; for (const ch of 'raid|' + wk) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    DB.raids[wk] = { week: wk, boss: bosses[h % 4], max_hp: 40000, hp: 40000, beaten_at: null, hits: [] };
+    const bots = Object.values(DB.users).filter((u) => u.bot).slice(0, 6);
+    bots.forEach((b, i) => { const d = 1800 + i * 700; DB.raids[wk].hits.push({ user_id: b.id, day: dayKey(), tries: 2, dmg: d, claimed: false }); DB.raids[wk].hp -= d; });
+  }
+  return DB.raids[wk];
+}
+function raidView(me) {
+  const r = raidRow(), day = dayKey(), mine = r.hits.filter((x) => x.user_id === me.id);
+  const by = {}; r.hits.forEach((x) => { by[x.user_id] = (by[x.user_id] || 0) + x.dmg; });
+  return {
+    week: r.week, boss: r.boss, max_hp: r.max_hp, hp: r.hp, beaten: !!r.beaten_at,
+    tries_today: mine.find((x) => x.day === day)?.tries || 0, tries_max: 3, my_dmg: mine.reduce((s, x) => s + x.dmg, 0),
+    claimable: !!r.beaten_at && mine.some((x) => x.dmg > 0) && !mine.some((x) => x.claimed),
+    players: Object.keys(by).length,
+    top: Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id, dmg]) => ({ player: pub(userById(id)), dmg })),
+  };
+}
+function duelTick() {
+  (DB.duels || []).forEach((d) => {
+    if (d.status !== 'open') return;
+    if (Date.now() - Date.parse(d.created_at) > 864e5) { d.status = 'expired'; if (d.stake) credit(userById(d.from_id), d.stake, 'duel', 'Défi expiré — mise rendue'); return; }
+    if (d.botAt && Date.now() > d.botAt) {
+      d.botAt = null;
+      if (Math.random() < 0.5) { const t = userById(d.to_id); d.status = 'won'; d.best = d.target + 1 + Math.floor(d.target * 0.1); d.done_at = nowIso(); notify(d.from_id, 'defi', `${t.pseudo} a relevé ton défi : ${d.best.toLocaleString('fr-FR')} contre ${d.target.toLocaleString('fr-FR')}.`, '#/accueil'); feed('defi', t, `a relevé le défi de ${userById(d.from_id).pseudo} à ${GAMES[d.game].name} (${d.best.toLocaleString('fr-FR')}).`); }
+    }
+  });
+}
+function duelCheck(u, game, score) {
+  duelTick();
+  (DB.duels || []).filter((d) => d.to_id === u.id && d.game === game && d.status === 'open' && score > d.target).forEach((d) => {
+    d.status = 'won'; d.best = score; d.done_at = nowIso();
+    credit(u, 150 + d.stake * 2, 'duel', 'Défi relevé');
+    notify(d.from_id, 'defi', `${u.pseudo} a relevé ton défi : ${score.toLocaleString('fr-FR')} contre ${d.target.toLocaleString('fr-FR')}.`, '#/accueil');
+    feed('defi', u, `a relevé le défi de ${userById(d.from_id).pseudo} à ${GAMES[game].name} (${score.toLocaleString('fr-FR')}).`);
+  });
+}
+function adminOnly(me) { ensure(me.is_admin, 'Réservé aux admins.'); }
+function adminLog(me, target, action, detail = null) { DB.adminLog = DB.adminLog || []; DB.adminLog.unshift({ action, detail, at: nowIso(), admin_id: me.id, target_id: target?.id || null }); DB.adminLog.length = Math.min(DB.adminLog.length, 300); }
+function flag(u, game, score, secs, reason) { DB.flags = DB.flags || []; DB.flags.unshift({ id: (DB.flags[0]?.id || 0) + 1, user_id: u.id, game, score, secs, reason, at: nowIso() }); DB.flags.length = Math.min(DB.flags.length, 300); }
+const SCORE_RATE = { snake: 2.5, rer: 1.6, flappy: 1.2, tetris: 1.2, g2048: 260 };
+function sessionCheck(u, game, token, score, min = 0) {
+  const t = (DB.sessions || []).find((x) => x.id === token && x.user_id === u.id);
+  if (!t || t.game !== game) { flag(u, game, score, null, 'partie inconnue'); return 'Partie inconnue : relance le jeu.'; }
+  if (t.used) { flag(u, game, score, null, 'partie déjà envoyée'); return 'Ce score a déjà été envoyé.'; }
+  t.used = true;
+  const secs = Math.max(0, Math.round((Date.now() - Date.parse(t.started_at)) / 1000));
+  if (secs < min || (game !== 'carriere' && score > (SCORE_RATE[game] || 5) * secs + (game === 'g2048' ? 400 : 4))) { flag(u, game, score, secs, 'trop rapide'); return 'Score refusé : il ne colle pas à la durée de la partie.'; }
+  return null;
+}
+function notify(userId, kind, text, link = null) {
+  DB.inbox = DB.inbox || [];
+  DB.inbox.unshift({ id: (DB.inbox[0]?.id || 0) + 1, user_id: userId, kind, text: String(text).slice(0, 200), link, at: new Date().toISOString(), read: false });
+  DB.inbox = DB.inbox.slice(0, 400);
+}
+function ppTake(uid, iuid) {
+  const key = 'pommon/' + uid, blob = DB.kv[key];
+  ensure(blob && Array.isArray(blob.collection), 'Sauvegarde PokePom introuvable.');
+  const inst = blob.collection.find((i) => i.uid === iuid);
+  ensure(inst, 'Ce PokePom n’est plus dans ta collection.');
+  ensure(blob.collection.length >= 2, 'Garde au moins un PokePom.');
+  ensure(!(blob.team || []).includes(iuid), 'Retire-le d’abord de ton équipe.');
+  ensure(inst.pokepomId !== 'pomelor', 'Pomélor ne s’échange pas.');
+  blob.collection = blob.collection.filter((i) => i.uid !== iuid);
+  const { inPension, ...clean } = inst;
+  return clean;
+}
+// Les collègues fictifs de la démo répondent aux échanges au bout de quelques secondes
+function botTrades() {
+  const now = Date.now();
+  (DB.trades || []).forEach((t) => {
+    const to = userById(t.to_id);
+    if (t.status !== 'open' || !to?.bot || now - Date.parse(t.created_at) < 4000) return;
+    if (Math.random() < 0.85) { t.status = 'done'; t.back = { spec: true, level: t.give.level || 5 }; notify(t.from_id, 'pokepom', `${to.pseudo} a accepté ton échange de PokePom.`, '#/pokepom'); } else { t.status = 'declined'; notify(t.from_id, 'pokepom', `${to.pseudo} a refusé ton échange.`, '#/pokepom'); }
+    t.done_at = new Date().toISOString();
+  });
+}
+function kvTree(path) {
+  if (DB.kv[path] !== undefined) {
+    const v = DB.kv[path];
+    const kids = Object.keys(DB.kv).filter((k) => k.startsWith(path + '/'));
+    if (!kids.length || typeof v !== 'object' || v === null) return v;
+  }
+  const out = DB.kv[path] && typeof DB.kv[path] === 'object' ? JSON.parse(JSON.stringify(DB.kv[path])) : {};
+  let found = DB.kv[path] !== undefined;
+  for (const k of Object.keys(DB.kv)) {
+    if (!k.startsWith(path + '/')) continue;
+    found = true;
+    const parts = k.slice(path.length + 1).split('/');
+    let o = out;
+    parts.forEach((p, i) => { if (i === parts.length - 1) o[p] = DB.kv[k]; else o = o[p] = (o[p] && typeof o[p] === 'object') ? o[p] : {}; });
+  }
+  return found ? out : null;
+}
+
+// ── Helpers de vues ────────────────────────────
+function betView(b, me) {
+  const t1 = b.entries.filter((e) => e.choice === 1).reduce((a, e) => a + e.amount, 0);
+  const t2 = b.entries.filter((e) => e.choice === 2).reduce((a, e) => a + e.amount, 0);
+  const mine = b.entries.find((e) => e.user_id === me.id) || null;
+  const expires = new Date(b.created_at).getTime() + 3 * 86400000;
+  return { ...b, entries: undefined, count: b.entries.length, total1: t1, total2: t2, mine, creator: pub(userById(b.creator_id)), expires_at: new Date(expires).toISOString() };
+}
+function groupView(g) {
+  const members = Object.values(DB.users).filter((u) => u.group_id === g.id);
+  const wk = weekKey();
+  let score = 0;
+  for (const game of Object.keys(GAMES)) {
+    const ranked = Object.values(DB.users).filter((u) => u.scores[game]?.week === wk && u.scores[game].week_best > 0).sort((a, b) => b.scores[game].week_best - a.scores[game].week_best);
+    members.forEach((m) => { const r = ranked.findIndex((x) => x.id === m.id); if (r >= 0) score += [10, 7, 5][r] || 2; });
+  }
+  score += DB.pfc.filter((c) => c.status === 'resolved' && weekKey(new Date(c.resolved_at)) === wk && members.some((m) => m.id === c.winner_id)).length * 3;
+  return { ...g, members: members.map(pub), week_score: score };
+}
+function pfcView(c, me) {
+  return { ...c, from: pub(userById(c.from_id)), to: pub(userById(c.to_id)), from_hand: c.status === 'pending' && c.from_id !== me.id ? null : c.from_hand };
+}
+function resolvePfc(c, hand) {
+  c.to_hand = hand; c.status = 'resolved'; c.resolved_at = nowIso();
+  const a = userById(c.from_id), b = userById(c.to_id), d = dayKey();
+  if (c.from_hand === hand) c.result = 'draw'; else c.result = PFC_WINS[c.from_hand] === hand ? 'from' : 'to';
+  c.winner_id = c.result === 'from' ? a.id : c.result === 'to' ? b.id : null;
+  for (const u of [a, b]) {
+    if (u.pfc_last === d) continue;
+    u.pfc_last = d;
+    const amt = c.result === 'draw' ? 200 : c.winner_id === u.id ? PFC_REWARD : 100;
+    credit(u, amt, 'pfc', `Pierre-Feuille-Ciseaux contre ${u === a ? b.pseudo : a.pseudo}`);
+  }
+  if (c.result !== 'draw') feed('pfc', userById(c.winner_id), `a gagné un duel de Pierre-Feuille-Ciseaux contre ${(c.winner_id === a.id ? b : a).pseudo}.`);
+}
+function botAnswerPfc(id) {
+  const c = DB.pfc.find((x) => x.id === id);
+  if (c && c.status === 'pending') resolvePfc(c, ['pierre', 'feuille', 'ciseaux'][Math.floor(Math.random() * 3)]);
+}
+const UPGRADES = {
+  autoClicker: { cost: 200 }, autoSpeed: { cost: 1000, req: 'autoClicker' }, superSpeed: { cost: 10000, req: 'autoSpeed' }, ultraSpeed: { cost: 100000, req: 'superSpeed' },
+  stockExt: { cost: 2000, req: 'autoClicker' }, stockExt2: { cost: 5000, req: 'stockExt' }, stockExt3: { cost: 100000, req: 'stockExt2' }, secondFruit: { cost: 10000, req: 'autoClicker' },
+};
+function stockMax(j) { const u = j.upgrades; let m = u.autoClicker ? 1000 : 0; if (u.stockExt) m = 2000; if (u.stockExt2) m = 5000; if (u.stockExt3) m = 10000; if (u.secondFruit) m += 1000; return m; }
+function autoRate(j) { const u = j.upgrades; if (!u.autoClicker) return 0; return (u.secondFruit ? 2 : 1) * (u.ultraSpeed ? 5 : u.superSpeed ? 2 : 1); }
+function autoInterval(j) { const u = j.upgrades; return u.autoSpeed || u.superSpeed || u.ultraSpeed ? 1000 : 2000; }
+function jardinView(u) {
+  const j = u.jardin;
+  const dt = (Date.now() - (j.last_sync || Date.now())) / 1000;
+  const stock = Math.min(stockMax(j), (j.stock || 0) + autoRate(j) * dt / (autoInterval(j) / 1000));
+  return { seeds: Math.floor(j.seeds), stock: Math.floor(stock), stock_max: stockMax(j), rate: autoRate(j), interval: autoInterval(j), upgrades: j.upgrades, costs: Object.fromEntries(Object.entries(UPGRADES).map(([k, v]) => [k, v.cost])) };
+}
+function pickResult(r = {}) {
+  return {
+    score: clampInt(r.score, 0, 5000), fin: String(r.fin || 'carriere').slice(0, 30), fin_label: String(r.fin_label || '').slice(0, 40),
+    note: clampInt(r.note, 0, 100), years: clampInt(r.years, 0, 40), service: String(r.service || '').slice(0, 30), salary: clampInt(r.salary, 0, 500), poste: String(r.poste || '').slice(0, 60),
+  };
+}
+
+// ── Données de départ (démo) ───────────────────
+const BOT_PROVERBES = [
+  'Le RER C arrive toujours. Juste pas aujourd’hui.',
+  'Un BAT signé vaut mieux que deux maquettes promises.',
+  'Qui presse trop le pomelo n’a plus que l’écorce.',
+  'La coquille que tu ne vois pas, le client la verra.',
+  'Pas de réunion en Ristretto sans café dans la main.',
+];
+function seed() {
+  const db = { v: 2, users: {}, tx: [], feed: [], chat: [], proverbes: {}, bets: [], quetes: [], missions: [], hotel: [], marche: [], groups: [], pfc: [], kv: {},
+    carriere: [], orchard: { trees: [] }, conquete: { day: null, stations: {}, points: {}, incident: null, log: [] }, week: weekKey(),
+    meta: { launch_at: nowIso(), forced: {}, announced: [], shift_days: 0, bonus: 0 } };
+  DB = db;
+  const names = ['Zeste_92', 'Ristretto', 'Moka_', 'Allongé', 'Noisette', 'Macchiato', 'Bergamote', 'Kumquat', 'Yuzu', 'Cédrat', 'Combava', 'Pépin'];
+  const r = seeded('pomel-demo');
+  const bots = names.map((n, i) => {
+    const u = newUser(n, null); u.bot = true;
+    u.created_at = new Date(Date.now() - (20 - i) * 86400000).toISOString();
+    u.balance = Math.floor(2000 + r() * 60000); u.total_earned = u.balance + Math.floor(r() * 30000);
+    u.avatar = { bg: ['#FF7C86', '#F5CF4A', '#86D19A', '#9DB6FF', '#F6EBD3'][i % 5], shapes: [] };
+    u.bp.palier = Math.floor(r() * 30);
+    u.streak = { days: 1 + Math.floor(r() * 4), last: dayKey(new Date(Date.now() - 86400000)) };
+    const titles = SHOP.filter((x) => x.type === 'title' && !x.hidden);
+    const t = titles[Math.floor(r() * titles.length)]; u.owned.push(t.id); u.equip.title = t.id;
+    if (i % 3 === 0) { const n2 = ['n_zest', 'n_flesh', 'n_leaf', 'n_peel'][i % 4]; u.owned.push(n2); u.equip.name = n2; }
+    if (i % 4 === 1) { u.owned.push('b_segments'); u.equip.banner = 'b_segments'; }
+    for (const g of Object.keys(GAMES)) if (r() > 0.3) { const best = Math.floor(({ snake: 40, rer: 60, flappy: 25, tetris: 30, g2048: 9000 })[g] * (0.2 + r())); u.scores[g] = { best, week: db.week, week_best: Math.floor(best * (0.4 + r() * 0.6)) }; }
+    u.team = TEAM_IDS[i % 4];
+    u.conquete.captures = Math.floor(r() * 6);
+    db.users[u.id] = u;
+    return u;
+  });
+  // Groupes
+  const g1 = { id: uid('g'), name: 'Les Malicieux', owner_id: bots[1].id, cagnotte: 4200, owned: ['gb_segments', 'gi_flame'], equip: { banner: 'gb_segments', badge: 'gi_flame', name: null }, created_at: nowIso() };
+  const g2 = { id: uid('g'), name: 'Brigade du Chaos', owner_id: bots[4].id, cagnotte: 1800, owned: ['gi_sword'], equip: { banner: null, badge: 'gi_sword', name: null }, created_at: nowIso() };
+  db.groups.push(g1, g2);
+  [1, 2, 3].forEach((i) => (bots[i].group_id = g1.id)); [4, 5, 6, 7].forEach((i) => (bots[i].group_id = g2.id));
+  // Conquête
+  for (const s of STATIONS) db.conquete.stations[s.id] = { team: null, strength: s.hub ? 3 : 1 };
+  for (const [t, def] of Object.entries(TEAMS)) def.home.forEach((id) => (db.conquete.stations[id] = { team: t, strength: 3 }));
+  ['ISY', 'MVF'].forEach((id) => (db.conquete.stations[id] = { team: 'zestes', strength: 2 }));
+  ['LDF', 'PUT'].forEach((id) => (db.conquete.stations[id] = { team: 'pulpes', strength: 2 }));
+  ['TRP'].forEach((id) => (db.conquete.stations[id] = { team: 'pepins', strength: 2 }));
+  ['BIE', 'PJL'].forEach((id) => (db.conquete.stations[id] = { team: 'ecorces', strength: 2 }));
+  db.conquete.points = { zestes: 42, pulpes: 39, pepins: 31, ecorces: 36 };
+  conqueteRoll(dayKey());
+  db.conquete.log = [
+    { at: ago(40), team: 'pulpes', user: bots[1].pseudo, text: 'rachète Puteaux' },
+    { at: ago(90), team: 'zestes', user: bots[0].pseudo, text: 'renforce Invalides (4/5)' },
+    { at: ago(130), team: 'ecorces', user: bots[3].pseudo, text: 'rachète Petit-Jouy-les-Loges' },
+  ];
+  // Paris, missions, quêtes, hôtel, marché
+  db.bets.push({ id: uid('b'), creator_id: bots[2].id, question: 'Le RER C sera-t-il à l’heure vendredi matin ?', opt1: 'Oui', opt2: 'Évidemment non', odds1: 2.8, odds2: 1.25,
+    entries: [{ user_id: bots[3].id, choice: 2, amount: 500 }, { user_id: bots[5].id, choice: 2, amount: 1200 }, { user_id: bots[7].id, choice: 1, amount: 300 }], status: 'open', winner: null, created_at: ago(300) });
+  db.bets.push({ id: uid('b'), creator_id: bots[6].id, question: 'Qui finit la carrière du jour en Direction ?', opt1: 'Quelqu’un', opt2: 'Personne', odds1: 2.2, odds2: 1.5, entries: [{ user_id: bots[8].id, choice: 2, amount: 800 }], status: 'open', winner: null, created_at: ago(900) });
+  db.missions.push({ id: uid('mi'), creator_id: bots[0].id, text: 'Ramener des viennoiseries pour l’étage avant 10h', reward: 2500, status: 'open', taker_id: null, taken_at: null, banned: [], created_at: ago(120) });
+  db.missions.push({ id: uid('mi'), creator_id: bots[9].id, text: 'Trouver une coquille dans le rapport annuel en relecture', reward: 1500, status: 'taken', taker_id: bots[10].id, taken_at: ago(60), banned: [], created_at: ago(400) });
+  db.hotel.push({ id: uid('h'), creator_id: bots[3].id, name: 'Maître du Ristretto', price: 4000, buyers: [bots[4].id], created_at: ago(200) });
+  db.hotel.push({ id: uid('h'), creator_id: bots[8].id, name: 'Survivant de Chantiers', price: 2500, buyers: [], created_at: ago(500) });
+  db.marche.push({ id: uid('mn'), seller_id: bots[5].id, item_id: bots[5].equip.title, name: SHOP_BY_ID[bots[5].equip.title].name, price: 18000, status: 'active', requester_id: null, created_at: ago(700), updated_at: ago(700) });
+  // Chat
+  const lines = [
+    [0, 'Quelqu’un a vu passer un RER C ce matin ?'], [2, 'Trafic interrompu entre Invalides et Versailles, classique'], [5, 'Je suis en Ristretto à 10h, quelqu’un a la clé ?'],
+    [1, 'Les Malicieux recrutent, on vise le top groupe cette semaine'], [7, 'J’ai fait 38 au Serpent, battez-moi'], [3, 'Le Verger est ouvert, plantez vos arbres'],
+    [9, 'Carrière du jour : licencié pour retards à l’exercice 6. Le RER C a eu le dernier mot'], [4, 'Pareil, burnout à 31 ans en Production'],
+  ];
+  lines.forEach(([i, t], k) => db.chat.push({ id: uid('m'), channel: 'general', user_id: bots[i].id, text: t, reply_to: null, drawing: null, reactions: k % 3 === 0 ? { '😂': [bots[(i + 1) % 12].id] } : {}, at: ago(240 - k * 25) }));
+  db.chat.push({ id: uid('m'), channel: 'jeux', user_id: bots[6].id, text: 'Astuce Tetris : gardez la colonne de droite pour les barres', reply_to: null, drawing: null, reactions: {}, at: ago(100) });
+  // Fil
+  const f = [
+    [0, 'roulette', 'a gagné 5 000 Pomels à la roulette.', 15], [6, 'conquete', 'a pris La Défense pour Les Pulpes.', 38], [9, 'carriere', 'a fini sa carrière du jour : Licencié pour retards (212 pts).', 52],
+    [3, 'hotel', 'met en vente le titre « Maître du Ristretto ».', 200], [7, 'record', 'a battu le record de Serpent : 38 fruits.', 260], [2, 'bet', 'a lancé un pari : « Le RER C sera-t-il à l’heure vendredi matin ? »', 300],
+  ];
+  f.forEach(([i, kind, text, m]) => db.feed.push({ id: uid('f'), kind, actor_id: bots[i].id, actor: bots[i].pseudo, text, at: ago(m) }));
+  // Verger
+  for (let i = 0; i < 9; i++) db.orchard.trees.push({ id: uid('tr'), user_id: bots[i % 6].id, x: r(), y: r(), seed: Math.floor(r() * 1e6), week: db.week, at: ago(i * 50) });
+  // Carrière (parties classées du jour, sans détail des choix)
+  const fins = [['licencie', 'Licenciement'], ['absences', 'Licencié pour retards'], ['burnout', 'Arrêt maladie'], ['carriere', 'Fin de carrière'], ['demission', 'Démission']];
+  for (let i = 0; i < 6; i++) { const fi = fins[i % fins.length]; db.carriere.push({ id: uid('cr'), user_id: bots[i + 2].id, day: dayKey(), ranked: true, choices: [], score: 120 + Math.floor(r() * 260), fin: fi[0], fin_label: fi[1], note: 30 + Math.floor(r() * 40), years: 3 + Math.floor(r() * 12), service: 'production', salary: 26, poste: '', at: ago(30 + i * 20) }); }
+  // Archive S3 (démo)
+  db.s3 = {
+    'ancien_pomel': { pw: 'demo', wrapped: {
+      earned: 412000, spent: 298500, spins: 141, rank: 3, players: 27, fav: 'tetris',
+      best: { snake: 44, tetris: 31, g2048: 15200, flappy: 12, dino: 52 }, best_rank: { snake: 6, tetris: 1, g2048: 4, flappy: 9, dino: 3 },
+      titles: 23, custom_titles: ['Pas de pause café', 'Roi du calage'], streak_max: 23, bp: 41, verger: 18400,
+      quetes: { created: 3, done: 2 }, ventes: 4,
+      pokepom: { collection: 18, captures: 21, wins: 310, badges: 6, elo: 1184, pvp_n: 14, pvp_w: 9, rival: { name: 'Kiwi_Nerveux', n: 6, w: 4 } },
+      avatar: { bg: '#1A1510', shapes: [
+        { t: 'circle', x: 50, y: 52, w: 58, h: 58, r: 0, c: '#E8B84A', o: 0.95 },
+        { t: 'diamond', x: 36, y: 44, w: 14, h: 22, r: 0, c: '#1A1510', o: 1 },
+        { t: 'diamond', x: 64, y: 44, w: 14, h: 22, r: 0, c: '#1A1510', o: 1 },
+        { t: 'rect', x: 50, y: 68, w: 26, h: 6, r: -4, c: '#c03c2c', o: 0.9 },
+        { t: 'star', x: 78, y: 20, w: 22, h: 22, r: 12, c: '#ff88aa', o: 0.85 },
+        { t: 'tri', x: 22, y: 82, w: 24, h: 20, r: 200, c: '#5b8def', o: 0.8 },
+      ] },
+    } },
+  };
+  return db;
+}
+function ago(min) { return new Date(Date.now() - min * 60000).toISOString(); }
+
+// ── Point d'entrée ─────────────────────────────
+export const demoServer = {
+  async signUp({ pseudo, password }) {
+    load();
+    pseudo = String(pseudo || '').trim();
+    if (!/^[\p{L}\p{N}_.\- ]{3,20}$/u.test(pseudo)) err('Pseudo : 3 à 20 caractères (lettres, chiffres, _ . -).');
+    if (String(password || '').length < 6) err('Mot de passe : 6 caractères minimum.');
+    if (Object.values(DB.users).some((u) => u.pseudo.toLowerCase() === pseudo.toLowerCase())) err('Ce pseudo est déjà pris.');
+    const u = newUser(pseudo, await hash(password));
+    u.is_admin = true; // démo : tu pilotes toi-même la feuille de route
+    DB.users[u.id] = u;
+    credit(u, 2500, 'welcome', 'Bienvenue dans la saison 4');
+    feed('join', u, 'vient d’arriver sur Pomel.');
+    save();
+    return { id: u.id };
+  },
+  async signIn({ pseudo, password }) {
+    load();
+    const u = Object.values(DB.users).find((x) => x.pseudo.toLowerCase() === String(pseudo || '').trim().toLowerCase());
+    if (!u || u.bot || u.pw !== await hash(password)) err('Pseudo ou mot de passe incorrect.');
+    return { id: u.id };
+  },
+  async linkS3(userId, { pseudo, password }) {
+    load();
+    const u = userById(userId);
+    if (u.s3) err('Ton compte S3 est déjà relié.');
+    const a = DB.s3[String(pseudo || '').trim().toLowerCase()];
+    if (!a || a.pw !== password) err('Compte S3 introuvable ou mot de passe incorrect.');
+    if (Object.values(DB.users).some((x) => x.s3?.pseudo?.toLowerCase() === pseudo.toLowerCase())) err('Ce compte S3 est déjà relié à un autre joueur.');
+    u.s3 = { pseudo, wrapped: a.wrapped, linked_at: nowIso() };
+    ['v_s3', 'v_badge', ...s3TitlesFor(a.wrapped.rank)].forEach((id) => { if (!u.owned.includes(id)) u.owned.push(id); });
+    if (a.wrapped.avatar && !(u.avatar?.shapes?.length)) u.avatar = JSON.parse(JSON.stringify(a.wrapped.avatar));
+    credit(u, S3_LINK_REWARD, 'veteran', 'Retour d’un vétéran de la saison 3');
+    feed('veteran', u, 'a relié son compte de la saison 3. Un vétéran est de retour.');
+    save();
+    return meView(u);
+  },
+  async call(userId, name, args = {}) {
+    load();
+    const fn = H[name];
+    if (!fn) err(`Fonction inconnue : ${name}`);
+    const me = userId ? userById(userId) : null;
+    if (!me) err('Session expirée, reconnecte-toi.');
+    if (me.banned) err('Compte suspendu par l’équipe. Parle-en à un admin.');
+    if (!me.bot) me.is_admin = true; // démo : chaque joueur pilote la feuille de route
+    if (GATE[name]) need(GATE[name]);
+    me.last_seen = nowIso();
+    tick();
+    const out = fn({ me }, args || {});
+    save();
+    return JSON.parse(JSON.stringify(out ?? null));
+  },
+  exists(userId) { load(); return !!userById(userId); },
+};
+
+// Activité simulée des bots (mode démo) : un message ou un événement de temps en temps
+export function startBots() {
+  const lines = ['Quelqu’un pour un PFC ?', 'Le Verger a pris cher cette semaine', 'Panne de signalisation sur la U, encore', 'Qui a gagné la roulette aujourd’hui ?', 'Je tente la carrière en Direction', 'Pause café en Expresso ?'];
+  return setInterval(() => {
+    load();
+    const bots = Object.values(DB.users).filter((u) => u.bot);
+    const b = bots[Math.floor(Math.random() * bots.length)];
+    if (Math.random() < 0.5) {
+      const m = { id: uid('m'), channel: 'general', user_id: b.id, text: lines[Math.floor(Math.random() * lines.length)], reply_to: null, drawing: null, reactions: {}, at: nowIso() };
+      DB.chat.push(m); emit('chat', { ...m, author: pub(b) });
+    } else {
+      const g = Object.keys(GAMES)[Math.floor(Math.random() * 5)];
+      feed('game', b, `a joué au ${GAMES[g].name}.`);
+    }
+    save();
+  }, 45000);
+}

@@ -1,0 +1,1848 @@
+-- ═══════════════════════════════════════════════════════════════
+-- FONCTIONS — toute l'économie passe ici. Mêmes règles que
+-- src/api/demo-server.js (le serveur de démo).
+-- ═══════════════════════════════════════════════════════════════
+
+-- ── Utilitaires ─────────────────────────────────────────────────
+create or replace function _err(msg text) returns void language plpgsql as $$
+begin raise exception using message = msg, errcode = 'P0001'; end $$;
+
+create or replace function _day() returns date language sql stable as $$ select (now() at time zone 'Europe/Paris')::date $$;
+create or replace function _week(d date default null) returns text language sql stable as $$ select to_char(coalesce(d, (now() at time zone 'Europe/Paris')::date), 'IYYY-"W"IW') $$;
+create or replace function _hm() returns int language sql stable as $$ select extract(hour from now() at time zone 'Europe/Paris')::int * 60 + extract(minute from now() at time zone 'Europe/Paris')::int $$;
+create or replace function _roulette_open() returns boolean language sql stable as $$ select _hm() >= 9 * 60 + 15 $$;
+create or replace function _nf(n bigint) returns text language sql immutable as $$ select replace(to_char(n, 'FM999G999G999G999'), ',', ' ') $$;
+create or replace function _hash01(t text) returns float8 language sql immutable as $$ select ((('x' || substr(md5(t), 1, 8))::bit(32)::bigint) % 1000000)::float8 / 1000000 $$;
+
+create or replace function _uid() returns uuid language plpgsql stable as $$
+declare u uuid := auth.uid();
+begin
+  if u is null or not exists (select 1 from profiles where id = u) then perform _err('Session expirée, reconnecte-toi.'); end if;
+  if exists (select 1 from profiles where id = u and banned) then perform _err('Compte suspendu par l’équipe. Parle-en à un admin.'); end if;
+  return u;
+end $$;
+
+create or replace function _credit(p_user uuid, p_amount bigint, p_type text, p_label text) returns bigint language plpgsql as $$
+declare b bigint;
+begin
+  if p_amount = 0 then select balance into b from profiles where id = p_user; return b; end if;
+  if p_amount < 0 then
+    select balance into b from profiles where id = p_user for update;
+    if b + p_amount < 0 then perform _err('Solde insuffisant : il te faut ' || _nf(-p_amount) || ' Pomels.'); end if;
+  end if;
+  update profiles set balance = balance + p_amount,
+    total_earned = total_earned + greatest(p_amount, 0), total_spent = total_spent + greatest(-p_amount, 0)
+  where id = p_user returning balance into b;
+  insert into tx (user_id, amount, type, label) values (p_user, p_amount, p_type, left(p_label, 200));
+  return b;
+end $$;
+
+create or replace function _feed(p_kind text, p_user uuid, p_text text) returns void language sql as $$
+  insert into feed (kind, actor_id, actor, text) select p_kind, p_user, coalesce((select pseudo from profiles where id = p_user), 'Pomel'), p_text;
+$$;
+
+create or replace function _title_name(p profiles, id text) returns text language sql stable as $$
+  select case when id is null then null when id like 'c\_%' then p.custom_titles ->> id else (select name from catalog where catalog.id = $2) end
+$$;
+
+create or replace function _streak_days(p profiles) returns int language sql stable as $$
+  select case when (p.streak ->> 'last') is null then 0 when _day() - (p.streak ->> 'last')::date > 1 then 0 else (p.streak ->> 'days')::int end
+$$;
+
+create or replace function _pub(p profiles) returns jsonb language sql stable as $$
+  select jsonb_build_object(
+    'id', p.id, 'pseudo', p.pseudo, 'avatar', p.avatar, 'bio', p.bio, 'equip', p.equip, 'title', _title_name(p, p.equip ->> 'title'),
+    'group', (select jsonb_build_object('id', g.id, 'name', g.name) from groups g where g.id = p.group_id),
+    'team', p.team, 'balance', p.balance, 'total_earned', p.total_earned, 'created_at', p.created_at,
+    'bp_palier', (p.bp ->> 'palier')::int, 'streak_days', _streak_days(p), 'veteran', p.s3 is not null, 'bot', false,
+    'status', case when p.mood ->> 'day' = _day()::text then p.mood - 'day' else null end, 'showcase', p.showcase, 'last_game', p.last_game,
+    'online', coalesce(p.last_seen > now() - interval '5 minutes', false))
+$$;
+create or replace function _pubid(u uuid) returns jsonb language sql stable as $$ select _pub(p) from profiles p where p.id = u $$;
+
+create or replace function _me_view(u uuid) returns jsonb language sql stable as $$
+  select _pub(p) || jsonb_build_object(
+    'owned', p.owned, 'custom_titles', p.custom_titles,
+    'streak', jsonb_build_object('days', _streak_days(p), 'last', p.streak -> 'last', 'claimed_today', (p.streak ->> 'last') = _day()::text),
+    'can_spin', (p.last_spin is distinct from _day()) and _roulette_open(), 'spun_today', p.last_spin = _day(), 'gift_today', p.last_gift = _day(),
+    'bp', p.bp, 'is_admin', p.is_admin, 's3', case when p.s3 is null then null else jsonb_build_object('pseudo', p.s3 ->> 'pseudo', 'wrapped', jsonb_build_object('avatar', p.s3 -> 'wrapped' -> 'avatar')) end, 'total_spent', p.total_spent,
+    'pfc_today', p.pfc_last = _day(), 'mission_today', p.mission_day = _day(), 'hotel_today', p.hotel_day = _day(), 'stats', p.stats)
+  from profiles p where p.id = u
+$$;
+
+-- Plafond de gains par jeu et par jour
+create or replace function _eco() returns jsonb language sql stable as $$
+  select jsonb_build_object('gain', 1, 'shop', 1, 'daily_total', 0) || coalesce((select value from meta where key = 'eco'), '{}')
+$$;
+create or replace function _double(p_game text) returns boolean language sql stable as $$
+  select exists (select 1 from events where kind = 'double' and now() between starts_at and ends_at and (game is null or game = p_game))
+$$;
+create or replace function _earn_today(u uuid, p_game text, p_amount bigint) returns bigint language plpgsql as $$
+declare e jsonb; cap int; already bigint; give bigint; eco jsonb := _eco(); mult numeric; total bigint; tcap bigint;
+begin
+  select earn_day into e from profiles where id = u for update;
+  if coalesce(e ->> 'day', '') <> _day()::text then e := jsonb_build_object('day', _day()::text); end if;
+  select g.cap into cap from games g where g.id = p_game;
+  cap := coalesce(cap, case when p_game = 'pokepom' then 5000 else 3000 end);
+  mult := greatest(0.1, least(3, coalesce((eco ->> 'gain')::numeric, 1)));
+  if _double(p_game) then mult := mult * 2; cap := cap * 2; end if;
+  p_amount := round(p_amount * mult);
+  already := coalesce((e ->> p_game)::bigint, 0);
+  give := greatest(0, least(p_amount, cap - already));
+  -- plafond quotidien tous jeux confondus (0 = pas de plafond)
+  tcap := coalesce((eco ->> 'daily_total')::bigint, 0);
+  total := coalesce((e ->> '_total')::bigint, 0);
+  if tcap > 0 then give := greatest(0, least(give, tcap - total)); end if;
+  e := jsonb_set(jsonb_set(e, array[p_game], to_jsonb(already + give)), '{_total}', to_jsonb(total + give));
+  update profiles set earn_day = e where id = u;
+  return give;
+end $$;
+
+-- ── Battle Pass ─────────────────────────────────────────────────
+create or replace function _bp_threshold(g text, palier int) returns int language sql immutable as $$
+  select case g
+    when 'snake' then 8 + round(greatest(1, palier) * 0.55)::int
+    when 'tetris' then 3 + round(greatest(1, palier) * 0.35)::int
+    when 'g2048' then 800 + greatest(1, palier) * 160
+    when 'flappy' then 4 + round(greatest(1, palier) * 0.4)::int
+    when 'rer' then 10 + round(greatest(1, palier) * 0.6)::int
+    else 10 end
+$$;
+create or replace function _bp_game(u uuid, d date, n int) returns text language sql immutable as $$
+  select (array['snake','tetris','g2048','flappy','rer'])[1 + floor(_hash01(u::text || '|' || d::text || '|' || n) * 5)::int]
+$$;
+create or replace function _bp_today(u uuid) returns jsonb language plpgsql as $$
+declare b jsonb; g text;
+begin
+  select bp into b from profiles where id = u for update;
+  if b -> 'today' is null or jsonb_typeof(b -> 'today') = 'null' or (b -> 'today' ->> 'day') <> _day()::text then
+    g := _bp_game(u, _day(), 0);
+    b := jsonb_set(b, '{today}', jsonb_build_object('day', _day()::text, 'game', g, 'threshold', _bp_threshold(g, (b ->> 'palier')::int + 1),
+      'done', (b ->> 'last_done') = _day()::text, 'rerolls', 0));
+    update profiles set bp = b where id = u;
+  end if;
+  return b -> 'today';
+end $$;
+create or replace function _bp_check(u uuid, p_game text, p_score bigint) returns jsonb language plpgsql as $$
+declare t jsonb; b jsonb; pal int; unlocked jsonb;
+begin
+  t := _bp_today(u);
+  select bp into b from profiles where id = u;
+  pal := (b ->> 'palier')::int;
+  if (t ->> 'done')::boolean or t ->> 'game' <> p_game or pal >= 100 or p_score < (t ->> 'threshold')::int then return null; end if;
+  pal := pal + 1;
+  b := jsonb_set(jsonb_set(jsonb_set(b, '{palier}', to_jsonb(pal)), '{last_done}', to_jsonb(_day()::text)), '{today,done}', 'true');
+  update profiles set bp = b where id = u;
+  perform _credit(u, 1000, 'battlepass', 'Battle Pass — palier ' || pal);
+  select coalesce(jsonb_agg(id), '[]') into unlocked from catalog where bp = pal;
+  update profiles set owned = owned || (select coalesce(jsonb_agg(x), '[]') from jsonb_array_elements(unlocked) x where not owned @> jsonb_build_array(x)) where id = u;
+  if pal % 10 = 0 then perform _feed('bp', u, 'a atteint le palier ' || pal || ' du Battle Pass.'); end if;
+  -- Thème du mois : 5 paliers → titre du mois, 10 → bannière de saison, 20 → cadre de saison
+  declare mk text := to_char((now() at time zone 'Europe/Paris')::date, 'YYYY-MM'); mo int := extract(month from (now() at time zone 'Europe/Paris'))::int; th text; n int; give text := null;
+  begin
+    th := case when mo in (12, 1, 2) then 'hiver' when mo in (3, 4, 5) then 'printemps' when mo in (6, 7, 8) then 'ete' else 'automne' end;
+    select bp into b from profiles where id = u;
+    n := case when b -> 'month' ->> 'key' = mk then coalesce((b -> 'month' ->> 'n')::int, 0) else 0 end + 1;
+    update profiles set bp = jsonb_set(bp, '{month}', jsonb_build_object('key', mk, 'n', n)) where id = u;
+    give := case n when 5 then 'bpm_t' || lpad(mo::text, 2, '0') when 10 then 'bpm_' || th || '_b' when 20 then 'bpm_' || th || '_f' else null end;
+    if give is not null then
+      update profiles set owned = owned || jsonb_build_array(give) where id = u and not owned @> jsonb_build_array(give);
+      unlocked := unlocked || jsonb_build_array(give);
+    end if;
+  end;
+  return jsonb_build_object('palier', pal, 'unlocked', unlocked);
+end $$;
+
+-- ── Rotations (semaine, Conquête) ───────────────────────────────
+create or replace function _conquete_init() returns void language plpgsql as $$
+declare st jsonb := '{}';
+begin
+  if exists (select 1 from conquete_state) then return; end if;
+  select jsonb_object_agg(s.id, jsonb_build_object('team', null, 'strength', case when s.hub then 3 else 1 end)) into st from stations s;
+  select st || coalesce(jsonb_object_agg(h, jsonb_build_object('team', t.id, 'strength', 3)), '{}') into st from teams t, unnest(t.home) h;
+  insert into conquete_state (id, day, stations, points, incident, log) values (1, null, st, '{"zestes":0,"pulpes":0,"pepins":0,"ecorces":0}', null, '[]');
+end $$;
+
+create or replace function _conquete_roll(d date) returns void language plpgsql as $$
+declare c conquete_state; days int; t text; inc incidents; ln text; frozen text; pts jsonb;
+begin
+  perform _conquete_init();
+  select * into c from conquete_state where id = 1 for update;
+  if c.day = d then return; end if;
+  pts := c.points;
+  if c.day is not null then
+    days := greatest(1, least(7, d - c.day));
+    for t in select id from teams loop
+      pts := jsonb_set(pts, array[t], to_jsonb(coalesce((pts ->> t)::int, 0) + days * (select count(*) from jsonb_each(c.stations) e where e.value ->> 'team' = t)));
+    end loop;
+  end if;
+  select * into inc from incidents where idx = floor(_hash01('incident|' || d) * (select count(*) from incidents))::int;
+  ln := (array['C','L','N','U','V'])[1 + floor(_hash01('ligne|' || d) * 5)::int];
+  frozen := null;
+  if inc.kind = 'colis' then
+    select s.id into frozen from stations s where ln = any(s.lines) order by (c.stations -> s.id ->> 'strength')::int desc, s.id limit 1;
+  end if;
+  update conquete_state set day = d, points = pts,
+    incident = jsonb_build_object('kind', inc.kind, 'label', inc.label, 'text', inc.text, 'line', case when inc.kind = 'calme' then null else ln end, 'frozen', frozen)
+  where id = 1;
+end $$;
+
+create or replace function _tick() returns void language plpgsql as $$
+declare prev text; wk text := _week(); g record; r record; i int;
+begin
+  select value #>> '{}' into prev from meta where key = 'week';
+  if prev is distinct from wk then
+    insert into meta (key, value) values ('week', to_jsonb(wk)) on conflict (key) do update set value = excluded.value;
+    if prev is not null then
+      for g in select * from games loop
+        i := 0;
+        for r in select id from profiles where scores -> g.id ->> 'week' = prev and (scores -> g.id ->> 'week_best')::bigint > 0
+                 order by (scores -> g.id ->> 'week_best')::bigint desc loop
+          i := i + 1;
+          perform _credit(r.id, case i when 1 then 2000 when 2 then 1500 when 3 then 1000 else 500 end, 'weekly', 'Classement hebdo ' || g.name || ' — #' || i);
+        end loop;
+      end loop;
+      i := 0;
+      for r in select user_id, count(*) n from orchard_trees where week = prev group by user_id order by count(*) desc loop
+        i := i + 1;
+        perform _credit(r.user_id, case i when 1 then 2000 when 2 then 1500 when 3 then 1000 else 500 end, 'weekly', 'Verger — #' || i || ' (' || r.n || ' arbres)');
+      end loop;
+      delete from orchard_trees where week = prev;
+    end if;
+  end if;
+  perform _conquete_roll(_day());
+end $$;
+
+-- ── Inscription ─────────────────────────────────────────────────
+create or replace function pseudo_available(p_pseudo text) returns boolean language sql security definer set search_path = public as $$
+  select not exists (select 1 from profiles where lower(pseudo) = lower(trim(p_pseudo)))
+$$;
+
+create or replace function _on_signup() returns trigger language plpgsql security definer set search_path = public as $$
+declare ps text := trim(coalesce(new.raw_user_meta_data ->> 'pseudo', ''));
+begin
+  if ps !~ '^[[:alnum:]_. -]{3,20}$' then raise exception 'Pseudo invalide.'; end if;
+  insert into profiles (id, pseudo) values (new.id, ps);
+  perform _credit(new.id, 2500, 'welcome', 'Bienvenue dans la saison 4');
+  perform _feed('join', new.id, 'vient d’arriver sur Pomel.');
+  return new;
+end $$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users for each row execute function _on_signup();
+
+-- ── Profil ──────────────────────────────────────────────────────
+create or replace function me() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  perform _tick();
+  update profiles set last_seen = now() where id = u;
+  perform _bp_today(u);
+  return _me_view(u);
+end $$;
+
+create or replace function _notify(u uuid, p_kind text, p_text text, p_link text default null) returns void language sql security definer set search_path = public as $$
+  insert into inbox (user_id, kind, text, link) values (u, p_kind, left(p_text, 200), p_link);
+  delete from inbox where user_id = u and id < (select coalesce(min(id), 0) from (select id from inbox where user_id = u order by id desc limit 60) t);
+$$;
+create or replace function inbox_list() returns jsonb language sql security definer set search_path = public as $$
+  select jsonb_build_object('items', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'kind', kind, 'text', text, 'link', link, 'at', at, 'read', read) order by id desc) from (select * from inbox where user_id = _uid() order by id desc limit 30) t), '[]'),
+    'unread', (select count(*) from inbox where user_id = _uid() and not read))
+$$;
+create or replace function inbox_read() returns boolean language sql security definer set search_path = public as $$
+  update inbox set read = true where user_id = _uid() and not read returning true
+$$;
+create or replace function notifs() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); p profiles;
+begin
+  select * into p from profiles where id = u;
+  return jsonb_build_object(
+    'quetes', (select count(*) from quetes where (target_id = u and status = 'pending') or (creator_id = u and status = 'done')),
+    'missions', (select count(*) from missions where (creator_id = u and status = 'done') or (taker_id = u and status = 'taken')),
+    'marche', (select count(*) from marche where seller_id = u and status = 'reserved'),
+    'pfc', (select count(*) from pfc where to_id = u and status = 'pending'),
+    'proverbe', (select count(*) from proverbes where day = _day() and author_id = u and text is null),
+    'roulette', case when p.last_spin is distinct from _day() and _roulette_open() then 1 else 0 end,
+    'bp', case when (p.bp ->> 'palier')::int < 100 and not ((p.bp -> 'today' ->> 'day') = _day()::text and coalesce((p.bp -> 'today' ->> 'done')::boolean, false)) then 1 else 0 end,
+    'carriere', case when exists (select 1 from carriere_runs where user_id = u and day = _day() and ranked) then 0 else 1 end,
+    'inbox', (select count(*) from inbox where user_id = u and not read));
+end $$;
+
+create or replace function profiles_list() returns jsonb language sql security definer set search_path = public as $$
+  select coalesce(jsonb_agg(_pub(p) order by lower(p.pseudo)), '[]') from profiles p where auth.uid() is not null
+$$;
+
+create or replace function profile_get(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare p profiles;
+begin
+  perform _uid();
+  select * into p from profiles where id = p_id;
+  if not found then perform _err('Joueur introuvable.'); end if;
+  return _pub(p) || jsonb_build_object(
+    'best', (select coalesce(jsonb_object_agg(g.id, coalesce((p.scores -> g.id ->> 'best')::bigint, 0)), '{}') from games g),
+    'owned_count', jsonb_array_length(p.owned), 'stats', p.stats, 'last_seen', p.last_seen,
+    'feed', (select coalesce(jsonb_agg(to_jsonb(f) order by f.at desc), '[]') from (select * from feed where actor_id = p_id order by at desc limit 8) f));
+end $$;
+
+create or replace function profile_update(p_avatar jsonb default null, p_bio text default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  if p_avatar is not null then
+    if length(p_avatar::text) > 20000 then perform _err('Avatar trop lourd.'); end if;
+    update profiles set avatar = p_avatar where id = u;
+  end if;
+  if p_bio is not null then update profiles set bio = left(p_bio, 160) where id = u; end if;
+  return _me_view(u);
+end $$;
+
+create or replace function equip(p_slot text, p_item_id text default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); p profiles; t text;
+begin
+  if p_slot not in ('title', 'name', 'banner', 'badge', 'frame') then perform _err('Emplacement inconnu.'); end if;
+  select * into p from profiles where id = u;
+  if p_item_id is not null and p_item_id <> '' then
+    if not p.owned @> jsonb_build_array(p_item_id) then perform _err('Tu ne possèdes pas cet objet.'); end if;
+    t := case when p_item_id like 'c\_%' then 'title' else (select type from catalog where id = p_item_id) end;
+    if t is distinct from p_slot then perform _err('Cet objet ne va pas à cet emplacement.'); end if;
+  else p_item_id := null; end if;
+  update profiles set equip = jsonb_set(equip, array[p_slot], coalesce(to_jsonb(p_item_id), 'null'::jsonb)) where id = u;
+  return _me_view(u);
+end $$;
+
+-- ── Roulette, série, cadeau, virement ───────────────────────────
+create or replace function roulette_spin() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); p profiles; total int; r float8; acc int := 0; pr roulette_prizes; won roulette_prizes; b bigint;
+begin
+  select * into p from profiles where id = u for update;
+  if not _roulette_open() then perform _err('La roulette ouvre à 9h15.'); end if;
+  if p.last_spin = _day() then perform _err('Tu as déjà tourné la roulette aujourd’hui.'); end if;
+  select sum(weight) into total from roulette_prizes;
+  r := random() * total;
+  for pr in select * from roulette_prizes order by idx loop
+    acc := acc + pr.weight;
+    if r < acc then won := pr; exit; end if;
+  end loop;
+  if won is null then select * into won from roulette_prizes order by idx desc limit 1; end if;
+  update profiles set last_spin = _day(), stats = jsonb_set(stats, '{spins}', to_jsonb(coalesce((stats ->> 'spins')::int, 0) + 1)) where id = u;
+  b := _credit(u, won.amount, 'roulette', 'Roulette du jour');
+  if won.amount >= 3500 then perform _feed('roulette', u, 'a gagné ' || _nf(won.amount) || ' Pomels à la roulette.'); end if;
+  return jsonb_build_object('index', won.idx, 'amount', won.amount, 'balance', b);
+end $$;
+
+create or replace function streak_claim() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); p profiles; cur int; reward int; b bigint;
+begin
+  select * into p from profiles where id = u for update;
+  if (p.streak ->> 'last') = _day()::text then perform _err('Série déjà validée aujourd’hui.'); end if;
+  cur := case when (p.streak ->> 'last') is not null and _day() - (p.streak ->> 'last')::date = 1 then (p.streak ->> 'days')::int else 0 end;
+  if cur >= 5 then cur := 0; end if;
+  reward := (array[1000, 1000, 1000, 1000, 2500])[cur + 1];
+  update profiles set streak = jsonb_build_object('days', cur + 1, 'last', _day()::text) where id = u;
+  b := _credit(u, reward, 'streak', 'Série quotidienne — jour ' || (cur + 1) || '/5');
+  return jsonb_build_object('day', cur + 1, 'reward', reward, 'balance', b);
+end $$;
+
+create or replace function gift_send(p_to uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); p profiles; r profiles; amount int;
+begin
+  select * into p from profiles where id = u for update;
+  select * into r from profiles where id = p_to;
+  if r.id is null or r.id = u then perform _err('Choisis un·e collègue.'); end if;
+  if p.last_gift = _day() then perform _err('Tu as déjà offert ton cadeau aujourd’hui.'); end if;
+  amount := 1 + floor(random() * 1000)::int;
+  update profiles set last_gift = _day() where id = u;
+  perform _credit(r.id, amount, 'gift', 'Cadeau surprise de ' || p.pseudo);
+  perform _feed('gift', u, 'a offert un cadeau surprise à ' || r.pseudo || '.');
+  return jsonb_build_object('amount', amount, 'to', r.pseudo);
+end $$;
+
+create or replace function transfer(p_to uuid, p_amount bigint, p_note text default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); me_ps text; r profiles; b bigint; n text := coalesce(' — ' || nullif(left(trim(coalesce(p_note, '')), 60), ''), '');
+begin
+  select * into r from profiles where id = p_to;
+  if r.id is null or r.id = u then perform _err('Destinataire introuvable.'); end if;
+  if p_amount is null or p_amount < 1 then perform _err('Montant invalide.'); end if;
+  select pseudo into me_ps from profiles where id = u;
+  b := _credit(u, -p_amount, 'transfer', 'Virement à ' || r.pseudo || n);
+  perform _credit(r.id, p_amount, 'transfer', 'Virement de ' || me_ps || n);
+  return jsonb_build_object('balance', b);
+end $$;
+
+create or replace function history(p_limit int default 60) returns jsonb language sql security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'amount', t.amount, 'type', t.type, 'label', t.label, 'at', t.at) order by t.at desc), '[]')
+  from (select * from tx where user_id = auth.uid() order by at desc limit least(coalesce(p_limit, 60), 200)) t
+$$;
+
+create or replace function shop_buy(p_id text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); it catalog;
+begin
+  select * into it from catalog where id = p_id;
+  if it.id is null or it.hidden then perform _err('Objet introuvable.'); end if;
+  if exists (select 1 from profiles where id = u and owned @> jsonb_build_array(p_id)) then perform _err('Tu possèdes déjà cet objet.'); end if;
+  perform _credit(u, -(ceil(it.price * greatest(0.1, least(5, coalesce((_eco() ->> 'shop')::numeric, 1))) / 50) * 50)::bigint, 'shop', 'Boutique — ' || it.name);
+  update profiles set owned = owned || jsonb_build_array(p_id) where id = u;
+  if it.price >= 50000 then perform _feed('shop', u, 's’est offert « ' || it.name || ' ».'); end if;
+  return _me_view(u);
+end $$;
+
+-- ── Jeux à score ────────────────────────────────────────────────
+create or replace function game_start(p_game text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); t uuid;
+begin
+  if p_game <> 'carriere' and not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
+  delete from game_sessions where user_id = u and started_at < now() - interval '1 day';
+  insert into game_sessions (user_id, game) values (u, p_game) returning id into t;
+  return jsonb_build_object('token', t);
+end $$;
+-- Rythme maximum crédible par jeu (points par seconde), avec une petite marge au démarrage
+create or replace function _score_rate(p_game text) returns numeric language sql immutable as $$
+  select case p_game when 'snake' then 2.5 when 'rer' then 1.6 when 'flappy' then 1.2 when 'tetris' then 1.2 when 'g2048' then 260 else 5 end
+$$;
+create or replace function _session_check(u uuid, p_game text, p_token uuid, p_score bigint, p_min int default 0) returns text language plpgsql security definer set search_path = public as $$
+declare gs game_sessions; secs int;
+begin
+  select * into gs from game_sessions where id = p_token and user_id = u for update;
+  if gs.id is null or gs.game <> p_game then
+    insert into cheat_flags (user_id, game, score, reason) values (u, p_game, p_score, 'partie inconnue');
+    return 'Partie inconnue : relance le jeu.';
+  end if;
+  if gs.used then
+    insert into cheat_flags (user_id, game, score, reason) values (u, p_game, p_score, 'partie déjà envoyée');
+    return 'Ce score a déjà été envoyé.';
+  end if;
+  secs := greatest(0, extract(epoch from now() - gs.started_at)::int);
+  update game_sessions set used = true where id = gs.id;
+  if secs < p_min or (p_game <> 'carriere' and p_score > _score_rate(p_game) * secs + case when p_game = 'g2048' then 400 else 4 end) then
+    insert into cheat_flags (user_id, game, score, secs, reason) values (u, p_game, p_score, secs, 'trop rapide');
+    return 'Score refusé : il ne colle pas à la durée de la partie.';
+  end if;
+  return null;
+end $$;
+create or replace function profile_mood(p_emoji text default null, p_text text default '') returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  if p_emoji is null or p_emoji = '' then update profiles set mood = null where id = u; return null; end if;
+  if p_emoji not in ('☕', '🔥', '😴', '🎧', '🏃', '🤒', '🎉', '🍊', '🧠', '🌴') then perform _err('Humeur inconnue.'); end if;
+  update profiles set mood = jsonb_build_object('emoji', p_emoji, 'text', left(trim(coalesce(p_text, '')), 60), 'day', _day()::text) where id = u;
+  return jsonb_build_object('emoji', p_emoji, 'text', left(trim(coalesce(p_text, '')), 60));
+end $$;
+create or replace function profile_showcase(p_ids jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); owned jsonb; x jsonb; out jsonb := '[]';
+begin
+  select profiles.owned into owned from profiles where id = u;
+  for x in select * from jsonb_array_elements(coalesce(p_ids, '[]')) limit 3 loop
+    if not owned @> jsonb_build_array(x) then perform _err('Tu ne possèdes pas cet objet.'); end if;
+    if not out @> jsonb_build_array(x) then out := out || jsonb_build_array(x); end if;
+  end loop;
+  update profiles set showcase = out where id = u;
+  return out;
+end $$;
+-- ── Défis directs ────────────────────────────────────────────────
+create or replace function duel_create(p_to uuid, p_game text, p_stake int default 0) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); best bigint; d duels;
+begin
+  if p_to is null or p_to = u or not exists (select 1 from profiles where id = p_to) then perform _err('Choisis un·e collègue.'); end if;
+  if not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
+  best := coalesce((select (scores -> p_game ->> 'best')::bigint from profiles where id = u), 0);
+  if best <= 0 then perform _err('Fais d’abord un score à ce jeu.'); end if;
+  p_stake := greatest(0, least(coalesce(p_stake, 0), 2000));
+  if (select count(*) from duels where from_id = u and status = 'open') >= 3 then perform _err('Trois défis en cours au maximum.'); end if;
+  if p_stake > 0 then perform _credit(u, -p_stake, 'duel', 'Défi lancé — mise'); end if;
+  insert into duels (from_id, to_id, game, target, stake) values (u, p_to, p_game, best, p_stake) returning * into d;
+  perform _notify(p_to, 'defi', (select pseudo from profiles where id = u) || ' te défie : bats ' || _nf(best) || ' à ' || (select name from games where id = p_game) || ' d’ici demain.', '#/' || case p_game when 'g2048' then 'jeu-2048' when 'rer' then 'rer-runner' when 'snake' then 'serpent' else p_game end);
+  return jsonb_build_object('id', d.id, 'target', best);
+end $$;
+create or replace function _duel_check(u uuid, p_game text, p_score bigint) returns void language plpgsql security definer set search_path = public as $$
+declare d duels;
+begin
+  -- défis expirés : la mise revient au lanceur
+  for d in select * from duels where status = 'open' and created_at < now() - interval '1 day' for update loop
+    update duels set status = 'expired', done_at = now() where id = d.id;
+    if d.stake > 0 then perform _credit(d.from_id, d.stake, 'duel', 'Défi expiré — mise rendue'); end if;
+  end loop;
+  for d in select * from duels where to_id = u and game = p_game and status = 'open' and p_score > target for update loop
+    update duels set status = 'won', done_at = now(), best = p_score where id = d.id;
+    perform _credit(u, 150 + d.stake * 2, 'duel', 'Défi relevé');
+    perform _notify(d.from_id, 'defi', (select pseudo from profiles where id = u) || ' a relevé ton défi : ' || _nf(p_score) || ' contre ' || _nf(d.target) || '.', '#/accueil');
+    perform _feed('defi', u, 'a relevé le défi de ' || (select pseudo from profiles where id = d.from_id) || ' à ' || (select name from games where id = p_game) || ' (' || _nf(p_score) || ').');
+  end loop;
+end $$;
+create or replace function duels_list() returns jsonb language sql security definer set search_path = public as $$
+  select jsonb_build_object(
+    'incoming', coalesce((select jsonb_agg(jsonb_build_object('id', d.id, 'from', _pubid(d.from_id), 'game', d.game, 'target', d.target, 'stake', d.stake, 'ends_at', d.created_at + interval '1 day') order by d.id desc) from duels d where d.to_id = _uid() and d.status = 'open' and d.created_at > now() - interval '1 day'), '[]'),
+    'outgoing', coalesce((select jsonb_agg(jsonb_build_object('id', d.id, 'to', _pubid(d.to_id), 'game', d.game, 'target', d.target, 'stake', d.stake, 'status', d.status, 'best', d.best) order by d.id desc) from (select * from duels where from_id = _uid() order by id desc limit 8) d), '[]'))
+$$;
+create or replace function score_submit(p_game text, p_score bigint, p_token uuid default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); bad text; g games; s jsonb; sc jsonb; wk text := _week(); rec boolean; v_full bigint; give bigint; bpr jsonb; top bigint; b bigint;
+begin
+  select * into g from games where id = p_game;
+  if g.id is null then perform _err('Jeu inconnu.'); end if;
+  p_score := greatest(0, least(coalesce(p_score, 0), 10000000));
+  bad := _session_check(u, p_game, p_token, p_score);
+  if bad is not null then return jsonb_build_object('error', bad); end if;
+  select scores into s from profiles where id = u for update;
+  sc := coalesce(s -> p_game, jsonb_build_object('best', 0, 'week', wk, 'week_best', 0));
+  if sc ->> 'week' <> wk then sc := jsonb_build_object('best', sc -> 'best', 'week', wk, 'week_best', 0); end if;
+  rec := p_score > (sc ->> 'best')::bigint;
+  sc := jsonb_build_object('best', greatest((sc ->> 'best')::bigint, p_score), 'week', wk, 'week_best', greatest((sc ->> 'week_best')::bigint, p_score));
+  update profiles set scores = jsonb_set(scores, array[p_game], sc), stats = jsonb_set(stats, '{games}', to_jsonb(coalesce((stats ->> 'games')::int, 0) + 1)),
+    last_game = jsonb_build_object('game', p_game, 'score', p_score, 'at', now()) where id = u;
+  perform _duel_check(u, p_game, p_score);
+  insert into event_scores (event_id, user_id, best) select e.id, u, p_score from events e where e.kind = 'tournoi' and e.game = p_game and now() between e.starts_at and e.ends_at
+  on conflict (event_id, user_id) do update set best = greatest(event_scores.best, excluded.best);
+  v_full := floor(g.per_point * p_score);
+  give := _earn_today(u, p_game, v_full);
+  if give > 0 then perform _credit(u, give, p_game, g.name || ' — ' || _nf(p_score) || ' ' || g.unit); end if;
+  bpr := case when _feature_open('battlepass') then _bp_check(u, p_game, p_score) else null end;
+  if rec and p_score > 0 then
+    select coalesce(max((scores -> p_game ->> 'best')::bigint), 0) into top from profiles where id <> u;
+    if p_score > top then perform _feed('record', u, 'a battu le record de ' || g.name || ' : ' || _nf(p_score) || ' ' || g.unit || '.'); end if;
+  end if;
+  select balance into b from profiles where id = u;
+  return jsonb_build_object('reward', give, 'capped', give < v_full, 'best', sc -> 'best', 'week_best', sc -> 'week_best', 'record', rec, 'bp', bpr, 'balance', b);
+end $$;
+
+create or replace function lb_game(p_game text, p_period text default 'week') returns jsonb language sql security definer set search_path = public as $$
+  select coalesce(jsonb_agg(_pub(pr) || jsonb_build_object('score', x.v) order by x.v desc), '[]')
+  from profiles pr
+  cross join lateral (select case when p_period = 'week' then case when pr.scores -> p_game ->> 'week' = _week() then (pr.scores -> p_game ->> 'week_best')::bigint else 0 end
+                       else coalesce((pr.scores -> p_game ->> 'best')::bigint, 0) end v) x
+  where x.v > 0 and auth.uid() is not null and pr.id in (
+    select p2.id from profiles p2 order by case when p_period = 'week' then case when p2.scores -> p_game ->> 'week' = _week() then (p2.scores -> p_game ->> 'week_best')::bigint else 0 end
+      else coalesce((p2.scores -> p_game ->> 'best')::bigint, 0) end desc limit 30)
+$$;
+
+create or replace function lb_general(p_by text default 'balance') returns jsonb language sql security definer set search_path = public as $$
+  select coalesce(jsonb_agg(_pub(p) order by case when p_by = 'total_earned' then p.total_earned else p.balance end desc), '[]') from profiles p where auth.uid() is not null
+$$;
+
+create or replace function bp_state() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); t jsonb;
+begin
+  t := _bp_today(u);
+  return jsonb_build_object('palier', (select (bp ->> 'palier')::int from profiles where id = u), 'today', t);
+end $$;
+
+create or replace function bp_reroll() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); t jsonb; g text; n int; pal int; b bigint;
+begin
+  perform _need('battlepass');
+  t := _bp_today(u);
+  if (t ->> 'done')::boolean then perform _err('Défi déjà validé aujourd’hui.'); end if;
+  b := _credit(u, -500, 'battlepass', 'Battle Pass — nouveau défi');
+  n := (t ->> 'rerolls')::int; g := t ->> 'game';
+  while g = t ->> 'game' loop n := n + 1; g := _bp_game(u, _day(), n); end loop;
+  select (bp ->> 'palier')::int into pal from profiles where id = u;
+  t := t || jsonb_build_object('game', g, 'threshold', _bp_threshold(g, pal + 1), 'rerolls', n);
+  update profiles set bp = jsonb_set(bp, '{today}', t) where id = u;
+  return jsonb_build_object('palier', pal, 'today', t, 'balance', b);
+end $$;
+
+-- ── Proverbe ────────────────────────────────────────────────────
+create or replace function proverbe_today() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); pr proverbes; n int;
+begin
+  select * into pr from proverbes where day = _day();
+  if not found then
+    select count(*) into n from profiles;
+    insert into proverbes (day, author_id) select _day(), id from profiles order by id offset floor(_hash01('proverbe|' || _day()) * n)::int limit 1
+      on conflict (day) do nothing;
+    select * into pr from proverbes where day = _day();
+  end if;
+  return jsonb_build_object('day', pr.day, 'author_id', pr.author_id, 'text', pr.text, 'reactions', pr.reactions, 'at', pr.at,
+    'author', _pubid(pr.author_id), 'mine', pr.author_id = u,
+    'my_reaction', (select key from jsonb_each(pr.reactions) where value @> to_jsonb(u::text) limit 1),
+    'past', (select coalesce(jsonb_agg(jsonb_build_object('day', x.day, 'text', x.text, 'author', _pubid(x.author_id)) order by x.day desc), '[]')
+             from (select * from proverbes where day <> _day() and text is not null order by day desc limit 6) x));
+end $$;
+
+create or replace function proverbe_publish(p_text text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); pr proverbes;
+begin
+  select * into pr from proverbes where day = _day() for update;
+  if pr.author_id is distinct from u then perform _err('Ce n’est pas ton tour aujourd’hui.'); end if;
+  if pr.text is not null then perform _err('Déjà publié.'); end if;
+  p_text := trim(coalesce(p_text, ''));
+  if length(p_text) < 3 or length(p_text) > 220 then perform _err('Entre 3 et 220 caractères.'); end if;
+  update proverbes set text = p_text, at = now() where day = _day();
+  perform _credit(u, 500, 'proverbe', 'Proverbe du jour publié');
+  perform _feed('proverbe', u, 'a publié le proverbe du jour.');
+  return proverbe_today();
+end $$;
+
+create or replace function proverbe_react(p_emoji text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); r jsonb := '{}'; k text; v jsonb;
+begin
+  if not exists (select 1 from proverbes where day = _day() and text is not null) then perform _err('Rien à réagir pour l’instant.'); end if;
+  for k, v in select key, value from jsonb_each((select reactions from proverbes where day = _day())) loop
+    r := r || jsonb_build_object(k, (select coalesce(jsonb_agg(x), '[]') from jsonb_array_elements(v) x where x <> to_jsonb(u::text)));
+  end loop;
+  r := jsonb_set(r, array[left(p_emoji, 8)], coalesce(r -> left(p_emoji, 8), '[]') || to_jsonb(u::text));
+  update proverbes set reactions = r where day = _day();
+  return proverbe_today();
+end $$;
+
+-- ── Chat & fil ──────────────────────────────────────────────────
+create or replace function _msg(m chat_messages) returns jsonb language sql stable as $$
+  select jsonb_build_object('id', m.id::text, 'channel', m.channel, 'user_id', m.user_id, 'text', m.text, 'reply_to', m.reply_to::text, 'drawing', m.drawing, 'reactions', m.reactions, 'at', m.at, 'author', _pubid(m.user_id), 'deleted', m.deleted)
+$$;
+create or replace function chat_list(p_channel text default 'general') returns jsonb language sql security definer set search_path = public as $$
+  select coalesce(jsonb_agg(_msg(m) order by m.at), '[]') from (select * from chat_messages where channel = p_channel and auth.uid() is not null order by at desc limit 120) m
+$$;
+create or replace function chat_send(p_channel text default 'general', p_text text default '', p_reply_to bigint default null, p_drawing jsonb default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); m chat_messages;
+begin
+  p_text := left(trim(coalesce(p_text, '')), 600);
+  if p_text = '' and p_drawing is null then perform _err('Message vide.'); end if;
+  if p_drawing is not null and length(p_drawing::text) > 20000 then perform _err('Dessin trop lourd.'); end if;
+  if (select count(*) from chat_messages where user_id = u and at > now() - interval '10 seconds') >= 5 then perform _err('Doucement, tu écris trop vite.'); end if;
+  insert into chat_messages (channel, user_id, text, reply_to, drawing) values (left(p_channel, 20), u, p_text, p_reply_to, p_drawing) returning * into m;
+  -- @mentions (et réponse) : la personne est prévenue
+  perform _notify(p.id, 'mention', (select pseudo from profiles where id = u) || ' t’a mentionné : « ' || left(regexp_replace(p_text, ':sticker:[a-z_]+:', '(sticker)', 'g'), 80) || ' »', '#/chat')
+  from profiles p where p.id <> u and p_text ~* ('(^|[^[:alnum:]_])@' || regexp_replace(p.pseudo, '([.*+?^$(){}|\[\]\\])', '\\\1', 'g') || '([^[:alnum:]_]|$)');
+  if p_reply_to is not null then
+    perform _notify(r.user_id, 'chat', (select pseudo from profiles where id = u) || ' t’a répondu dans le chat.', '#/chat') from chat_messages r where r.id = p_reply_to and r.user_id <> u
+      and not (p_text ~* ('@' || (select pseudo from profiles where id = r.user_id)));
+  end if;
+  return _msg(m);
+end $$;
+create or replace function chat_react(p_id bigint, p_emoji text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); m chat_messages; arr jsonb; e text := left(p_emoji, 8);
+begin
+  select * into m from chat_messages where id = p_id for update;
+  if not found then perform _err('Message introuvable.'); end if;
+  arr := coalesce(m.reactions -> e, '[]');
+  if arr @> to_jsonb(u::text) then arr := (select coalesce(jsonb_agg(x), '[]') from jsonb_array_elements(arr) x where x <> to_jsonb(u::text));
+  else arr := arr || to_jsonb(u::text); end if;
+  update chat_messages set reactions = jsonb_set(reactions, array[e], arr) where id = p_id returning * into m;
+  return _msg(m);
+end $$;
+create or replace function feed_list(p_limit int default 40) returns jsonb language sql security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', f.id::text, 'kind', f.kind, 'actor_id', f.actor_id, 'actor', f.actor, 'text', f.text, 'at', f.at, 'reactions', f.reactions) order by f.at desc), '[]')
+  from (select * from feed where auth.uid() is not null order by at desc limit least(coalesce(p_limit, 40), 100)) f
+$$;
+create or replace function feed_react(p_id bigint, p_emoji text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); f feed; ids jsonb;
+begin
+  if p_emoji not in ('🔥', '👏', '😂', '😮', '🍊') then perform _err('Réaction inconnue.'); end if;
+  select * into f from feed where id = p_id for update;
+  if f.id is null then perform _err('Événement introuvable.'); end if;
+  ids := coalesce(f.reactions -> p_emoji, '[]');
+  ids := case when ids @> to_jsonb(u::text) then (select coalesce(jsonb_agg(x), '[]') from jsonb_array_elements(ids) x where x <> to_jsonb(u::text)) else ids || to_jsonb(u::text) end;
+  update feed set reactions = jsonb_set(reactions, array[p_emoji], ids) where id = p_id returning * into f;
+  if ids @> to_jsonb(u::text) and f.actor_id is not null and f.actor_id <> u and jsonb_array_length(ids) = 1 then
+    perform _notify(f.actor_id, 'fil', (select pseudo from profiles where id = u) || ' a réagi ' || p_emoji || ' : « ' || left(f.text, 60) || ' »', '#/fil');
+  end if;
+  return jsonb_build_object('id', f.id::text, 'reactions', f.reactions);
+end $$;
+-- Les beaux moments de PokePom passent dans le fil (limités pour éviter le bruit)
+create or replace function pokepom_feed(p_kind text, p_name text) returns boolean language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  perform _need('pokepom');
+  if p_kind not in ('shiny', 'legendaire', 'secret', 'tour') then perform _err('Événement inconnu.'); end if;
+  if (select count(*) from feed where actor_id = u and kind = 'pokepom' and at > now() - interval '1 day') >= 4 then return false; end if;
+  perform _feed('pokepom', u, case p_kind when 'shiny' then 'a capturé un ' || left(p_name, 30) || ' chromatique ✨'
+    when 'legendaire' then 'a capturé le légendaire ' || left(p_name, 30) || ' !' when 'secret' then 'a trouvé ' || left(p_name, 30) || ' dans une zone secrète.'
+    else 'a atteint l’étage ' || left(p_name, 6) || ' de la Tour de combat.' end);
+  return true;
+end $$;
+
+-- ── Paris ───────────────────────────────────────────────────────
+create or replace function _bet_view(b bets, u uuid) returns jsonb language sql stable as $$
+  select (to_jsonb(b) - 'entries') || jsonb_build_object(
+    'count', jsonb_array_length(b.entries),
+    'total1', (select coalesce(sum((e ->> 'amount')::bigint), 0) from jsonb_array_elements(b.entries) e where (e ->> 'choice')::int = 1),
+    'total2', (select coalesce(sum((e ->> 'amount')::bigint), 0) from jsonb_array_elements(b.entries) e where (e ->> 'choice')::int = 2),
+    'mine', (select e from jsonb_array_elements(b.entries) e where e ->> 'user_id' = u::text limit 1),
+    'creator', _pubid(b.creator_id), 'expires_at', b.created_at + interval '3 days', 'odds1', b.odds1::float8, 'odds2', b.odds2::float8)
+$$;
+create or replace function _bets_cleanup() returns void language plpgsql as $$
+declare b bets; e jsonb;
+begin
+  for b in select * from bets where status = 'open' and created_at < now() - interval '3 days' for update loop
+    for e in select * from jsonb_array_elements(b.entries) loop
+      perform _credit((e ->> 'user_id')::uuid, (e ->> 'amount')::bigint, 'bet', 'Pari expiré remboursé : « ' || b.question || ' »');
+    end loop;
+    update bets set status = 'expired', closed_at = now() where id = b.id;
+  end loop;
+  delete from bets where status <> 'open' and closed_at < now() - interval '1 day';
+end $$;
+create or replace function bets_list() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  perform _bets_cleanup();
+  return (select coalesce(jsonb_agg(_bet_view(b, u) order by b.created_at desc), '[]') from bets b);
+end $$;
+create or replace function bet_create(p_question text, p_opt1 text, p_opt2 text, p_odds1 numeric, p_odds2 numeric) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); b bets;
+begin
+  perform _need('paris');
+  p_question := trim(coalesce(p_question, '')); p_opt1 := trim(coalesce(p_opt1, '')); p_opt2 := trim(coalesce(p_opt2, ''));
+  if p_question = '' or p_opt1 = '' or p_opt2 = '' then perform _err('Remplis la question et les deux choix.'); end if;
+  p_odds1 := round(p_odds1, 2); p_odds2 := round(p_odds2, 2);
+  if p_odds1 < 1.2 or p_odds1 > 3 or p_odds2 < 1.2 or p_odds2 > 3 then perform _err('Cotes entre 1,20 et 3,00.'); end if;
+  if (select count(*) from bets where creator_id = u and status = 'open') >= 3 then perform _err('3 paris ouverts maximum.'); end if;
+  insert into bets (creator_id, question, opt1, opt2, odds1, odds2) values (u, left(p_question, 140), left(p_opt1, 40), left(p_opt2, 40), p_odds1, p_odds2) returning * into b;
+  perform _feed('bet', u, 'a lancé un pari : « ' || b.question || ' »');
+  return _bet_view(b, u);
+end $$;
+create or replace function bet_place(p_id uuid, p_choice int, p_amount bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); b bets;
+begin
+  perform _need('paris');
+  select * into b from bets where id = p_id for update;
+  if b.id is null or b.status <> 'open' then perform _err('Pari fermé.'); end if;
+  if exists (select 1 from jsonb_array_elements(b.entries) e where e ->> 'user_id' = u::text) then perform _err('Tu as déjà parié ici.'); end if;
+  if b.creator_id = u then perform _err('Tu ne peux pas parier sur ton propre pari.'); end if;
+  if p_amount is null or p_amount < 10 then perform _err('Mise minimum : 10 Pomels.'); end if;
+  if p_choice not in (1, 2) then perform _err('Choix invalide.'); end if;
+  perform _credit(u, -p_amount, 'bet', 'Pari : « ' || b.question || ' »');
+  update bets set entries = entries || jsonb_build_object('user_id', u, 'choice', p_choice, 'amount', p_amount) where id = p_id returning * into b;
+  return _bet_view(b, u);
+end $$;
+create or replace function bet_close(p_id uuid, p_winner int) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); b bets; odds numeric; pot bigint; e jsonb; nwin int;
+begin
+  select * into b from bets where id = p_id for update;
+  if b.id is null or b.status <> 'open' then perform _err('Pari déjà fermé.'); end if;
+  if b.creator_id <> u then perform _err('Seul le créateur peut fermer le pari.'); end if;
+  if p_winner not in (1, 2) then perform _err('Choix invalide.'); end if;
+  odds := case when p_winner = 1 then b.odds1 else b.odds2 end;
+  select coalesce(sum((x ->> 'amount')::bigint), 0), count(*) filter (where (x ->> 'choice')::int = p_winner) into pot, nwin from jsonb_array_elements(b.entries) x;
+  update bets set status = 'closed', winner = p_winner, closed_at = now() where id = p_id;
+  for e in select * from jsonb_array_elements(b.entries) loop
+    if nwin > 0 and (e ->> 'choice')::int = p_winner then
+      perform _credit((e ->> 'user_id')::uuid, floor((e ->> 'amount')::bigint * odds)::bigint, 'bet', 'Pari gagné ×' || odds || ' : « ' || b.question || ' »');
+      update profiles set stats = jsonb_set(stats, '{bets_won}', to_jsonb(coalesce((stats ->> 'bets_won')::int, 0) + 1)) where id = (e ->> 'user_id')::uuid;
+    elsif nwin = 0 then
+      perform _credit((e ->> 'user_id')::uuid, (e ->> 'amount')::bigint, 'bet', 'Pari remboursé : « ' || b.question || ' »');
+    end if;
+  end loop;
+  if floor(pot * 0.2) > 0 then perform _credit(u, floor(pot * 0.2)::bigint, 'bet', 'Commission pari : « ' || b.question || ' »'); end if;
+  perform _feed('bet', u, 'a clôturé « ' || b.question || ' » : ' || case when p_winner = 1 then b.opt1 else b.opt2 end || '.');
+  select * into b from bets where id = p_id;
+  return _bet_view(b, u);
+end $$;
+create or replace function bet_delete(p_id uuid) returns boolean language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); b bets; e jsonb;
+begin
+  select * into b from bets where id = p_id for update;
+  if b.id is null or b.status <> 'open' or b.creator_id <> u then perform _err('Impossible.'); end if;
+  for e in select * from jsonb_array_elements(b.entries) loop
+    perform _credit((e ->> 'user_id')::uuid, (e ->> 'amount')::bigint, 'bet', 'Pari annulé : « ' || b.question || ' »');
+  end loop;
+  delete from bets where id = p_id;
+  return true;
+end $$;
+
+-- ── Quêtes ──────────────────────────────────────────────────────
+create or replace function _quete_view(q quetes) returns jsonb language sql stable as $$
+  select to_jsonb(q) || jsonb_build_object('creator', _pubid(q.creator_id), 'target', _pubid(q.target_id))
+$$;
+create or replace function quetes_list() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  update quetes set status = 'cancelled' where status in ('pending', 'accepted', 'done') and created_at < now() - interval '3 days';
+  return (select coalesce(jsonb_agg(_quete_view(q) order by q.created_at desc), '[]') from (
+    select * from quetes where creator_id = u or target_id = u or status = 'validated' order by created_at desc limit 60) q);
+end $$;
+create or replace function quete_create(p_target uuid, p_text text, p_reward int) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); q quetes;
+begin
+  perform _need('quetes');
+  if p_target is null or p_target = u or not exists (select 1 from profiles where id = p_target) then perform _err('Choisis un·e joueur·se.'); end if;
+  p_text := trim(coalesce(p_text, ''));
+  if length(p_text) < 3 then perform _err('Décris la quête.'); end if;
+  if p_reward is null or p_reward < 10 or p_reward > 5000 then perform _err('Récompense entre 10 et 5 000.'); end if;
+  if (select count(*) from quetes where creator_id = u and status in ('pending', 'accepted', 'done')) >= 3 then perform _err('Tu as déjà 3 quêtes en cours.'); end if;
+  insert into quetes (creator_id, target_id, text, reward) values (u, p_target, left(p_text, 200), p_reward) returning * into q;
+  perform _notify(p_target, 'quete', (select pseudo from profiles where id = u) || ' te propose une quête : « ' || left(p_text, 80) || ' »', '#/quetes');
+  return _quete_view(q);
+end $$;
+create or replace function quete_respond(p_id uuid, p_accept boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); q quetes;
+begin
+  perform _need('quetes');
+  update quetes set status = case when p_accept then 'accepted' else 'refused' end where id = p_id and target_id = u and status = 'pending' returning * into q;
+  if q.id is null then perform _err('Quête introuvable.'); end if;
+  return _quete_view(q);
+end $$;
+create or replace function quete_done(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); q quetes;
+begin
+  perform _need('quetes');
+  update quetes set status = 'done', done_at = now() where id = p_id and target_id = u and status = 'accepted' returning * into q;
+  if q.id is null then perform _err('Impossible.'); end if;
+  return _quete_view(q);
+end $$;
+create or replace function quete_validate(p_id uuid, p_ok boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); q quetes; cps text;
+begin
+  perform _need('quetes');
+  select * into q from quetes where id = p_id and creator_id = u and status in ('accepted', 'done') for update;
+  if q.id is null then perform _err('Impossible.'); end if;
+  if not p_ok then update quetes set status = 'accepted' where id = p_id returning * into q; return _quete_view(q); end if;
+  update quetes set status = 'validated', validated_at = now() where id = p_id returning * into q;
+  perform _credit(q.target_id, q.reward, 'quete', 'Quête réussie : « ' || q.text || ' »');
+  perform _credit(u, q.reward / 2, 'quete', 'Bonus créateur de quête');
+  update profiles set stats = jsonb_set(stats, '{quetes_done}', to_jsonb(coalesce((stats ->> 'quetes_done')::int, 0) + 1)) where id = q.target_id;
+  select pseudo into cps from profiles where id = u;
+  perform _feed('quete', q.target_id, 'a réussi la quête de ' || cps || '.');
+  return _quete_view(q);
+end $$;
+create or replace function quete_cancel(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); q quetes;
+begin
+  update quetes set status = 'cancelled' where id = p_id and creator_id = u and status <> 'validated' returning * into q;
+  if q.id is null then perform _err('Impossible.'); end if;
+  return _quete_view(q);
+end $$;
+
+-- ── Missions ────────────────────────────────────────────────────
+create or replace function _mission_view(m missions) returns jsonb language sql stable as $$
+  select to_jsonb(m) || jsonb_build_object('creator', _pubid(m.creator_id), 'taker', _pubid(m.taker_id))
+$$;
+create or replace function missions_list() returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  perform _uid();
+  -- Délai de 24 h dépassé : la mission redevient libre, l'ancien preneur est exclu
+  update missions set banned = banned || to_jsonb(taker_id::text), status = 'open', taker_id = null, taken_at = null where status = 'taken' and taken_at < now() - interval '24 hours';
+  update missions set status = 'cancelled' where status = 'open' and created_at < now() - interval '3 days';
+  delete from missions where status = 'validated' and validated_at < now() - interval '1 day';
+  return (select coalesce(jsonb_agg(_mission_view(m) order by m.created_at desc), '[]') from (select * from missions where status <> 'cancelled' order by created_at desc limit 60) m);
+end $$;
+create or replace function mission_create(p_text text, p_reward int) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); m missions;
+begin
+  perform _need('quetes');
+  if (select mission_day from profiles where id = u) = _day() then perform _err('Une mission par jour.'); end if;
+  p_text := trim(coalesce(p_text, ''));
+  if length(p_text) < 3 then perform _err('Décris la mission.'); end if;
+  if p_reward is null or p_reward < 10 or p_reward > 5000 then perform _err('Récompense entre 10 et 5 000.'); end if;
+  update profiles set mission_day = _day() where id = u;
+  insert into missions (creator_id, text, reward) values (u, left(p_text, 200), p_reward) returning * into m;
+  perform _feed('mission', u, 'a lancé une mission à ' || _nf(p_reward) || ' Pomels.');
+  return _mission_view(m);
+end $$;
+create or replace function mission_accept(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); m missions;
+begin
+  perform _need('quetes');
+  select * into m from missions where id = p_id for update;
+  if m.id is null or m.status <> 'open' then perform _err('Mission plus disponible.'); end if;
+  if m.creator_id = u then perform _err('C’est ta propre mission.'); end if;
+  if m.banned @> to_jsonb(u::text) then perform _err('Tu ne peux plus reprendre cette mission.'); end if;
+  update missions set status = 'taken', taker_id = u, taken_at = now() where id = p_id returning * into m;
+  perform _notify(m.creator_id, 'mission', (select pseudo from profiles where id = u) || ' a pris ta mission.', '#/missions');
+  return _mission_view(m);
+end $$;
+create or replace function mission_complete(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); m missions;
+begin
+  perform _need('quetes');
+  update missions set status = 'done', done_at = now() where id = p_id and status = 'taken' and taker_id = u returning * into m;
+  if m.id is null then perform _err('Impossible.'); end if;
+  return _mission_view(m);
+end $$;
+create or replace function mission_validate(p_id uuid, p_ok boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); m missions; cps text;
+begin
+  perform _need('quetes');
+  select * into m from missions where id = p_id and creator_id = u and status = 'done' for update;
+  if m.id is null then perform _err('Impossible.'); end if;
+  if not p_ok then
+    update missions set banned = banned || to_jsonb(taker_id::text), status = 'open', taker_id = null, taken_at = null where id = p_id returning * into m;
+    return _mission_view(m);
+  end if;
+  update missions set status = 'validated', validated_at = now() where id = p_id returning * into m;
+  perform _credit(m.taker_id, m.reward, 'mission', 'Mission accomplie : « ' || m.text || ' »');
+  perform _credit(u, floor(m.reward * 0.75)::bigint, 'mission', 'Bonus créateur de mission');
+  select pseudo into cps from profiles where id = u;
+  perform _feed('mission', m.taker_id, 'a accompli la mission de ' || cps || '.');
+  return _mission_view(m);
+end $$;
+create or replace function mission_cancel(p_id uuid) returns boolean language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  update missions set status = 'cancelled' where id = p_id and creator_id = u and status = 'open';
+  if not found then perform _err('Impossible.'); end if;
+  return true;
+end $$;
+
+-- ── Hôtel des Ventes ────────────────────────────────────────────
+create or replace function hotel_list() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  delete from hotel where created_at < now() - interval '2 days';
+  return (select coalesce(jsonb_agg(to_jsonb(h) || jsonb_build_object('creator', _pubid(h.creator_id), 'bought', h.buyers @> to_jsonb(u::text)) order by h.created_at desc), '[]')
+          from hotel h where h.created_at > now() - interval '24 hours');
+end $$;
+create or replace function hotel_create(p_name text, p_price bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); h hotel;
+begin
+  perform _need('hotel');
+  if (select hotel_day from profiles where id = u) = _day() then perform _err('Un titre par jour à l’Hôtel des Ventes.'); end if;
+  p_name := trim(coalesce(p_name, ''));
+  if length(p_name) < 2 or length(p_name) > 50 then perform _err('Titre entre 2 et 50 caractères.'); end if;
+  if p_price is null or p_price < 1 or p_price > 10000000 then perform _err('Prix invalide.'); end if;
+  update profiles set hotel_day = _day() where id = u;
+  insert into hotel (creator_id, name, price) values (u, p_name, p_price) returning * into h;
+  perform _feed('hotel', u, 'met en vente le titre « ' || p_name || ' ».');
+  return to_jsonb(h);
+end $$;
+create or replace function hotel_buy(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); h hotel; cid text;
+begin
+  perform _need('hotel');
+  select * into h from hotel where id = p_id and created_at > now() - interval '24 hours' for update;
+  if h.id is null then perform _err('Vente terminée.'); end if;
+  if h.creator_id = u then perform _err('C’est ton propre titre.'); end if;
+  if h.buyers @> to_jsonb(u::text) then perform _err('Déjà acheté.'); end if;
+  perform _credit(u, -h.price, 'hotel', 'Hôtel des Ventes — « ' || h.name || ' »');
+  perform _credit(h.creator_id, h.price, 'hotel', 'Titre vendu : « ' || h.name || ' »');
+  update hotel set buyers = buyers || to_jsonb(u::text) where id = p_id;
+  cid := 'c_' || replace(h.id::text, '-', '');
+  update profiles set custom_titles = custom_titles || jsonb_build_object(cid, h.name),
+    owned = case when owned @> jsonb_build_array(cid) then owned else owned || jsonb_build_array(cid) end where id = u;
+  return _me_view(u);
+end $$;
+
+-- ── Marché Noir ─────────────────────────────────────────────────
+create or replace function marche_list() returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  perform _uid();
+  return (select coalesce(jsonb_agg(to_jsonb(l) || jsonb_build_object('seller', _pubid(l.seller_id), 'requester', _pubid(l.requester_id)) order by l.created_at desc), '[]')
+          from marche l where l.status in ('active', 'reserved') or l.updated_at > now() - interval '24 hours');
+end $$;
+create or replace function marche_sell(p_item_id text, p_price bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); p profiles; nm text; l marche;
+begin
+  perform _need('marche_noir');
+  select * into p from profiles where id = u;
+  if not p.owned @> jsonb_build_array(p_item_id) then perform _err('Tu ne possèdes pas ce titre.'); end if;
+  if p_item_id like 'c\_%' then nm := p.custom_titles ->> p_item_id;
+  else select name into nm from catalog where id = p_item_id and type = 'title'; end if;
+  if nm is null then perform _err('Seuls les titres se revendent.'); end if;
+  if exists (select 1 from marche where item_id = p_item_id and seller_id = u and status in ('active', 'reserved')) then perform _err('Déjà en vente.'); end if;
+  if p_price is null or p_price < 1 or p_price > 100000000 then perform _err('Prix invalide.'); end if;
+  insert into marche (seller_id, item_id, name, price) values (u, p_item_id, nm, p_price) returning * into l;
+  return to_jsonb(l);
+end $$;
+create or replace function marche_request(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); l marche;
+begin
+  perform _need('marche_noir');
+  select * into l from marche where id = p_id for update;
+  if l.id is null or l.status <> 'active' then perform _err('Annonce indisponible.'); end if;
+  if l.seller_id = u then perform _err('C’est ton annonce.'); end if;
+  if exists (select 1 from profiles where id = u and owned @> jsonb_build_array(l.item_id)) then perform _err('Tu as déjà ce titre.'); end if;
+  perform _credit(u, -l.price, 'marche', 'Marché Noir — séquestre « ' || l.name || ' »');
+  update marche set status = 'reserved', requester_id = u, updated_at = now() where id = p_id returning * into l;
+  return to_jsonb(l);
+end $$;
+create or replace function marche_respond(p_id uuid, p_accept boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); l marche; s profiles; ct text;
+begin
+  perform _need('marche_noir');
+  select * into l from marche where id = p_id and status = 'reserved' and seller_id = u for update;
+  if l.id is null then perform _err('Impossible.'); end if;
+  if not p_accept then
+    perform _credit(l.requester_id, l.price, 'marche', 'Marché Noir — refusé, remboursement « ' || l.name || ' »');
+    update marche set status = 'active', requester_id = null, updated_at = now() where id = p_id returning * into l;
+    return to_jsonb(l);
+  end if;
+  select * into s from profiles where id = u for update;
+  if not s.owned @> jsonb_build_array(l.item_id) then perform _err('Tu ne possèdes plus ce titre.'); end if;
+  ct := s.custom_titles ->> l.item_id;
+  update profiles set owned = owned - l.item_id, custom_titles = custom_titles - l.item_id,
+    equip = case when equip ->> 'title' = l.item_id then jsonb_set(equip, '{title}', 'null') else equip end where id = u;
+  update profiles set owned = case when owned @> jsonb_build_array(l.item_id) then owned else owned || jsonb_build_array(l.item_id) end,
+    custom_titles = case when ct is null then custom_titles else custom_titles || jsonb_build_object(l.item_id, ct) end where id = l.requester_id;
+  perform _credit(u, l.price, 'marche', 'Marché Noir — vente « ' || l.name || ' »');
+  update marche set status = 'sold', buyer_id = requester_id, updated_at = now() where id = p_id returning * into l;
+  perform _feed('marche', l.buyer_id, 'a racheté « ' || l.name || ' » au Marché Noir.');
+  return to_jsonb(l);
+end $$;
+create or replace function marche_cancel(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); l marche;
+begin
+  select * into l from marche where id = p_id and status in ('active', 'reserved') for update;
+  if l.id is null then perform _err('Impossible.'); end if;
+  if l.seller_id = u then
+    if l.status = 'reserved' then perform _credit(l.requester_id, l.price, 'marche', 'Marché Noir — annulé, remboursement « ' || l.name || ' »'); end if;
+    update marche set status = 'cancelled', updated_at = now() where id = p_id returning * into l;
+  elsif l.requester_id = u and l.status = 'reserved' then
+    perform _credit(u, l.price, 'marche', 'Marché Noir — demande retirée « ' || l.name || ' »');
+    update marche set status = 'active', requester_id = null, updated_at = now() where id = p_id returning * into l;
+  else perform _err('Impossible.'); end if;
+  return to_jsonb(l);
+end $$;
+
+-- ── Groupes ─────────────────────────────────────────────────────
+create or replace function _group_view(g groups) returns jsonb language sql stable as $$
+  with mem as (select * from profiles where group_id = g.id),
+  ranks as (
+    select gm.id gid, p.id uid, row_number() over (partition by gm.id order by (p.scores -> gm.id ->> 'week_best')::bigint desc) r
+    from games gm cross join profiles p
+    where p.scores -> gm.id ->> 'week' = _week() and (p.scores -> gm.id ->> 'week_best')::bigint > 0)
+  select to_jsonb(g) || jsonb_build_object(
+    'members', (select coalesce(jsonb_agg(_pub(m) order by m.pseudo), '[]') from mem m),
+    'week_score', (select coalesce(sum(case r when 1 then 10 when 2 then 7 when 3 then 5 else 2 end), 0) from ranks where uid in (select id from mem))
+      + 3 * (select count(*) from pfc where status = 'resolved' and _week((resolved_at at time zone 'Europe/Paris')::date) = _week() and winner_id in (select id from mem)))
+$$;
+create or replace function groups_list() returns jsonb language sql security definer set search_path = public as $$
+  select coalesce(jsonb_agg(_group_view(g)), '[]') from groups g where auth.uid() is not null
+$$;
+create or replace function lb_groups() returns jsonb language sql security definer set search_path = public as $$
+  select coalesce(jsonb_agg(v order by (v ->> 'week_score')::int desc), '[]') from (select _group_view(g) v from groups g where auth.uid() is not null) x
+$$;
+create or replace function group_create(p_name text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); g groups;
+begin
+  perform _need('groupes');
+  if (select group_id from profiles where id = u) is not null then perform _err('Quitte d’abord ton groupe.'); end if;
+  p_name := trim(coalesce(p_name, ''));
+  if length(p_name) < 2 or length(p_name) > 28 then perform _err('Nom entre 2 et 28 caractères.'); end if;
+  if exists (select 1 from groups where lower(name) = lower(p_name)) then perform _err('Ce nom est pris.'); end if;
+  insert into groups (name, owner_id) values (p_name, u) returning * into g;
+  update profiles set group_id = g.id where id = u;
+  perform _feed('group', u, 'a fondé le groupe ' || p_name || '.');
+  return _group_view(g);
+end $$;
+create or replace function group_join(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); g groups;
+begin
+  perform _need('groupes');
+  select * into g from groups where id = p_id;
+  if g.id is null then perform _err('Groupe introuvable.'); end if;
+  if (select group_id from profiles where id = u) is not null then perform _err('Quitte d’abord ton groupe.'); end if;
+  if (select count(*) from profiles where group_id = p_id) >= 6 then perform _err('Groupe complet (6 max).'); end if;
+  update profiles set group_id = p_id where id = u;
+  return _group_view(g);
+end $$;
+create or replace function group_leave() returns boolean language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); gid uuid; nxt uuid;
+begin
+  select group_id into gid from profiles where id = u;
+  if gid is null then perform _err('Tu n’as pas de groupe.'); end if;
+  update profiles set group_id = null where id = u;
+  select id into nxt from profiles where group_id = gid limit 1;
+  if nxt is null then delete from groups where id = gid;
+  else update groups set owner_id = nxt where id = gid and owner_id = u; end if;
+  return true;
+end $$;
+create or replace function group_kick(p_user uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); g groups;
+begin
+  select g2.* into g from groups g2 join profiles p on p.group_id = g2.id where p.id = u;
+  if g.id is null or g.owner_id <> u then perform _err('Réservé au chef de groupe.'); end if;
+  update profiles set group_id = null where id = p_user and group_id = g.id and id <> u;
+  if not found then perform _err('Impossible.'); end if;
+  return _group_view(g);
+end $$;
+create or replace function group_donate(p_amount bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); g groups;
+begin
+  perform _need('groupes');
+  select g2.* into g from groups g2 join profiles p on p.group_id = g2.id where p.id = u;
+  if g.id is null then perform _err('Tu n’as pas de groupe.'); end if;
+  if p_amount is null or p_amount < 10 then perform _err('Minimum 10 Pomels.'); end if;
+  perform _credit(u, -p_amount, 'group', 'Don à la cagnotte de ' || g.name);
+  update groups set cagnotte = cagnotte + p_amount where id = g.id returning * into g;
+  return _group_view(g);
+end $$;
+create or replace function group_buy(p_item text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); g groups; it group_catalog;
+begin
+  perform _need('groupes');
+  select g2.* into g from groups g2 join profiles p on p.group_id = g2.id where p.id = u for update of g2;
+  if g.id is null or g.owner_id <> u then perform _err('Réservé au chef de groupe.'); end if;
+  select * into it from group_catalog where id = p_item;
+  if it.id is null then perform _err('Objet introuvable.'); end if;
+  if g.owned @> jsonb_build_array(p_item) then perform _err('Déjà acheté.'); end if;
+  if g.cagnotte < it.price then perform _err('Cagnotte insuffisante.'); end if;
+  update groups set cagnotte = cagnotte - it.price, owned = owned || jsonb_build_array(p_item), equip = jsonb_set(equip, array[it.cat], to_jsonb(p_item)) where id = g.id returning * into g;
+  return _group_view(g);
+end $$;
+create or replace function group_equip(p_slot text, p_item text default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); g groups;
+begin
+  select g2.* into g from groups g2 join profiles p on p.group_id = g2.id where p.id = u;
+  if g.id is null or g.owner_id <> u then perform _err('Réservé au chef de groupe.'); end if;
+  if p_slot not in ('banner', 'badge', 'name') then perform _err('Emplacement inconnu.'); end if;
+  if p_item is not null and p_item <> '' and not g.owned @> jsonb_build_array(p_item) then perform _err('Pas acheté.'); end if;
+  update groups set equip = jsonb_set(equip, array[p_slot], coalesce(to_jsonb(nullif(p_item, '')), 'null'::jsonb)) where id = g.id returning * into g;
+  return _group_view(g);
+end $$;
+
+-- ── Pierre-Feuille-Ciseaux ──────────────────────────────────────
+create or replace function _pfc_view(c pfc, u uuid) returns jsonb language sql stable as $$
+  select to_jsonb(c) || jsonb_build_object('from', _pubid(c.from_id), 'to', _pubid(c.to_id),
+    'from_hand', case when c.status = 'pending' and c.from_id <> u then null else c.from_hand end)
+$$;
+create or replace function pfc_list() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  update pfc set status = 'cancelled' where status = 'pending' and created_at < now() - interval '2 days';
+  return (select coalesce(jsonb_agg(_pfc_view(c, u) order by c.created_at desc), '[]') from (select * from pfc where from_id = u or to_id = u order by created_at desc limit 30) c);
+end $$;
+create or replace function pfc_challenge(p_to uuid, p_hand text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); c pfc;
+begin
+  perform _need('pfc');
+  if p_to is null or p_to = u or not exists (select 1 from profiles where id = p_to) then perform _err('Choisis un adversaire.'); end if;
+  if p_hand not in ('pierre', 'feuille', 'ciseaux') then perform _err('Choisis ta main.'); end if;
+  if exists (select 1 from pfc where from_id = u and status = 'pending') then perform _err('Tu as déjà un défi en attente.'); end if;
+  insert into pfc (from_id, to_id, from_hand) values (u, p_to, p_hand) returning * into c;
+  perform _notify(p_to, 'pfc', (select pseudo from profiles where id = u) || ' te défie à Pierre-Feuille-Ciseaux.', '#/pfc');
+  return _pfc_view(c, u);
+end $$;
+create or replace function pfc_respond(p_id uuid, p_hand text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); c pfc; res text; win uuid; a profiles; b profiles; x profiles; amt int;
+begin
+  perform _need('pfc');
+  select * into c from pfc where id = p_id and to_id = u and status = 'pending' for update;
+  if c.id is null then perform _err('Défi introuvable.'); end if;
+  if p_hand not in ('pierre', 'feuille', 'ciseaux') then perform _err('Choisis ta main.'); end if;
+  if c.from_hand = p_hand then res := 'draw';
+  elsif (c.from_hand, p_hand) in (('pierre', 'ciseaux'), ('feuille', 'pierre'), ('ciseaux', 'feuille')) then res := 'from';
+  else res := 'to'; end if;
+  win := case res when 'from' then c.from_id when 'to' then c.to_id else null end;
+  update pfc set to_hand = p_hand, status = 'resolved', result = res, winner_id = win, resolved_at = now() where id = p_id returning * into c;
+  select * into a from profiles where id = c.from_id;
+  select * into b from profiles where id = c.to_id;
+  foreach x in array array[a, b] loop
+    if x.pfc_last = _day() then continue; end if;
+    update profiles set pfc_last = _day() where id = x.id;
+    amt := case when res = 'draw' then 200 when win = x.id then 500 else 100 end;
+    perform _credit(x.id, amt, 'pfc', 'Pierre-Feuille-Ciseaux contre ' || case when x.id = a.id then b.pseudo else a.pseudo end);
+  end loop;
+  if res <> 'draw' then perform _feed('pfc', win, 'a gagné un duel de Pierre-Feuille-Ciseaux contre ' || case when win = a.id then b.pseudo else a.pseudo end || '.'); end if;
+  return _pfc_view(c, u);
+end $$;
+create or replace function pfc_cancel(p_id uuid) returns boolean language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  update pfc set status = 'cancelled' where id = p_id and from_id = u and status = 'pending';
+  if not found then perform _err('Impossible.'); end if;
+  return true;
+end $$;
+
+-- ── Verger ──────────────────────────────────────────────────────
+create or replace function _upg_cost(id text) returns int language sql immutable as $$
+  select case id when 'autoClicker' then 200 when 'autoSpeed' then 1000 when 'superSpeed' then 10000 when 'ultraSpeed' then 100000
+    when 'stockExt' then 2000 when 'stockExt2' then 5000 when 'stockExt3' then 100000 when 'secondFruit' then 10000 end
+$$;
+create or replace function _upg_req(id text) returns text language sql immutable as $$
+  select case id when 'autoSpeed' then 'autoClicker' when 'superSpeed' then 'autoSpeed' when 'ultraSpeed' then 'superSpeed'
+    when 'stockExt' then 'autoClicker' when 'stockExt2' then 'stockExt' when 'stockExt3' then 'stockExt2' when 'secondFruit' then 'autoClicker' end
+$$;
+create or replace function _j_stockmax(up jsonb) returns int language sql immutable as $$
+  select (case when (up ->> 'stockExt3')::boolean then 10000 when (up ->> 'stockExt2')::boolean then 5000 when (up ->> 'stockExt')::boolean then 2000 when (up ->> 'autoClicker')::boolean then 1000 else 0 end)
+    + case when (up ->> 'secondFruit')::boolean then 1000 else 0 end
+$$;
+create or replace function _j_rate(up jsonb) returns int language sql immutable as $$
+  select case when not coalesce((up ->> 'autoClicker')::boolean, false) then 0
+    else (case when (up ->> 'secondFruit')::boolean then 2 else 1 end) * (case when (up ->> 'ultraSpeed')::boolean then 5 when (up ->> 'superSpeed')::boolean then 2 else 1 end) end
+$$;
+create or replace function _j_interval(up jsonb) returns int language sql immutable as $$
+  select case when coalesce((up ->> 'autoSpeed')::boolean, false) or coalesce((up ->> 'superSpeed')::boolean, false) or coalesce((up ->> 'ultraSpeed')::boolean, false) then 1000 else 2000 end
+$$;
+create or replace function _jardin_view(j jsonb) returns jsonb language sql stable as $$
+  select jsonb_build_object('seeds', floor((j ->> 'seeds')::numeric), 'upgrades', coalesce(j -> 'upgrades', '{}'),
+    'stock', floor(least(_j_stockmax(j -> 'upgrades'), coalesce((j ->> 'stock')::numeric, 0) + _j_rate(j -> 'upgrades') * greatest(0, extract(epoch from now()) - coalesce((j ->> 'last_sync')::numeric, extract(epoch from now()))) / (_j_interval(j -> 'upgrades') / 1000.0))),
+    'stock_max', _j_stockmax(j -> 'upgrades'), 'rate', _j_rate(j -> 'upgrades'), 'interval', _j_interval(j -> 'upgrades'),
+    'costs', jsonb_build_object('autoClicker', 200, 'autoSpeed', 1000, 'superSpeed', 10000, 'ultraSpeed', 100000, 'stockExt', 2000, 'stockExt2', 5000, 'stockExt3', 100000, 'secondFruit', 10000))
+$$;
+create or replace function jardin_get() returns jsonb language sql security definer set search_path = public as $$
+  select _jardin_view(jardin) from profiles where id = auth.uid()
+$$;
+create or replace function jardin_sync(p_gained int default 0, p_collected boolean default false) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); j jsonb; now_s numeric := extract(epoch from now()); last_s numeric; dt numeric; maxc int; stock numeric; seeds numeric;
+begin
+  perform _need('verger');
+  select jardin into j from profiles where id = u for update;
+  last_s := coalesce((j ->> 'last_sync')::numeric, now_s - 30);
+  dt := greatest(1, now_s - last_s);
+  maxc := ceil(dt * 16 * case when (j -> 'upgrades' ->> 'secondFruit')::boolean then 2 else 1 end) + 20;
+  seeds := coalesce((j ->> 'seeds')::numeric, 0) + greatest(0, least(coalesce(p_gained, 0), maxc));
+  stock := least(_j_stockmax(j -> 'upgrades'), coalesce((j ->> 'stock')::numeric, 0) + _j_rate(j -> 'upgrades') * dt / (_j_interval(j -> 'upgrades') / 1000.0));
+  if p_collected then seeds := seeds + floor(stock); stock := 0; end if;
+  j := j || jsonb_build_object('seeds', seeds, 'stock', stock, 'last_sync', now_s);
+  update profiles set jardin = j where id = u;
+  return _jardin_view(j);
+end $$;
+create or replace function jardin_upgrade(p_id text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); j jsonb; cost int := _upg_cost(p_id); req text := _upg_req(p_id);
+begin
+  perform _need('verger');
+  if cost is null then perform _err('Amélioration inconnue.'); end if;
+  perform jardin_sync(0, false);
+  select jardin into j from profiles where id = u for update;
+  if coalesce((j -> 'upgrades' ->> p_id)::boolean, false) then perform _err('Déjà acheté.'); end if;
+  if req is not null and not coalesce((j -> 'upgrades' ->> req)::boolean, false) then perform _err('Débloque d’abord l’amélioration précédente.'); end if;
+  if (j ->> 'seeds')::numeric < cost then perform _err('Pas assez de pépins.'); end if;
+  j := jsonb_set(j || jsonb_build_object('seeds', (j ->> 'seeds')::numeric - cost), array['upgrades', p_id], 'true');
+  update profiles set jardin = j where id = u;
+  return _jardin_view(j);
+end $$;
+create or replace function jardin_exchange(p_pomels int) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); j jsonb;
+begin
+  perform _need('verger');
+  if p_pomels is null or p_pomels < 1 then perform _err('Montant invalide.'); end if;
+  select jardin into j from profiles where id = u for update;
+  if (j ->> 'seeds')::numeric < p_pomels * 100 then perform _err('Pas assez de pépins.'); end if;
+  j := j || jsonb_build_object('seeds', (j ->> 'seeds')::numeric - p_pomels * 100);
+  update profiles set jardin = j where id = u;
+  perform _credit(u, p_pomels, 'jardin', 'Verger — ' || _nf(p_pomels * 100) || ' pépins échangés');
+  return _jardin_view(j);
+end $$;
+create or replace function orchard_get() returns jsonb language sql security definer set search_path = public as $$
+  select jsonb_build_object('week', _week(), 'trees', coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('author', p.pseudo) order by t.at), '[]'))
+  from orchard_trees t join profiles p on p.id = t.user_id where t.week = _week() and auth.uid() is not null
+$$;
+create or replace function orchard_plant(p_x real, p_y real) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); j jsonb;
+begin
+  perform _need('verger');
+  select jardin into j from profiles where id = u for update;
+  if (j ->> 'seeds')::numeric < 10000 then perform _err('Il faut 10 000 pépins pour planter un arbre.'); end if;
+  update profiles set jardin = j || jsonb_build_object('seeds', (j ->> 'seeds')::numeric - 10000) where id = u;
+  insert into orchard_trees (user_id, x, y, seed, week) values (u, greatest(0, least(1, coalesce(p_x, random()))), greatest(0, least(1, coalesce(p_y, random()))), floor(random() * 1000000)::int, _week());
+  perform _feed('jardin', u, 'a planté un arbre dans le verger.');
+  return orchard_get();
+end $$;
+
+-- ── PokePom (stockage + gains plafonnés) ────────────────────────
+create or replace function pokepom_reward(p_amount int, p_label text default 'récompense') returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); give bigint; b bigint;
+begin
+  perform _need('pokepom');
+  give := _earn_today(u, 'pokepom', greatest(0, least(coalesce(p_amount, 0), 5000)));
+  if give > 0 then b := _credit(u, give, 'pokepom', 'PokePom — ' || left(coalesce(p_label, 'récompense'), 60)); else select balance into b from profiles where id = u; end if;
+  return jsonb_build_object('reward', give, 'balance', b);
+end $$;
+create or replace function pokepom_spend(p_amount int, p_label text default 'achat') returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); b bigint;
+begin
+  perform _need('pokepom');
+  if p_amount is null or p_amount < 1 then perform _err('Montant invalide.'); end if;
+  b := _credit(u, -p_amount, 'pokepom', 'PokePom — ' || left(coalesce(p_label, 'achat'), 60));
+  return jsonb_build_object('balance', b);
+end $$;
+create or replace function kv_tree(p_path text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare v jsonb; out jsonb; r record; found boolean := false; parts text[]; i int;
+begin
+  perform _uid();
+  p_path := regexp_replace(coalesce(p_path, ''), '/+$', '');
+  select value into v from kv where key = p_path;
+  if v is not null then
+    found := true;
+    if jsonb_typeof(v) <> 'object' or not exists (select 1 from kv where key like p_path || '/%') then return v; end if;
+  end if;
+  out := case when v is not null and jsonb_typeof(v) = 'object' then v else '{}' end;
+  for r in select key, value from kv where key like p_path || '/%' order by key loop
+    found := true;
+    parts := string_to_array(substr(r.key, length(p_path) + 2), '/');
+    for i in 1 .. coalesce(array_length(parts, 1), 0) - 1 loop
+      if jsonb_typeof(out #> parts[1:i]) is distinct from 'object' then out := jsonb_set(out, parts[1:i], '{}', true); end if;
+    end loop;
+    out := jsonb_set(out, parts, r.value, true);
+  end loop;
+  return case when found then out else null end;
+exception when others then
+  return out;
+end $$;
+create or replace function kv_set(p_key text, p_value jsonb default null, p_merge boolean default false) returns boolean language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); k text := regexp_replace(coalesce(p_key, ''), '/+$', ''); cur jsonb;
+begin
+  perform _need('pokepom');
+  if not (k = 'pommon/' || u or k like 'pommon/' || u || '/%' or k ~ '^(pommon_league|pokepom_pvp|pokepom_battles)([/_]|$)') then perform _err('Écriture interdite.'); end if;
+  if length(coalesce(p_value::text, '')) > 400000 then perform _err('Donnée trop lourde.'); end if;
+  if p_value is null or jsonb_typeof(p_value) = 'null' then delete from kv where key = k or key like k || '/%'; return true; end if;
+  if p_merge and jsonb_typeof(p_value) = 'object' then
+    cur := kv_tree(k);
+    delete from kv where key like k || '/%';
+    p_value := (case when jsonb_typeof(cur) = 'object' then cur else '{}' end) || p_value;
+  else
+    delete from kv where key like k || '/%';
+  end if;
+  insert into kv (key, value, updated_at) values (k, p_value, now()) on conflict (key) do update set value = excluded.value, updated_at = now();
+  return true;
+end $$;
+
+
+-- ── PokePom : échanges ───────────────────────────────────────────
+-- La sauvegarde de chaque joueur vit dans kv('pommon/<id>'). Le serveur retire l'instance
+-- de la sauvegarde de celui qui la donne ; celui qui la reçoit l'ajoute de son côté.
+create or replace function _pp_take(u uuid, p_uid text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare blob jsonb; inst jsonb; coll jsonb;
+begin
+  select value into blob from kv where key = 'pommon/' || u for update;
+  if blob is null then perform _err('Sauvegarde PokePom introuvable.'); end if;
+  coll := coalesce(blob -> 'collection', '[]');
+  select e into inst from jsonb_array_elements(coll) e where e ->> 'uid' = p_uid limit 1;
+  if inst is null then perform _err('Ce PokePom n’est plus dans ta collection.'); end if;
+  if jsonb_array_length(coll) < 2 then perform _err('Garde au moins un PokePom.'); end if;
+  if coalesce(blob -> 'team', '[]') ? p_uid then perform _err('Retire-le d’abord de ton équipe.'); end if;
+  if (inst ->> 'pokepomId') = 'pomelor' then perform _err('Pomélor ne s’échange pas.'); end if;
+  blob := jsonb_set(blob, '{collection}', (select coalesce(jsonb_agg(e), '[]') from jsonb_array_elements(coll) e where e ->> 'uid' <> p_uid));
+  update kv set value = blob, updated_at = now() where key = 'pommon/' || u;
+  return inst - 'inPension';
+end $$;
+create or replace function pokepom_trade_offer(p_to uuid, p_uid text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); inst jsonb; t pokepom_trades;
+begin
+  perform _need('pokepom');
+  if p_to is null or p_to = u or not exists (select 1 from profiles where id = p_to) then perform _err('Destinataire invalide.'); end if;
+  if (select count(*) from pokepom_trades where from_id = u and status = 'open') >= 5 then perform _err('Cinq échanges en attente au maximum.'); end if;
+  inst := _pp_take(u, p_uid);
+  insert into pokepom_trades (from_id, to_id, give) values (u, p_to, inst) returning * into t;
+  perform _notify(p_to, 'pokepom', (select pseudo from profiles where id = u) || ' te propose un échange de PokePom.', '#/pokepom');
+  return jsonb_build_object('id', t.id);
+end $$;
+create or replace function pokepom_trade_answer(p_id bigint, p_uid text default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); t pokepom_trades; inst jsonb;
+begin
+  perform _need('pokepom');
+  select * into t from pokepom_trades where id = p_id and to_id = u and status = 'open' for update;
+  if not found then perform _err('Échange introuvable ou déjà traité.'); end if;
+  if p_uid is null then
+    update pokepom_trades set status = 'declined', done_at = now() where id = p_id;
+    perform _notify(t.from_id, 'pokepom', (select pseudo from profiles where id = u) || ' a refusé ton échange.', '#/pokepom');
+    return jsonb_build_object('status', 'declined');
+  end if;
+  inst := _pp_take(u, p_uid);
+  update pokepom_trades set status = 'done', back = inst, done_at = now() where id = p_id;
+  perform _notify(t.from_id, 'pokepom', (select pseudo from profiles where id = u) || ' a accepté ton échange de PokePom.', '#/pokepom');
+  return jsonb_build_object('status', 'done', 'received', t.give);
+end $$;
+create or replace function pokepom_trade_cancel(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  update pokepom_trades set status = 'cancelled', done_at = now() where id = p_id and from_id = u and status = 'open';
+  if not found then perform _err('Échange introuvable ou déjà traité.'); end if;
+  return jsonb_build_object('status', 'cancelled');
+end $$;
+-- Ce qui revient à celui qui a proposé : le PokePom reçu en échange, ou le sien si c'est annulé ou refusé
+create or replace function pokepom_trade_claim() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); out jsonb := '[]'; r record;
+begin
+  for r in select * from pokepom_trades where from_id = u and status <> 'open' and not claimed_from for update loop
+    out := out || jsonb_build_array(jsonb_build_object('id', r.id, 'status', r.status, 'instance', case when r.status = 'done' then r.back else r.give end, 'with', _pubid(r.to_id)));
+    update pokepom_trades set claimed_from = true where id = r.id;
+  end loop;
+  return out;
+end $$;
+create or replace function pokepom_trades() returns jsonb language sql security definer set search_path = public as $$
+  select jsonb_build_object(
+    'incoming', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'from', _pubid(t.from_id), 'give', t.give, 'at', t.created_at) order by t.id desc) from pokepom_trades t where t.to_id = _uid() and t.status = 'open'), '[]'),
+    'outgoing', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'to', _pubid(t.to_id), 'give', t.give, 'at', t.created_at) order by t.id desc) from pokepom_trades t where t.from_id = _uid() and t.status = 'open'), '[]'))
+$$;
+
+
+-- ── PokePom : raid de la semaine ─────────────────────────────────
+create or replace function _raid_row() returns pokepom_raids language plpgsql security definer set search_path = public as $$
+declare wk text := _week(); r pokepom_raids;
+begin
+  select * into r from pokepom_raids where week = wk;
+  if not found then
+    insert into pokepom_raids (week, boss, max_hp, hp) values (wk, (array['nihilium','astraflore','hivernel','rouilleron'])[1 + floor(_hash01('raid|' || wk) * 4)::int], 40000, 40000)
+    on conflict (week) do nothing;
+    select * into r from pokepom_raids where week = wk;
+  end if;
+  return r;
+end $$;
+create or replace function pokepom_raid() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); r pokepom_raids;
+begin
+  perform _need('pokepom');
+  r := _raid_row();
+  return jsonb_build_object('week', r.week, 'boss', r.boss, 'max_hp', r.max_hp, 'hp', r.hp, 'beaten', r.beaten_at is not null,
+    'tries_today', coalesce((select tries from pokepom_raid_hits where week = r.week and user_id = u and day = _day()), 0), 'tries_max', 3,
+    'my_dmg', coalesce((select sum(dmg) from pokepom_raid_hits where week = r.week and user_id = u), 0),
+    'claimable', r.beaten_at is not null and exists (select 1 from pokepom_raid_hits where week = r.week and user_id = u and dmg > 0) and not exists (select 1 from pokepom_raid_hits where week = r.week and user_id = u and claimed),
+    'players', (select count(distinct user_id) from pokepom_raid_hits where week = r.week),
+    'top', coalesce((select jsonb_agg(x) from (select jsonb_build_object('player', _pubid(h.user_id), 'dmg', sum(h.dmg)) x from pokepom_raid_hits h where h.week = r.week group by h.user_id order by sum(h.dmg) desc limit 5) t), '[]'));
+end $$;
+create or replace function pokepom_raid_hit(p_dmg int) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); r pokepom_raids; d int := greatest(0, least(coalesce(p_dmg, 0), 1500)); n int;
+begin
+  perform _need('pokepom');
+  r := _raid_row();
+  select * into r from pokepom_raids where week = r.week for update;
+  if r.beaten_at is not null then perform _err('Le boss est déjà tombé cette semaine.'); end if;
+  select tries into n from pokepom_raid_hits where week = r.week and user_id = u and day = _day();
+  if coalesce(n, 0) >= 3 then perform _err('Trois attaques par jour, pas plus.'); end if;
+  insert into pokepom_raid_hits (week, user_id, day, tries, dmg) values (r.week, u, _day(), 1, d)
+  on conflict (week, user_id, day) do update set tries = pokepom_raid_hits.tries + 1, dmg = pokepom_raid_hits.dmg + d;
+  update pokepom_raids set hp = greatest(0, hp - d), beaten_at = case when hp - d <= 0 then now() else null end where week = r.week;
+  if r.hp - d <= 0 then
+    perform _feed('pokepom', u, 'a porté le coup final au raid de la semaine.');
+    perform _notify(h.user_id, 'pokepom', 'Le boss du raid est tombé : ta récompense t’attend.', '#/pokepom') from (select distinct user_id from pokepom_raid_hits where week = r.week) h;
+  end if;
+  return pokepom_raid();
+end $$;
+create or replace function pokepom_raid_claim() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); r pokepom_raids; b bigint;
+begin
+  perform _need('pokepom');
+  r := _raid_row();
+  if r.beaten_at is null or not exists (select 1 from pokepom_raid_hits where week = r.week and user_id = u and dmg > 0) then perform _err('Rien à récupérer.'); end if;
+  if exists (select 1 from pokepom_raid_hits where week = r.week and user_id = u and claimed) then perform _err('Déjà récupéré.'); end if;
+  update pokepom_raid_hits set claimed = true where week = r.week and user_id = u;
+  b := _credit(u, 1500, 'pokepom', 'PokePom — raid de la semaine');
+  return jsonb_build_object('reward', 1500, 'boss', r.boss, 'balance', b);
+end $$;
+-- Les trois défis PokePom du jour valident aussi le palier du Battle Pass (s'il est ouvert)
+create or replace function pokepom_challenges_done() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); t jsonb;
+begin
+  perform _need('pokepom');
+  begin perform _need('battlepass'); exception when others then return null; end;
+  t := _bp_today(u);
+  return _bp_check(u, t ->> 'game', 2147483647);
+end $$;
+
+-- ── Carrière ────────────────────────────────────────────────────
+create or replace function _run_view(r carriere_runs) returns jsonb language sql stable as $$
+  select to_jsonb(r) || jsonb_build_object('author', _pubid(r.user_id))
+$$;
+create or replace function carriere_today() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); mine carriere_runs;
+begin
+  select * into mine from carriere_runs where user_id = u and day = _day() and ranked;
+  return jsonb_build_object('day', _day()::text, 'seed', 'carriere|' || _day()::text, 'played', mine.id is not null,
+    'mine', case when mine.id is null then null else to_jsonb(mine) end,
+    'count', (select count(*) from carriere_runs where day = _day() and ranked),
+    'registry', (select carriere_reg from profiles where id = u),
+    'top', (select coalesce(jsonb_agg(_run_view(r) order by r.score desc), '[]') from (select * from carriere_runs where day = _day() and ranked order by score desc limit 10) r));
+end $$;
+create or replace function carriere_submit(p_ranked boolean, p_choices jsonb, p_result jsonb, p_flags jsonb default '[]', p_token uuid default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); bad text; reg jsonb; fin text := left(coalesce(p_result ->> 'fin', 'carriere'), 30); r carriere_runs; give bigint := 0; rk int; cnt int; b bigint; f jsonb;
+begin
+  perform _need('carriere');
+  select carriere_reg into reg from profiles where id = u for update;
+  reg := jsonb_set(reg, '{parties}', to_jsonb(coalesce((reg ->> 'parties')::int, 0) + 1));
+  if not reg -> 'fins' @> to_jsonb(fin) then reg := jsonb_set(reg, '{fins}', (reg -> 'fins') || to_jsonb(fin)); end if;
+  if fin = 'direction' and not reg -> 'debloques' @> '"direction"' then reg := jsonb_set(reg, '{debloques}', (reg -> 'debloques') || '"direction"'); end if;
+  for f in select * from jsonb_array_elements(coalesce(p_flags, '[]')) limit 200 loop
+    if not reg -> 'badges' @> f then reg := jsonb_set(reg, '{badges}', (reg -> 'badges') || to_jsonb(left(f #>> '{}', 40))); end if;
+  end loop;
+  update profiles set carriere_reg = reg where id = u;
+  if p_ranked and exists (select 1 from carriere_runs where user_id = u and day = _day() and ranked) then perform _err('Tu as déjà joué la carrière du jour.'); end if;
+  if coalesce(p_ranked, false) then
+    bad := _session_check(u, 'carriere', p_token, coalesce((p_result ->> 'score')::int, 0), 30);
+    if bad is not null then return jsonb_build_object('error', bad); end if;
+    -- le score ne peut pas dépasser ce que permettent les décisions prises
+    if coalesce((p_result ->> 'score')::int, 0) > 200 + 150 * jsonb_array_length(coalesce(p_choices, '[]')) then
+      insert into cheat_flags (user_id, game, score, reason) values (u, 'carriere', (p_result ->> 'score')::int, 'fiche incohérente');
+      return jsonb_build_object('error', 'Fiche de carrière incohérente : elle n’a pas été classée.');
+    end if;
+  end if;
+  insert into carriere_runs (user_id, day, ranked, choices, score, fin, fin_label, note, years, service, salary, poste)
+  values (u, _day(), coalesce(p_ranked, false), coalesce((select jsonb_agg(x) from (select x from jsonb_array_elements(coalesce(p_choices, '[]')) x limit 40) y), '[]'),
+    greatest(0, least(coalesce((p_result ->> 'score')::int, 0), 5000)), fin, left(coalesce(p_result ->> 'fin_label', ''), 40),
+    greatest(0, least(coalesce((p_result ->> 'note')::int, 0), 100)), greatest(0, least(coalesce((p_result ->> 'years')::int, 0), 40)),
+    left(coalesce(p_result ->> 'service', ''), 30), greatest(0, least(coalesce((p_result ->> 'salary')::int, 0), 500)), left(coalesce(p_result ->> 'poste', ''), 60))
+  returning * into r;
+  if r.ranked then
+    give := _earn_today(u, 'carriere', r.score * 2);
+    if give > 0 then perform _credit(u, give, 'carriere', 'Carrière du jour — ' || coalesce(nullif(r.fin_label, ''), 'fiche de sortie')); end if;
+    update carriere_runs set reward = give where id = r.id returning * into r;
+    perform _feed('carriere', u, 'a fini sa carrière du jour : ' || coalesce(nullif(r.fin_label, ''), '—') || ' (' || r.score || ' pts).');
+    select count(*) + 1 into rk from carriere_runs where day = _day() and ranked and score > r.score;
+  end if;
+  select count(*) into cnt from carriere_runs where day = _day() and ranked;
+  select balance into b from profiles where id = u;
+  return jsonb_build_object('run', to_jsonb(r), 'rank', rk, 'count', cnt, 'balance', b, 'registry', reg);
+end $$;
+create or replace function carriere_stats(p_day date default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare d date := coalesce(p_day, _day()); ev jsonb := '{}'; r record;
+begin
+  perform _uid();
+  for r in select c ->> 'ev' e, c ->> 'i' i, count(*) n from carriere_runs, jsonb_array_elements(choices) c where day = d and ranked group by 1, 2 loop
+    ev := jsonb_set(ev, array[r.e], coalesce(ev -> r.e, '{}') || jsonb_build_object(r.i, r.n));
+  end loop;
+  return jsonb_build_object('count', (select count(*) from carriere_runs where day = d and ranked), 'events', ev,
+    'fins', (select coalesce(jsonb_object_agg(fin, n), '{}') from (select fin, count(*) n from carriere_runs where day = d and ranked group by fin) x),
+    'exits', (select coalesce(jsonb_agg(jsonb_build_object('pseudo', p.pseudo, 'fin', c.fin, 'fin_label', c.fin_label, 'years', c.years, 'score', c.score) order by c.score desc), '[]')
+              from carriere_runs c join profiles p on p.id = c.user_id where c.day = d and c.ranked));
+end $$;
+create or replace function carriere_lb(p_period text default 'week') returns jsonb language sql security definer set search_path = public as $$
+  select coalesce(jsonb_agg(_pubid(x.user_id) || jsonb_build_object('total', x.total, 'best', x.best, 'runs', x.runs) order by x.total desc), '[]')
+  from (select user_id, sum(score) total, max(score) best, count(*) runs from carriere_runs
+        where ranked and (p_period = 'all' or _week(day) = _week()) and auth.uid() is not null group by user_id order by sum(score) desc limit 30) x
+$$;
+
+-- ── Conquête ────────────────────────────────────────────────────
+create or replace function _assign_team(u uuid) returns text language plpgsql as $$
+declare t text;
+begin
+  select team into t from profiles where id = u;
+  if t is not null then return t; end if;
+  select tm.id into t from teams tm left join profiles p on p.team = tm.id group by tm.id order by count(p.id), random() limit 1;
+  update profiles set team = t where id = u;
+  perform _feed('conquete', u, 'a rejoint ' || (select name from teams where id = t) || '.');
+  return t;
+end $$;
+create or replace function conquete_state() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); c conquete_state; p profiles;
+begin
+  perform _tick();
+  perform _assign_team(u);
+  update profiles set conquete = conquete || jsonb_build_object('day', _day()::text, 'used', 0) where id = u and coalesce(conquete ->> 'day', '') <> _day()::text;
+  select * into c from conquete_state where id = 1;
+  select * into p from profiles where id = u;
+  return jsonb_build_object('stations', c.stations, 'points', c.points,
+    'held', (select jsonb_object_agg(t.id, (select count(*) from jsonb_each(c.stations) e where e.value ->> 'team' = t.id)) from teams t),
+    'members', (select jsonb_object_agg(t.id, (select count(*) from profiles x where x.team = t.id)) from teams t),
+    'incident', c.incident, 'log', (select coalesce(jsonb_agg(x), '[]') from (select x from jsonb_array_elements(c.log) x limit 25) y),
+    'my_team', p.team, 'actions_left', 3 - coalesce((p.conquete ->> 'used')::int, 0), 'my_captures', coalesce((p.conquete ->> 'captures')::int, 0),
+    'top', (select coalesce(jsonb_agg(_pub(x) || jsonb_build_object('captures', (x.conquete ->> 'captures')::int) order by (x.conquete ->> 'captures')::int desc), '[]')
+            from (select * from profiles where coalesce((conquete ->> 'captures')::int, 0) > 0 order by (conquete ->> 'captures')::int desc limit 8) x));
+end $$;
+create or replace function conquete_action(p_station text, p_kind text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); c conquete_state; p profiles; s jsonb; st stations; inc jsonb; on_inc boolean; cost int; used int; adj boolean; prev text; tname text; out jsonb; stren int;
+begin
+  perform _need('conquete');
+  perform _tick();
+  perform _assign_team(u);
+  update profiles set conquete = conquete || jsonb_build_object('day', _day()::text, 'used', 0) where id = u and coalesce(conquete ->> 'day', '') <> _day()::text;
+  select * into c from conquete_state where id = 1 for update;
+  select * into p from profiles where id = u for update;
+  select * into st from stations where id = p_station;
+  if st.id is null then perform _err('Gare inconnue.'); end if;
+  s := c.stations -> p_station; inc := c.incident; used := coalesce((p.conquete ->> 'used')::int, 0);
+  if inc ->> 'frozen' = p_station then perform _err('Colis suspect : gare gelée aujourd’hui.'); end if;
+  on_inc := (inc ->> 'line') is not null and (inc ->> 'line') = any(st.lines);
+  select name into tname from teams where id = p.team;
+  if p_kind = 'renforcer' then
+    if s ->> 'team' is distinct from p.team then perform _err('Tu ne peux renforcer que les gares de ton équipe.'); end if;
+    if inc ->> 'kind' = 'travaux' and on_inc then perform _err('Travaux : pas de renfort sur cette ligne aujourd’hui.'); end if;
+    if (s ->> 'strength')::int >= 5 then perform _err('Gare déjà au maximum.'); end if;
+    if used >= 3 then perform _err('Plus d’actions aujourd’hui.'); end if;
+    stren := (s ->> 'strength')::int + 1;
+    update conquete_state set stations = jsonb_set(stations, array[p_station, 'strength'], to_jsonb(stren)),
+      log = jsonb_build_array(jsonb_build_object('at', now(), 'team', p.team, 'user', p.pseudo, 'text', 'renforce ' || st.name || ' (' || stren || '/5)')) || log where id = 1;
+    update profiles set conquete = conquete || jsonb_build_object('used', used + 1, 'reinforce', coalesce((conquete ->> 'reinforce')::int, 0) + 1) where id = u;
+    return conquete_state();
+  end if;
+  if p_kind <> 'racheter' then perform _err('Action inconnue.'); end if;
+  if s ->> 'team' = p.team then perform _err('Cette gare est déjà à ton équipe.'); end if;
+  select exists (select 1 from edges e where (e.a = p_station and c.stations -> e.b ->> 'team' = p.team) or (e.b = p_station and c.stations -> e.a ->> 'team' = p.team)) into adj;
+  if not adj then perform _err('Il faut tenir une gare voisine sur la ligne.'); end if;
+  cost := case when inc ->> 'kind' = 'greve' and on_inc then 2 else 1 end;
+  if used + cost > 3 then perform _err(case when cost > 1 then 'Grève : il te faut 2 actions pour cette gare.' else 'Plus d’actions aujourd’hui.' end); end if;
+  update profiles set conquete = conquete || jsonb_build_object('used', used + cost) where id = u;
+  if inc ->> 'kind' = 'signal' and on_inc and random() < 0.5 then
+    update conquete_state set log = jsonb_build_array(jsonb_build_object('at', now(), 'team', p.team, 'user', p.pseudo, 'text', 'tente ' || st.name || '… panne de signalisation, échec')) || log where id = 1;
+    return conquete_state() || '{"failed":true}';
+  end if;
+  stren := (s ->> 'strength')::int - 1;
+  if stren <= 0 then
+    prev := s ->> 'team';
+    update conquete_state set stations = jsonb_set(stations, array[p_station], jsonb_build_object('team', p.team, 'strength', 1)),
+      log = jsonb_build_array(jsonb_build_object('at', now(), 'team', p.team, 'user', p.pseudo, 'text', 'rachète ' || st.name)) || log where id = 1;
+    update profiles set conquete = conquete || jsonb_build_object('captures', coalesce((conquete ->> 'captures')::int, 0) + 1) where id = u;
+    if st.hub or st.terminus then perform _feed('conquete', u, 'a pris ' || st.name || ' pour ' || tname || '.'); end if;
+    return conquete_state() || '{"captured":true}';
+  end if;
+  update conquete_state set stations = jsonb_set(stations, array[p_station, 'strength'], to_jsonb(stren)),
+    log = jsonb_build_array(jsonb_build_object('at', now(), 'team', p.team, 'user', p.pseudo, 'text', 'fragilise ' || st.name || ' (' || stren || ')')) || log where id = 1;
+  return conquete_state();
+end $$;
+
+-- ── Wrapped & liaison saison 3 ──────────────────────────────────
+create or replace function wrapped(p_season text default 's4') returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); p profiles; fav text; rk int; n int;
+begin
+  select * into p from profiles where id = u;
+  if p_season = 's3' then
+    if p.s3 is null then perform _err('Relie d’abord ton compte de la saison 3.'); end if;
+    return jsonb_build_object('season', 's3', 'pseudo', p.s3 ->> 'pseudo') || coalesce(p.s3 -> 'wrapped', '{}');
+  end if;
+  select type into fav from tx where user_id = u and amount > 0 group by type order by sum(amount) desc limit 1;
+  select count(*) + 1 into rk from profiles where total_earned > p.total_earned;
+  select count(*) into n from profiles;
+  return jsonb_build_object('season', 's4', 'pseudo', p.pseudo, 'earned', p.total_earned, 'spent', p.total_spent, 'balance', p.balance, 'rank', rk, 'players', n,
+    'spins', coalesce((p.stats ->> 'spins')::int, 0), 'games', coalesce((p.stats ->> 'games')::int, 0),
+    'best', (select coalesce(jsonb_object_agg(key, value -> 'best'), '{}') from jsonb_each(p.scores)), 'fav_source', fav,
+    'bp', (p.bp ->> 'palier')::int, 'streak', _streak_days(p),
+    'titles', (select count(*) from jsonb_array_elements_text(p.owned) x where x like 'c\_%' or exists (select 1 from catalog c where c.id = x and c.type = 'title')),
+    'captures', coalesce((p.conquete ->> 'captures')::int, 0), 'team', p.team,
+    'carriere', (select count(*) from carriere_runs where user_id = u and ranked),
+    'top_fin', (select fin_label from carriere_runs where user_id = u group by fin_label order by count(*) desc limit 1));
+end $$;
+
+create or replace function s3_link(p_pseudo text, p_password text) returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare u uuid := _uid(); a s3_archive; v_rank int; v_titles jsonb;
+begin
+  if (select s3 from profiles where id = u) is not null then perform _err('Ton compte S3 est déjà relié.'); end if;
+  -- 5 essais par heure : les anciens mots de passe sont parfois très courts
+  if (select count(*) from s3_link_attempts where user_id = u and at > now() - interval '1 hour') >= 5 then
+    perform _err('Trop d’essais. Réessaie dans une heure.');
+  end if;
+  select * into a from s3_archive where pseudo_lower = lower(trim(coalesce(p_pseudo, '')));
+  if a.pseudo_lower is null or a.pw_hash <> crypt(coalesce(p_password, ''), a.pw_hash) then
+    -- Pas d'exception ici : elle annulerait l'enregistrement de l'essai
+    insert into s3_link_attempts (user_id) values (u);
+    return jsonb_build_object('error', 'Compte S3 introuvable ou mot de passe incorrect.');
+  end if;
+  if a.linked_to is not null then perform _err('Ce compte S3 est déjà relié à un autre joueur.'); end if;
+  update s3_archive set linked_to = u where pseudo_lower = a.pseudo_lower;
+  v_rank := coalesce((a.wrapped ->> 'rank')::int, 0);
+  v_titles := '["v_s3","v_badge"]'::jsonb
+    || case when v_rank between 1 and 10 then '["v_s3_top10"]'::jsonb else '[]'::jsonb end
+    || case when v_rank between 1 and 3 then '["v_s3_podium"]'::jsonb else '[]'::jsonb end
+    || case when v_rank = 1 then '["v_s3_champion"]'::jsonb else '[]'::jsonb end;
+  update profiles set s3 = jsonb_build_object('pseudo', a.pseudo, 'wrapped', a.wrapped, 'linked_at', now()),
+    owned = owned || (select coalesce(jsonb_agg(x), '[]') from jsonb_array_elements(v_titles) x where not owned @> jsonb_build_array(x)),
+    -- L'avatar S3 remplace seulement un avatar encore vide
+    avatar = case when jsonb_typeof(a.wrapped -> 'avatar') = 'object' and coalesce(jsonb_array_length(avatar -> 'shapes'), 0) = 0 then a.wrapped -> 'avatar' else avatar end
+    where id = u;
+  delete from s3_link_attempts where user_id = u;
+  perform _credit(u, 5000, 'veteran', 'Retour d’un vétéran de la saison 3');
+  perform _feed('veteran', u, case when v_rank between 1 and 3 then 'a relié son compte S3. Un membre du podium All Star est de retour.' else 'a relié son compte de la saison 3. Un vétéran est de retour.' end);
+  return _me_view(u);
+end $$;
+
+
+-- ═══════════ Feuille de route (déblocage progressif) ═══════════
+create or replace function _launch_at() returns timestamptz language sql stable as $$
+  select coalesce((select (value #>> '{}')::timestamptz from meta where key = 'launch_at'), now())
+$$;
+create or replace function _collective() returns bigint language sql stable as $$
+  select coalesce(sum(amount), 0)::bigint from tx
+  where amount > 0 and at >= _launch_at()
+    and not (type = any (coalesce((select array(select jsonb_array_elements_text(value)) from meta where key = 'collective_excluded'), '{}')))
+$$;
+create or replace function _feature_open(p_id text, p_coll bigint default null) returns boolean language plpgsql stable as $$
+declare f features; forced jsonb;
+begin
+  select * into f from features where id = p_id;
+  if f.id is null then return true; end if;
+  forced := (select value -> p_id from meta where key = 'features_forced');
+  if forced is not null and jsonb_typeof(forced) = 'boolean' then return forced::text::boolean; end if;
+  if f.after is not null and not _feature_open(f.after, p_coll) then return false; end if;
+  if now() >= _launch_at() + make_interval(days => f.day) then return true; end if;
+  return coalesce(p_coll, _collective()) >= f.goal;
+end $$;
+create or replace function _need(p_id text) returns void language plpgsql stable as $$
+begin
+  if not _feature_open(p_id) then
+    perform _err(coalesce((select name from features where id = p_id), 'Cette fonctionnalité') || ' n’est pas encore ouvert. Patience, ça arrive.');
+  end if;
+end $$;
+
+create or replace function features_state() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); coll bigint := _collective(); launch timestamptz := _launch_at(); out jsonb := '[]'; f features; op boolean; forced jsonb; ann jsonb;
+begin
+  forced := coalesce((select value from meta where key = 'features_forced'), '{}');
+  ann := coalesce((select value from meta where key = 'features_announced'), '[]');
+  for f in select * from features order by ord loop
+    op := _feature_open(f.id, coll);
+    out := out || jsonb_build_object('id', f.id, 'open', op, 'opens_at', launch + make_interval(days => f.day), 'goal', f.goal,
+      'forced', case when jsonb_typeof(forced -> f.id) = 'boolean' then forced -> f.id else null end);
+    -- Première ouverture : on l'annonce dans le fil (une seule fois)
+    if op and not ann ? f.id then
+      ann := ann || to_jsonb(f.id);
+      perform _feed('feature', null, f.name || ' : c’est ouvert !');
+    end if;
+  end loop;
+  insert into meta (key, value) values ('features_announced', ann) on conflict (key) do update set value = excluded.value;
+  return jsonb_build_object('launch_at', launch, 'now', now(), 'collective', coll, 'features', out,
+    'is_admin', coalesce((select is_admin from profiles where id = u), false), 'eco', _eco());
+end $$;
+
+create or replace function admin_feature(p_id text, p_mode text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); forced jsonb;
+begin
+  if not coalesce((select is_admin from profiles where id = u), false) then perform _err('Réservé aux admins.'); end if;
+  if not exists (select 1 from features where id = p_id) then perform _err('Fonctionnalité inconnue.'); end if;
+  forced := coalesce((select value from meta where key = 'features_forced'), '{}');
+  forced := case p_mode when 'open' then forced || jsonb_build_object(p_id, true) when 'closed' then forced || jsonb_build_object(p_id, false) else forced - p_id end;
+  insert into meta (key, value) values ('features_forced', forced) on conflict (key) do update set value = excluded.value;
+  return features_state();
+end $$;
+
+create or replace function admin_launch(p_at timestamptz) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  if not coalesce((select is_admin from profiles where id = u), false) then perform _err('Réservé aux admins.'); end if;
+  insert into meta (key, value) values ('launch_at', to_jsonb(coalesce(p_at, now()))) on conflict (key) do update set value = excluded.value;
+  return features_state();
+end $$;
+
+-- ── Événements d'équipe ──────────────────────────────────────────
+create or replace function _events_tick() returns void language plpgsql security definer set search_path = public as $$
+declare d date := (now() at time zone 'Europe/Paris')::date; fri date; g text; e events; r record; i int; tot bigint;
+begin
+  -- Tournoi du vendredi : chaque semaine, sur un jeu qui tourne
+  fri := d + ((5 - extract(isodow from d)::int + 7) % 7);
+  g := (array['snake', 'tetris', 'g2048', 'flappy', 'rer'])[1 + (extract(week from fri)::int % 5)];
+  insert into events (kind, title, game, starts_at, ends_at, prize, auto)
+  values ('tournoi', 'Tournoi du vendredi', g, (fri::timestamp at time zone 'Europe/Paris'), ((fri + 1)::timestamp at time zone 'Europe/Paris') - interval '1 second', 3000, 'fri-' || fri)
+  on conflict (auto) do nothing;
+  -- Clôture des événements terminés
+  for e in select * from events where not settled and ends_at < now() for update skip locked loop
+    if e.kind = 'tournoi' then
+      i := 0;
+      for r in select user_id, best from event_scores where event_id = e.id and best > 0 order by best desc limit 3 loop
+        i := i + 1;
+        perform _credit(r.user_id, (e.prize * (array[1, 0.6, 0.35])[i])::int, 'event', e.title || ' — ' || i || case i when 1 then 'er' else 'e' end);
+        perform _notify(r.user_id, 'event', e.title || ' : tu finis ' || i || case i when 1 then 'er' else 'e' end || ' !', '#/accueil');
+        if i = 1 then perform _feed('event', r.user_id, 'remporte « ' || e.title || ' » avec ' || _nf(r.best) || '.'); end if;
+      end loop;
+    elsif e.kind = 'objectif' then
+      select coalesce(sum(amount), 0) into tot from tx where amount > 0 and at between e.starts_at and e.ends_at and type not in (select jsonb_array_elements_text(coalesce((select value from meta where key = 'collective_excluded'), '[]')));
+      if tot >= e.goal then
+        for r in select distinct user_id from tx where amount > 0 and at between e.starts_at and e.ends_at loop
+          perform _credit(r.user_id, e.prize, 'event', e.title || ' — objectif atteint');
+        end loop;
+        perform _feed('event', null, 'L’étage a atteint l’objectif « ' || e.title || ' » : ' || _nf(e.prize) || ' Pomels pour chaque participant !');
+      end if;
+    end if;
+    update events set settled = true where id = e.id;
+  end loop;
+end $$;
+create or replace function _event_view(e events) returns jsonb language sql stable as $$
+  select jsonb_build_object('id', e.id, 'kind', e.kind, 'title', e.title, 'game', e.game, 'starts_at', e.starts_at, 'ends_at', e.ends_at, 'goal', e.goal, 'prize', e.prize, 'auto', e.auto is not null,
+    'live', now() between e.starts_at and e.ends_at, 'ended', e.ends_at < now(),
+    'top', case when e.kind = 'tournoi' then coalesce((select jsonb_agg(jsonb_build_object('player', _pubid(s.user_id), 'best', s.best) order by s.best desc) from (select * from event_scores where event_id = e.id order by best desc limit 5) s), '[]') end,
+    'mine', case when e.kind = 'tournoi' then (select best from event_scores where event_id = e.id and user_id = auth.uid()) end,
+    'progress', case when e.kind = 'objectif' then (select coalesce(sum(amount), 0) from tx where amount > 0 and at between e.starts_at and least(e.ends_at, now()) and type not in (select jsonb_array_elements_text(coalesce((select value from meta where key = 'collective_excluded'), '[]')))) end)
+$$;
+create or replace function events_list() returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  perform _uid();
+  perform _events_tick();
+  return coalesce((select jsonb_agg(_event_view(e) order by e.starts_at) from events e where e.ends_at > now() - interval '1 day' and e.starts_at < now() + interval '7 days'), '[]');
+end $$;
+create or replace function admin_event_create(p_kind text, p_title text, p_game text default null, p_starts timestamptz default null, p_ends timestamptz default null, p_goal bigint default null, p_prize int default 0) returns jsonb language plpgsql security definer set search_path = public as $$
+declare a uuid := _admin(); e events;
+begin
+  if p_kind not in ('double', 'tournoi', 'objectif') then perform _err('Type d’événement inconnu.'); end if;
+  if length(trim(coalesce(p_title, ''))) < 3 then perform _err('Donne un titre.'); end if;
+  if p_kind = 'tournoi' and not exists (select 1 from games where id = p_game) then perform _err('Choisis un jeu pour le tournoi.'); end if;
+  if p_kind = 'objectif' and coalesce(p_goal, 0) < 1000 then perform _err('Objectif trop petit.'); end if;
+  if p_starts is null or p_ends is null or p_ends <= p_starts then perform _err('Dates invalides.'); end if;
+  insert into events (kind, title, game, starts_at, ends_at, goal, prize, created_by) values (p_kind, left(trim(p_title), 60), nullif(p_game, ''), p_starts, p_ends, p_goal, greatest(0, least(coalesce(p_prize, 0), 100000)), a) returning * into e;
+  insert into admin_log (admin_id, action, detail) values (a, 'événement créé', e.title);
+  perform _feed('event', null, 'Nouvel événement : « ' || e.title || ' ».');
+  return _event_view(e);
+end $$;
+create or replace function admin_event_delete(p_id bigint) returns boolean language plpgsql security definer set search_path = public as $$
+declare a uuid := _admin();
+begin
+  delete from events where id = p_id and not settled;
+  insert into admin_log (admin_id, action, detail) values (a, 'événement supprimé', p_id::text);
+  return true;
+end $$;
+-- ── Économie : réglages et tableau de bord ──────────────────────
+create or replace function admin_economy() returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  perform _admin();
+  return jsonb_build_object('eco', _eco(),
+    'days', coalesce((select jsonb_agg(jsonb_build_object('day', d, 'in', i, 'out', o) order by d) from (select (at at time zone 'Europe/Paris')::date d, sum(greatest(amount, 0)) i, sum(greatest(-amount, 0)) o from tx where at > now() - interval '14 days' group by 1) t), '[]'),
+    'median', (select percentile_cont(0.5) within group (order by balance) from profiles),
+    'richest', coalesce((select jsonb_agg(jsonb_build_object('player', _pub(p))) from (select * from profiles order by balance desc limit 5) p), '[]'),
+    'sinks', coalesce((select jsonb_object_agg(type, s) from (select type, sum(-amount) s from tx where amount < 0 and at > now() - interval '7 days' group by type) t), '{}'));
+end $$;
+create or replace function admin_eco(p_gain numeric, p_shop numeric, p_daily_total bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare a uuid := _admin(); v jsonb;
+begin
+  v := jsonb_build_object('gain', greatest(0.25, least(2, coalesce(p_gain, 1))), 'shop', greatest(0.25, least(3, coalesce(p_shop, 1))), 'daily_total', greatest(0, least(1000000, coalesce(p_daily_total, 0))));
+  insert into meta (key, value) values ('eco', v) on conflict (key) do update set value = excluded.value;
+  insert into admin_log (admin_id, action, detail) values (a, 'économie', v::text);
+  return v;
+end $$;
+
+-- ── Administration ───────────────────────────────────────────────
+create or replace function _admin() returns uuid language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  if not coalesce((select is_admin from profiles where id = u), false) then perform _err('Réservé aux admins.'); end if;
+  return u;
+end $$;
+create or replace function admin_stats() returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  perform _admin();
+  return jsonb_build_object(
+    'players', (select count(*) from profiles), 'active_today', (select count(*) from profiles where last_seen >= (now() at time zone 'Europe/Paris')::date),
+    'active_week', (select count(*) from profiles where last_seen >= now() - interval '7 days'), 'banned', (select count(*) from profiles where banned),
+    'money', (select coalesce(sum(balance), 0) from profiles), 'earned_today', (select coalesce(sum(amount), 0) from tx where amount > 0 and at >= (now() at time zone 'Europe/Paris')::date),
+    'messages_today', (select count(*) from chat_messages where at >= (now() at time zone 'Europe/Paris')::date), 'flags_week', (select count(*) from cheat_flags where at >= now() - interval '7 days'),
+    'by_kind', coalesce((select jsonb_object_agg(type, s) from (select type, sum(amount) s from tx where amount > 0 and at >= now() - interval '7 days' group by type) t), '{}'));
+end $$;
+create or replace function admin_users(p_q text default '') returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  perform _admin();
+  return coalesce((select jsonb_agg(x order by lower(x ->> 'pseudo')) from (
+    select _pub(p) || jsonb_build_object('banned', p.banned, 'is_admin', p.is_admin, 'last_seen', p.last_seen, 'flags', (select count(*) from cheat_flags c where c.user_id = p.id)) x
+    from profiles p where coalesce(p_q, '') = '' or p.pseudo ilike '%' || p_q || '%' limit 200) t), '[]');
+end $$;
+create or replace function admin_adjust(p_user uuid, p_amount bigint, p_reason text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare a uuid := _admin(); b bigint;
+begin
+  if p_amount is null or p_amount = 0 or abs(p_amount) > 1000000 then perform _err('Montant invalide.'); end if;
+  if length(trim(coalesce(p_reason, ''))) < 3 then perform _err('Indique une raison.'); end if;
+  b := _credit(p_user, p_amount, 'admin', 'Ajustement de l’équipe — ' || left(p_reason, 60));
+  insert into admin_log (admin_id, target_id, action, detail) values (a, p_user, 'solde', p_amount || ' · ' || left(p_reason, 120));
+  perform _notify(p_user, 'admin', 'L’équipe a ajusté ton solde de ' || _nf(p_amount) || ' Pomels : ' || left(p_reason, 80), '#/banque');
+  return jsonb_build_object('balance', b);
+end $$;
+create or replace function admin_ban(p_user uuid, p_on boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare a uuid := _admin();
+begin
+  if p_user = a then perform _err('Pas sur toi-même.'); end if;
+  update profiles set banned = coalesce(p_on, false) where id = p_user;
+  insert into admin_log (admin_id, target_id, action) values (a, p_user, case when p_on then 'suspension' else 'levée de suspension' end);
+  return jsonb_build_object('banned', p_on);
+end $$;
+create or replace function admin_set_admin(p_user uuid, p_on boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare a uuid := _admin();
+begin
+  if p_user = a then perform _err('Pas sur toi-même.'); end if;
+  update profiles set is_admin = coalesce(p_on, false) where id = p_user;
+  insert into admin_log (admin_id, target_id, action) values (a, p_user, case when p_on then 'admin donné' else 'admin retiré' end);
+  return jsonb_build_object('is_admin', p_on);
+end $$;
+create or replace function admin_chat(p_channel text default null) returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  perform _admin();
+  return coalesce((select jsonb_agg(jsonb_build_object('id', m.id, 'channel', m.channel, 'text', m.text, 'at', m.at, 'deleted', m.deleted, 'author', _pubid(m.user_id)) order by m.id desc)
+    from (select * from chat_messages where p_channel is null or channel = p_channel order by id desc limit 80) m), '[]');
+end $$;
+create or replace function admin_chat_delete(p_id bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare a uuid := _admin(); m chat_messages;
+begin
+  update chat_messages set deleted = true, text = '', drawing = null where id = p_id returning * into m;
+  if m.id is null then perform _err('Message introuvable.'); end if;
+  insert into admin_log (admin_id, target_id, action, detail) values (a, m.user_id, 'message supprimé', m.channel);
+  return jsonb_build_object('ok', true);
+end $$;
+create or replace function admin_flags() returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  perform _admin();
+  return jsonb_build_object(
+    'flags', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'game', c.game, 'score', c.score, 'secs', c.secs, 'reason', c.reason, 'at', c.at, 'player', _pubid(c.user_id)) order by c.id desc) from (select * from cheat_flags order by id desc limit 60) c), '[]'),
+    'log', coalesce((select jsonb_agg(jsonb_build_object('action', l.action, 'detail', l.detail, 'at', l.at, 'admin', _pubid(l.admin_id), 'target', _pubid(l.target_id)) order by l.id desc) from (select * from admin_log order by id desc limit 40) l), '[]'));
+end $$;
+
+-- ── Droits d'exécution ──────────────────────────────────────────
+do $$
+declare f record;
+begin
+  for f in select p.oid::regprocedure sig, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' loop
+    if f.proname like '\_%' then
+      execute format('revoke all on function %s from public, anon, authenticated', f.sig);
+    elsif f.proname = 'pseudo_available' then
+      execute format('grant execute on function %s to anon, authenticated', f.sig);
+    else
+      execute format('revoke all on function %s from public, anon', f.sig);
+      execute format('grant execute on function %s to authenticated', f.sig);
+    end if;
+  end loop;
+end $$;

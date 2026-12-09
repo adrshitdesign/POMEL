@@ -1,0 +1,21 @@
+{
+  "name": "Pomel — Saison 4",
+  "short_name": "Pomel",
+  "description": "La plateforme de jeux de l’étage. Saison 4 · Agrume.",
+  "lang": "fr",
+  "start_url": "./#/accueil",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0D1712",
+  "theme_color": "#0D1712",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Roulette", "url": "./#/roulette" },
+    { "name": "PokePom", "url": "./#/pokepom" },
+    { "name": "Chat", "url": "./#/chat" }
+  ]
+}

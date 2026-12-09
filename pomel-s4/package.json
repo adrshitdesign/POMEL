@@ -1,0 +1,22 @@
+{
+  "name": "pomel-s4",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "sql": "node scripts/build-sql.mjs",
+    "test:sql": "node scripts/test-sql.mjs",
+    "import:s3": "node scripts/import-s3.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.2",
+    "bcryptjs": "^2.4.3",
+    "vite": "^5.4.10"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.4"
+  },
+  "private": true,
+  "type": "module"
+}

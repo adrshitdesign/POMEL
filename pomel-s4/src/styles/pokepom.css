@@ -1,0 +1,108 @@
+/* ═══════════════════════════════════════════════════════════
+   POKEPOM — habillage Agrume (le jeu de la S3 garde son code)
+   Tout est ciblé sous #page-pokepom pour ne rien toucher ailleurs.
+   ═══════════════════════════════════════════════════════════ */
+.pmi { display: inline-flex; width: 1.1em; height: 1.1em; vertical-align: -0.18em; flex: none; }
+.pmi svg { width: 100%; height: 100%; stroke-width: 1.9; }
+
+#page-pokepom { font-family: var(--font); color: var(--text); }
+#page-pokepom *:not(svg):not(path):not(circle):not(rect) { font-family: inherit; }
+#page-pokepom [style*="font-family"] { font-family: var(--font) !important; }
+#page-pokepom :is(.pm-stat-val, .pm-stat-label, .pm-battle-level, .pm-battle-hp-text, .pm-move-pp, .pm-coll-stat-k, .pm-team-slot-num, .pm-collection-level, .pm-tab) { font-family: var(--mono) !important; }
+
+/* En-têtes de vue */
+#page-pokepom .pm-wrap { gap: 22px; }
+#page-pokepom .pm-header { padding-bottom: 18px; border-bottom: 1px solid var(--line); align-items: flex-end; }
+#page-pokepom .pm-title { font-size: clamp(24px, 2.6vw, 34px); font-weight: 300; letter-spacing: -0.03em; line-height: 1.05; display: flex; align-items: center; gap: 12px; }
+#page-pokepom .pm-title .pmi { width: .9em; height: .9em; }
+#page-pokepom .pm-sub { font-family: var(--mono); font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-top: 8px; }
+
+/* Onglets */
+#page-pokepom .pm-tabs { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 4px; }
+#page-pokepom .pm-tab { border-radius: 999px; font-size: 11.5px; letter-spacing: .1em; text-transform: uppercase; padding: 9px 16px; font-weight: 500; }
+#page-pokepom .pm-tab.active { background: var(--zest); color: var(--ink); }
+
+/* Cartes */
+#page-pokepom :is(.pm-card, .pm-starter-card, .pm-collection-card, .pm-gym-card, .pm-battle-side, .pm-team-slot, .pm-coll-item) {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
+  transition: transform .2s var(--ease), border-color .2s, box-shadow .2s;
+}
+#page-pokepom :is(.pm-starter-card, .pm-collection-card, .pm-gym-card):hover { border-color: var(--line-3); transform: translateY(-3px); box-shadow: 0 18px 40px rgba(0,0,0,.35); }
+#page-pokepom :is(.pm-collection-card.in-team, .pm-gym-card.won) { border-color: var(--zest); background: linear-gradient(180deg, var(--zest-soft), var(--surface) 60%); }
+#page-pokepom .pm-starter-card { border-width: 1px; padding: 24px; }
+#page-pokepom .pm-starter-name { font-size: 20px; letter-spacing: -0.02em; }
+#page-pokepom :is(.pm-stat-box, .pm-coll-stat) { background: var(--bg-deep); border: 1px solid var(--line); border-radius: 12px; }
+#page-pokepom .pm-stat-label { font-size: 10px; letter-spacing: .12em; }
+#page-pokepom .pm-stat-val { color: var(--zest); }
+#page-pokepom .pm-type-badge { border-radius: 999px; padding: 3px 10px; font-size: 11px; display: inline-flex; align-items: center; gap: 4px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.15); }
+#page-pokepom .pm-team-slot.filled { border-color: rgba(157,182,255,.45); }
+
+/* Barres */
+#page-pokepom :is(.pm-hp-bar, .pm-xp-bar) { background: var(--bg-deep); border-radius: 999px; }
+#page-pokepom .pm-hp-fill.ok { background: var(--leaf); }
+#page-pokepom .pm-hp-fill.mid { background: var(--zest); }
+#page-pokepom .pm-hp-fill.low { background: var(--flesh); }
+#page-pokepom .pm-xp-fill { background: var(--sky); }
+
+/* Combat */
+#page-pokepom .pm-battle-side { padding: 18px; background: radial-gradient(70% 60% at 50% 30%, rgba(244,239,230,.05), transparent 70%), var(--surface); }
+#page-pokepom .pm-battle-side.active { border-color: var(--zest); box-shadow: 0 0 0 1px var(--zest), 0 18px 50px rgba(245,207,74,.12); }
+#page-pokepom .pm-battle-name { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; }
+#page-pokepom .pm-battle-log { background: var(--bg-deep); border: 1px solid var(--line); border-radius: var(--r); font-family: var(--mono) !important; font-size: 13px; line-height: 1.7; padding: 16px 18px; }
+#page-pokepom .pm-log-line.eff { color: var(--zest); }
+#page-pokepom .pm-log-line.ko { color: var(--flesh); }
+#page-pokepom :is(.pm-move-btn, .pm-switch-btn) { border-radius: 16px !important; border: 1px solid var(--line-2) !important; background: var(--surface-2) !important; transition: transform .15s var(--ease), border-color .2s, background .2s !important; }
+#page-pokepom :is(.pm-move-btn, .pm-switch-btn):not(:disabled):hover { border-color: var(--zest) !important; background: var(--surface-3) !important; transform: translateY(-2px); }
+#page-pokepom .pm-move-name { font-weight: 800; }
+#page-pokepom .pm-result-title { font-size: clamp(34px, 5vw, 56px); font-weight: 300; letter-spacing: -0.035em; }
+#page-pokepom .pm-result-title.win { color: var(--zest); }
+#page-pokepom .pm-result-title.lose { color: var(--flesh); }
+#page-pokepom :is(.pm-battle-talent, .pm-team-slot-talent) { background: rgba(157,182,255,.1); border-color: rgba(157,182,255,.3); color: var(--sky); }
+
+/* Boutons hérités de la S3 */
+#page-pokepom :is(.btn-outline, .btn-primary) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 18px;
+  border-radius: 999px; font-weight: 600; font-size: 14px; cursor: pointer; transition: transform .15s var(--ease), background .2s, border-color .2s;
+}
+#page-pokepom .btn-outline { background: transparent; color: var(--text); border: 1px solid var(--line-3); }
+#page-pokepom .btn-outline:hover { background: var(--surface-2); }
+#page-pokepom .btn-primary { background: var(--zest); color: var(--ink); border: 0; }
+#page-pokepom :is(.btn-outline, .btn-primary):active { transform: scale(.97); }
+
+/* Gros boutons rouges / verts en ligne → boutons Pomel */
+#page-pokepom :is([style*="#a83838"], [style*="#4a8c7a"]):is(button, div[onclick]) {
+  background: var(--flesh) !important; color: var(--ink) !important; border-radius: 999px !important; box-shadow: none !important;
+  font-weight: 700 !important; letter-spacing: 0 !important; min-height: 50px;
+}
+#page-pokepom [style*="#4a8c7a"]:is(button, div[onclick]) { background: var(--leaf) !important; }
+#page-pokepom #pm-home-pvp-btn { background: var(--flesh) !important; color: var(--ink) !important; border-radius: 999px !important; box-shadow: 0 14px 36px rgba(255,124,134,.22) !important; font-weight: 700 !important; letter-spacing: 0 !important; padding: 15px 20px !important; }
+#page-pokepom #pm-home-pvp-btn:hover { transform: translateY(-2px) !important; }
+#page-pokepom [style*="background:#555"]:is(button) { background: var(--surface-3) !important; color: var(--faint) !important; border-radius: 999px !important; }
+#page-pokepom [style*="background:var(--primary)"][onclick] { color: var(--ink) !important; border-radius: 999px !important; }
+
+/* Parchemins du Dojo → cartes sombres */
+#page-pokepom [style*="#fbf3da"], #page-pokepom [style*="#f5edd6"], #page-pokepom [style*="#f8e0d8"] {
+  background: var(--surface-2) !important; color: var(--text) !important; border-color: var(--line-2) !important;
+}
+#page-pokepom :is([style*="#fbf3da"], [style*="#f5edd6"], [style*="#f8e0d8"]) [style*="color:#3a1a08"],
+#page-pokepom :is([style*="#fbf3da"], [style*="#f5edd6"], [style*="#f8e0d8"]) [style*="color:#5a"],
+#page-pokepom :is([style*="#fbf3da"], [style*="#f5edd6"], [style*="#f8e0d8"]) [style*="color:#7a"] { color: var(--muted) !important; }
+
+/* Carte du monde */
+#page-pokepom canvas:not(.pm-sprite) { border-radius: 18px; }
+
+/* Bouton « Infos & Guide » flottant */
+#pm-info-float { background: var(--surface) !important; border: 1px solid var(--line-2) !important; color: var(--text) !important; box-shadow: 0 14px 40px rgba(0,0,0,.45) !important; }
+#pm-info-float .pmi { width: 22px; height: 22px; }
+#pm-info-float:hover { border-color: var(--zest) !important; }
+#pm-info-float { left: 24px !important; right: auto !important; }
+@media (max-width: 1080px) { #pm-info-float { bottom: calc(86px + env(safe-area-inset-bottom)) !important; left: 16px !important; } }
+html:not(.pm-skin) #pm-info-float { display: none !important; }
+
+/* Bulles de dialogue (panneaux, PNJ, histoire) */
+html.pm-skin #pm-lore-overlay { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)) !important; }
+@media (max-width: 1080px) { html.pm-skin #pm-lore-overlay { padding-bottom: calc(92px + env(safe-area-inset-bottom)) !important; } }
+html.pm-skin #pm-lore-box { background: var(--surface) !important; border: 1px solid var(--line-3) !important; border-radius: 20px !important; box-shadow: 0 24px 70px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.04) !important; color: var(--text) !important; font-family: var(--font) !important; padding: 18px 22px 14px !important; animation: pmRise .25s var(--ease); }
+html.pm-skin #pm-lore-box > div:first-child { color: var(--zest) !important; font-family: var(--mono) !important; text-transform: uppercase; letter-spacing: .12em; font-size: 11px !important; }
+html.pm-skin #pm-lore-box > div:nth-child(2) { font-size: 16px !important; line-height: 1.55 !important; }
+html.pm-skin #pm-lore-box > div:last-child { color: var(--muted) !important; font-family: var(--mono) !important; font-size: 11px !important; }

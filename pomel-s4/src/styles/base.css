@@ -1,0 +1,145 @@
+/* ═══════════════════════════════════════════════════════════
+   POMEL S4 — DA AGRUME
+   Fond feuillage la nuit, couleurs du pomelo en accents.
+   ═══════════════════════════════════════════════════════════ */
+:root {
+  --bg: #0D1712;
+  --bg-deep: #0A120E;
+  --surface: #142019;
+  --surface-2: #1B2A21;
+  --surface-3: #223429;
+  --line: rgba(244, 239, 230, 0.08);
+  --line-2: rgba(244, 239, 230, 0.14);
+  --line-3: rgba(244, 239, 230, 0.24);
+
+  --text: #F4EFE6;
+  --muted: #A3B4A8;
+  --faint: #7E9385;
+  --ink: #0D1712;       /* texte posé sur un aplat zeste / chair */
+
+  --zest: #F5CF4A;      /* actions */
+  --zest-deep: #D9A92A;
+  --flesh: #FF7C86;     /* identité, alertes */
+  --flesh-deep: #E85566;
+  --albedo: #F6EBD3;    /* clair */
+  --leaf: #86D19A;      /* succès */
+  --sky: #9DB6FF;       /* info */
+  --danger: #FF5A6A;
+
+  --zest-soft: rgba(245, 207, 74, 0.12);
+  --flesh-soft: rgba(255, 124, 134, 0.12);
+  --leaf-soft: rgba(134, 209, 154, 0.14);
+  --sky-soft: rgba(157, 182, 255, 0.14);
+
+  --font: 'Bricolage Grotesque', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  --r-sm: 12px;
+  --r: 18px;
+  --r-lg: 24px;
+  --r-xl: 32px;
+  --shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  --ease: cubic-bezier(.2, .9, .25, 1);
+  --ease-bounce: cubic-bezier(.2, .9, .25, 1.25);
+
+  --page-max: 1320px;
+  --gutter: 40px;
+  --topbar-h: 72px;
+  color-scheme: dark;
+  --glass-1: rgba(13, 23, 18, .86); --glass-2: rgba(13, 23, 18, .9); --glass-3: rgba(13, 23, 18, .94);
+  --overlay: rgba(10, 18, 14, .84);
+  --accent: var(--zest); --accent-soft: rgba(245, 207, 74, .10); --accent-faint: rgba(245, 207, 74, .05);
+}
+/* Chaque univers a sa couleur : Jouer = zeste, Social = chair, Marché = feuille, Moi = ciel */
+:root[data-u="social"] { --accent: var(--flesh); --accent-soft: rgba(255, 124, 134, .11); --accent-faint: rgba(255, 124, 134, .05); }
+:root[data-u="marche"] { --accent: var(--leaf); --accent-soft: rgba(134, 209, 154, .11); --accent-faint: rgba(134, 209, 154, .05); }
+:root[data-u="moi"] { --accent: var(--sky); --accent-soft: rgba(157, 182, 255, .12); --accent-faint: rgba(157, 182, 255, .05); }
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+/* Grain papier, très léger, par-dessus tout */
+body::after {
+  content: ''; position: fixed; inset: 0; z-index: 9999; pointer-events: none; opacity: .055; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+img, svg, canvas { display: block; max-width: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--zest); text-decoration: none; }
+a:hover { color: var(--flesh); }
+::selection { background: var(--flesh); color: var(--ink); }
+:focus-visible { outline: 2px solid var(--zest); outline-offset: 3px; border-radius: 6px; }
+h1, h2, h3, h4 { margin: 0; font-weight: 400; letter-spacing: -0.025em; line-height: 1.05; }
+p { margin: 0; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 0; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 10px; border: 2px solid var(--bg); }
+
+
+/* ── Thème clair : papier crème, encre feuillage. Les jeux et PokéPom restent de nuit. ── */
+:root[data-theme="light"] {
+  --bg: #F6F1E7; --bg-deep: #EDE6D8;
+  --surface: #FFFDF8; --surface-2: #F3ECDF; --surface-3: #E8DFCE;
+  --line: rgba(13, 23, 18, .09); --line-2: rgba(13, 23, 18, .15); --line-3: rgba(13, 23, 18, .26);
+  --text: #14211A; --muted: #4F6156; --faint: #6A7C70;
+  --zest: #A47600; --zest-deep: #7F5B00;
+  --flesh: #D23E54; --flesh-deep: #B02F44;
+  --albedo: #FFF6E2; --leaf: #2E8A4E; --sky: #3B5BC4; --danger: #C8283C;
+  --zest-soft: rgba(164, 118, 0, .12); --flesh-soft: rgba(210, 62, 84, .1);
+  --leaf-soft: rgba(46, 138, 78, .12); --sky-soft: rgba(59, 91, 196, .1);
+  --ink: #FFFDF8;
+  --shadow: 0 20px 50px rgba(60, 45, 20, .16);
+  --glass-1: rgba(246, 241, 231, .86); --glass-2: rgba(246, 241, 231, .92); --glass-3: rgba(246, 241, 231, .95);
+  --overlay: rgba(246, 241, 231, .9);
+  --accent: var(--zest); --accent-soft: rgba(164, 118, 0, .1); --accent-faint: rgba(164, 118, 0, .05);
+  color-scheme: light;
+}
+:root[data-theme="light"][data-u="social"] { --accent: var(--flesh); --accent-soft: rgba(210, 62, 84, .09); --accent-faint: rgba(210, 62, 84, .04); }
+:root[data-theme="light"][data-u="marche"] { --accent: var(--leaf); --accent-soft: rgba(46, 138, 78, .1); --accent-faint: rgba(46, 138, 78, .04); }
+:root[data-theme="light"][data-u="moi"] { --accent: var(--sky); --accent-soft: rgba(59, 91, 196, .09); --accent-faint: rgba(59, 91, 196, .04); }
+:root[data-theme="light"] .btn-primary:hover { background: var(--zest-deep); }
+:root[data-theme="light"] .btn-pink:hover { background: var(--flesh-deep); }
+/* PokéPom et ses fenêtres gardent la nuit */
+:root[data-theme="light"] #page-pokepom, :root[data-theme="light"] .pm-s4-modal, :root[data-theme="light"] .terminal {
+  --bg: #0D1712; --bg-deep: #0A120E; --surface: #142019; --surface-2: #1B2A21; --surface-3: #223429;
+  --line: rgba(244, 239, 230, .08); --line-2: rgba(244, 239, 230, .14); --line-3: rgba(244, 239, 230, .24);
+  --text: #F4EFE6; --muted: #A3B4A8; --faint: #7E9385; --zest: #F5CF4A; --flesh: #FF7C86; --leaf: #86D19A; --sky: #9DB6FF;
+  --ink: #0D1712; color-scheme: dark; color: var(--text);
+}
+
+:root[data-theme="light"] .title-badge { color: var(--text); }
+:root[data-theme="light"] .terminal { background: #13201A; border-color: transparent; box-shadow: var(--shadow); }
+
+/* Lien d'évitement clavier */
+.skip-link { position: fixed; left: 12px; top: -60px; z-index: 999; background: var(--zest); color: var(--ink); padding: 10px 16px; border-radius: 999px; font-weight: 700; transition: top .2s var(--ease); }
+.skip-link:focus { top: 12px; color: var(--ink); }
+#view:focus { outline: none; }
+
+/* Micro-animations : appui, pastilles qui sautent */
+.btn:active:not(:disabled), .pill:active, .icon-btn:active { transform: scale(.96); }
+.bump { animation: bump .45s var(--ease-bounce); }
+@keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
+
+@media (max-width: 760px) {
+  :root { --gutter: 16px; --topbar-h: 60px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) *, :root:not([data-motion="full"]) *::before, :root:not([data-motion="full"]) *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+
+:root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }

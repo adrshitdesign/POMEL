@@ -1,0 +1,52 @@
+// État de la feuille de route côté navigateur : ce qui est ouvert, ce qui arrive.
+import { api } from '../api/index.js';
+import { bus, toast, zestBurst } from './ui.js';
+import { FEATURES, FEATURE_BY_ID, FEATURE_BY_ROUTE, teaserName } from '../data/roadmap.js';
+
+export const features = { state: null, loaded: false };
+let known = null; // ids ouverts au dernier passage, pour fêter les nouvelles ouvertures
+
+export async function loadFeatures({ celebrate = true } = {}) {
+  try {
+    const st = await api.call('features_state');
+    const open = new Set(st.features.filter((f) => f.open).map((f) => f.id));
+    const fresh = known ? [...open].filter((id) => !known.has(id)) : [];
+    known = open;
+    st._fetchedAt = Date.now();
+    features.state = st; features.loaded = true;
+    bus.emit('features', st);
+    if (celebrate && fresh.length) {
+      fresh.forEach((id) => toast(`<b>${FEATURE_BY_ID[id]?.name}</b> : c’est ouvert !`, { ico: FEATURE_BY_ID[id]?.icon || 'sparkle' }));
+      zestBurst();
+    }
+  } catch (e) { console.warn(e); }
+  return features.state;
+}
+
+const row = (id) => features.state?.features.find((f) => f.id === id);
+// Tant que l'état n'est pas chargé, on n'empêche rien (le serveur vérifie de toute façon)
+export const isOpen = (id) => !features.loaded || !!row(id)?.open;
+export const lockedFeatureForRoute = (route) => { const f = FEATURE_BY_ROUTE[route]; return f && !isOpen(f.id) ? f : null; };
+export const isAdmin = () => !!features.state?.is_admin;
+
+// Les nouveautés dans l'ordre où elles arrivent, avec leur état
+export function roadmap() {
+  const st = features.state;
+  if (!st) return [];
+  return FEATURES.map((f) => ({ ...f, ...row(f.id) })).sort((a, b) => (a.open === b.open ? a.day - b.day : a.open ? -1 : 1));
+}
+export function nextFeature() {
+  return roadmap().filter((f) => !f.open).sort((a, b) => a.day - b.day)[0] || null;
+}
+// Temps restant avant la date d'ouverture (en tenant compte de l'horloge du serveur)
+export function msUntil(f) {
+  const st = features.state;
+  if (!st || !f?.opens_at) return 0;
+  const skew = Date.parse(st.now) - (st._fetchedAt || Date.now());
+  return Date.parse(f.opens_at) - (Date.now() + skew);
+}
+
+// Ce que les joueurs voient d'une nouveauté : le vrai nom une fois ouverte, un mystère avant
+export const shownName = (f) => (f.open ? f.name : teaserName(f));
+export const shownText = (f) => (f.open ? f.pitch : f.hint);
+export const shownIcon = (f) => (f.open ? f.icon : 'lock');
