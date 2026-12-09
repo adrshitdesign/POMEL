@@ -2043,8 +2043,26 @@ begin
     'top_fin', (select fin_label from carriere_runs where user_id = u group by fin_label order by count(*) desc limit 1));
 end $$;
 
+-- Applique un compte S3 archivé à un joueur S4 (titres, avatar, 5 000 Pomels)
+create or replace function _s3_apply(u uuid, a s3_archive) returns void language plpgsql security definer set search_path = public as $$
+declare v_rank int := coalesce((a.wrapped ->> 'rank')::int, 0); v_titles jsonb;
+begin
+  update s3_archive set linked_to = u where pseudo_lower = a.pseudo_lower;
+  v_titles := '["v_s3","v_badge"]'::jsonb
+    || case when v_rank between 1 and 10 then '["v_s3_top10"]'::jsonb else '[]'::jsonb end
+    || case when v_rank between 1 and 3 then '["v_s3_podium"]'::jsonb else '[]'::jsonb end
+    || case when v_rank = 1 then '["v_s3_champion"]'::jsonb else '[]'::jsonb end;
+  update profiles set s3 = jsonb_build_object('pseudo', a.pseudo, 'wrapped', a.wrapped, 'linked_at', now()),
+    owned = owned || (select coalesce(jsonb_agg(x), '[]') from jsonb_array_elements(v_titles) x where not owned @> jsonb_build_array(x)),
+    -- L'avatar S3 remplace seulement un avatar encore vide
+    avatar = case when jsonb_typeof(a.wrapped -> 'avatar') = 'object' and coalesce(jsonb_array_length(avatar -> 'shapes'), 0) = 0 then a.wrapped -> 'avatar' else avatar end
+    where id = u;
+  delete from s3_link_attempts where user_id = u;
+  perform _credit(u, 5000, 'veteran', 'Retour d’un vétéran de la saison 3');
+  perform _feed('veteran', u, case when v_rank between 1 and 3 then 'a relié son compte S3. Un membre du podium All Star est de retour.' else 'a relié son compte de la saison 3. Un vétéran est de retour.' end);
+end $$;
 create or replace function s3_link(p_pseudo text, p_password text) returns jsonb language plpgsql security definer set search_path = public, extensions as $$
-declare u uuid := _uid(); a s3_archive; v_rank int; v_titles jsonb;
+declare u uuid := _uid(); a s3_archive;
 begin
   if (select s3 from profiles where id = u) is not null then perform _err('Ton compte S3 est déjà relié.'); end if;
   -- 5 essais par heure : les anciens mots de passe sont parfois très courts
@@ -2058,21 +2076,41 @@ begin
     return jsonb_build_object('error', 'Compte S3 introuvable ou mot de passe incorrect.');
   end if;
   if a.linked_to is not null then perform _err('Ce compte S3 est déjà relié à un autre joueur.'); end if;
-  update s3_archive set linked_to = u where pseudo_lower = a.pseudo_lower;
-  v_rank := coalesce((a.wrapped ->> 'rank')::int, 0);
-  v_titles := '["v_s3","v_badge"]'::jsonb
-    || case when v_rank between 1 and 10 then '["v_s3_top10"]'::jsonb else '[]'::jsonb end
-    || case when v_rank between 1 and 3 then '["v_s3_podium"]'::jsonb else '[]'::jsonb end
-    || case when v_rank = 1 then '["v_s3_champion"]'::jsonb else '[]'::jsonb end;
-  update profiles set s3 = jsonb_build_object('pseudo', a.pseudo, 'wrapped', a.wrapped, 'linked_at', now()),
-    owned = owned || (select coalesce(jsonb_agg(x), '[]') from jsonb_array_elements(v_titles) x where not owned @> jsonb_build_array(x)),
-    -- L'avatar S3 remplace seulement un avatar encore vide
-    avatar = case when jsonb_typeof(a.wrapped -> 'avatar') = 'object' and coalesce(jsonb_array_length(avatar -> 'shapes'), 0) = 0 then a.wrapped -> 'avatar' else avatar end
-    where id = u;
-  delete from s3_link_attempts where user_id = u;
-  perform _credit(u, 5000, 'veteran', 'Retour d’un vétéran de la saison 3');
-  perform _feed('veteran', u, case when v_rank between 1 and 3 then 'a relié son compte S3. Un membre du podium All Star est de retour.' else 'a relié son compte de la saison 3. Un vétéran est de retour.' end);
+  perform _s3_apply(u, a);
   return _me_view(u);
+end $$;
+-- Admin : les pseudos S3 archivés (jamais les mots de passe), pour relier un joueur qui a oublié le sien
+create or replace function admin_s3_list() returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  perform _admin();
+  return coalesce((select jsonb_agg(jsonb_build_object('pseudo', a.pseudo, 'linked', a.linked_to is not null, 'linked_to', _pubid(a.linked_to)) order by a.linked_to is not null, lower(a.pseudo)) from s3_archive a), '[]');
+end $$;
+create or replace function admin_s3_link(p_user uuid, p_s3 text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare ad uuid := _admin(); a s3_archive; who text;
+begin
+  select pseudo into who from profiles where id = p_user;
+  if who is null then perform _err('Joueur introuvable.'); end if;
+  if (select s3 from profiles where id = p_user) is not null then perform _err('Son compte S3 est déjà relié.'); end if;
+  select * into a from s3_archive where pseudo_lower = lower(trim(coalesce(p_s3, '')));
+  if a.pseudo_lower is null then perform _err('Compte S3 introuvable.'); end if;
+  if a.linked_to is not null then perform _err('Ce compte S3 est déjà relié à un autre joueur.'); end if;
+  perform _s3_apply(p_user, a);
+  insert into admin_log (admin_id, target_id, action, detail) values (ad, p_user, 'compte S3 relié', a.pseudo);
+  perform _notify(p_user, 'admin', 'L’équipe a relié ton compte de la saison 3 (' || a.pseudo || ') : Wrapped, titres et 5 000 Pomels récupérés.', '#/profil');
+  return jsonb_build_object('ok', true, 's3', a.pseudo);
+end $$;
+-- Admin : mot de passe provisoire (les comptes n'ont pas de vrai e-mail, donc pas de lien de récupération)
+create or replace function admin_set_password(p_user uuid, p_password text) returns jsonb language plpgsql security definer set search_path = public, extensions as $$
+declare ad uuid := _admin(); t profiles;
+begin
+  select * into t from profiles where id = p_user;
+  if t.id is null then perform _err('Joueur introuvable.'); end if;
+  if t.id = ad then perform _err('Pour toi-même, passe par ton profil.'); end if;
+  if t.is_admin then perform _err('C’est un admin : retire-lui d’abord le rôle.'); end if;
+  if length(coalesce(p_password, '')) not between 6 and 72 then perform _err('Mot de passe : 6 à 72 caractères.'); end if;
+  update auth.users set encrypted_password = crypt(p_password, gen_salt('bf')), updated_at = now() where id = p_user;
+  insert into admin_log (admin_id, target_id, action) values (ad, p_user, 'mot de passe provisoire');
+  return jsonb_build_object('ok', true);
 end $$;
 
 
@@ -2247,7 +2285,7 @@ create or replace function admin_users(p_q text default '') returns jsonb langua
 begin
   perform _admin();
   return coalesce((select jsonb_agg(x order by lower(x ->> 'pseudo')) from (
-    select _pub(p) || jsonb_build_object('banned', p.banned, 'is_admin', p.is_admin, 'last_seen', p.last_seen, 'flags', (select count(*) from cheat_flags c where c.user_id = p.id)) x
+    select _pub(p) || jsonb_build_object('banned', p.banned, 'is_admin', p.is_admin, 'last_seen', p.last_seen, 's3', p.s3 ->> 'pseudo', 'flags', (select count(*) from cheat_flags c where c.user_id = p.id)) x
     from profiles p where coalesce(p_q, '') = '' or p.pseudo ilike '%' || p_q || '%' limit 200) t), '[]');
 end $$;
 create or replace function admin_adjust(p_user uuid, p_amount bigint, p_reason text) returns jsonb language plpgsql security definer set search_path = public as $$

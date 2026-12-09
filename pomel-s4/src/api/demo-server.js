@@ -293,7 +293,7 @@ const H = {
       banned: U.filter((u) => u.banned).length, money: U.reduce((a, u) => a + u.balance, 0), earned_today: DB.tx.filter((t) => t.amount > 0 && since(+today)(t)).reduce((a, t) => a + t.amount, 0),
       messages_today: DB.chat.filter(since(+today)).length, flags_week: (DB.flags || []).filter((f) => Date.parse(f.at) >= Date.now() - 7 * 864e5).length, by_kind: byKind, day };
   },
-  admin_users: (ctx, { q = '' }) => { adminOnly(ctx.me); return Object.values(DB.users).filter((u) => !q || u.pseudo.toLowerCase().includes(String(q).toLowerCase())).sort((a, b) => a.pseudo.localeCompare(b.pseudo)).map((u) => ({ ...pub(u), banned: !!u.banned, is_admin: !!u.is_admin, last_seen: u.last_seen, flags: (DB.flags || []).filter((f) => f.user_id === u.id).length })); },
+  admin_users: (ctx, { q = '' }) => { adminOnly(ctx.me); return Object.values(DB.users).filter((u) => !q || u.pseudo.toLowerCase().includes(String(q).toLowerCase())).sort((a, b) => a.pseudo.localeCompare(b.pseudo)).map((u) => ({ ...pub(u), banned: !!u.banned, is_admin: !!u.is_admin, last_seen: u.last_seen, s3: u.s3?.pseudo || null, flags: (DB.flags || []).filter((f) => f.user_id === u.id).length })); },
   admin_adjust: (ctx, { user, amount, reason }) => {
     adminOnly(ctx.me); const t = userById(user); ensure(t, 'Joueur introuvable.');
     amount = Math.round(Number(amount) || 0); ensure(amount && Math.abs(amount) <= 1e6, 'Montant invalide.'); ensure(String(reason || '').trim().length >= 3, 'Indique une raison.');
@@ -301,6 +301,23 @@ const H = {
     adminLog(ctx.me, t, 'solde', `${amount} · ${String(reason).slice(0, 120)}`);
     notify(t.id, 'admin', `L’équipe a ajusté ton solde de ${amount.toLocaleString('fr-FR')} Pomels : ${String(reason).slice(0, 80)}`, '#/banque');
     return { balance: t.balance };
+  },
+  admin_s3_list: (ctx) => {
+    adminOnly(ctx.me);
+    return Object.entries(DB.s3).map(([k, a]) => { const o = s3Owner(k); return { pseudo: a.pseudo || k, linked: !!o, linked_to: o ? pub(o) : null }; })
+      .sort((x, y) => (x.linked - y.linked) || x.pseudo.localeCompare(y.pseudo));
+  },
+  admin_s3_link: (ctx, { user, s3 }) => {
+    adminOnly(ctx.me); const t = userById(user); ensure(t, 'Joueur introuvable.'); ensure(!t.s3, 'Son compte S3 est déjà relié.');
+    const key = String(s3 || '').trim().toLowerCase(), a = DB.s3[key]; ensure(a, 'Compte S3 introuvable.'); ensure(!s3Owner(key), 'Ce compte S3 est déjà relié à un autre joueur.');
+    s3Apply(t, a.pseudo || s3, a); adminLog(ctx.me, t, 'compte S3 relié', a.pseudo || s3);
+    notify(t.id, 'admin', `L’équipe a relié ton compte de la saison 3 (${a.pseudo || s3}) : Wrapped, titres et 5 000 Pomels récupérés.`, '#/profil');
+    return { ok: true, s3: a.pseudo || s3 };
+  },
+  admin_set_password: (ctx, { user, password }) => {
+    adminOnly(ctx.me); const t = userById(user); ensure(t, 'Joueur introuvable.'); ensure(t.id !== ctx.me.id, 'Pour toi-même, passe par ton profil.');
+    ensure(!t.is_admin, 'C’est un admin : retire-lui d’abord le rôle.'); ensure(String(password || '').length >= 6 && String(password).length <= 72, 'Mot de passe : 6 à 72 caractères.');
+    adminLog(ctx.me, t, 'mot de passe provisoire'); return { ok: true };
   },
   admin_ban: (ctx, { user, on }) => { adminOnly(ctx.me); const t = userById(user); ensure(t && t.id !== ctx.me.id, 'Pas sur toi-même.'); t.banned = !!on; adminLog(ctx.me, t, on ? 'suspension' : 'levée de suspension'); return { banned: !!on }; },
   admin_set_admin: (ctx, { user, on }) => { adminOnly(ctx.me); const t = userById(user); ensure(t && t.id !== ctx.me.id, 'Pas sur toi-même.'); t.is_admin = !!on; adminLog(ctx.me, t, on ? 'admin donné' : 'admin retiré'); return { is_admin: !!on }; },
@@ -1148,6 +1165,14 @@ function duelCheck(u, game, score) {
     feed('defi', u, `a relevé le défi de ${userById(d.from_id).pseudo} à ${GAMES[game].name} (${score.toLocaleString('fr-FR')}).`);
   });
 }
+function s3Owner(key) { return Object.values(DB.users).find((x) => x.s3?.pseudo?.toLowerCase() === key) || null; }
+function s3Apply(u, pseudo, a) {
+  u.s3 = { pseudo, wrapped: a.wrapped, linked_at: nowIso() };
+  ['v_s3', 'v_badge', ...s3TitlesFor(a.wrapped.rank)].forEach((id) => { if (!u.owned.includes(id)) u.owned.push(id); });
+  if (a.wrapped.avatar && !(u.avatar?.shapes?.length)) u.avatar = JSON.parse(JSON.stringify(a.wrapped.avatar));
+  credit(u, S3_LINK_REWARD, 'veteran', 'Retour d’un vétéran de la saison 3');
+  feed('veteran', u, 'a relié son compte de la saison 3. Un vétéran est de retour.');
+}
 function adminOnly(me) { ensure(me.is_admin, 'Réservé aux admins.'); }
 function adminLog(me, target, action, detail = null) { DB.adminLog = DB.adminLog || []; DB.adminLog.unshift({ action, detail, at: nowIso(), admin_id: me.id, target_id: target?.id || null }); DB.adminLog.length = Math.min(DB.adminLog.length, 300); }
 function flag(u, game, score, secs, reason) { DB.flags = DB.flags || []; DB.flags.unshift({ id: (DB.flags[0]?.id || 0) + 1, user_id: u.id, game, score, secs, reason, at: nowIso() }); DB.flags.length = Math.min(DB.flags.length, 300); }
@@ -1392,16 +1417,17 @@ export const demoServer = {
     load();
     const u = userById(userId);
     if (u.s3) err('Ton compte S3 est déjà relié.');
-    const a = DB.s3[String(pseudo || '').trim().toLowerCase()];
+    const key = String(pseudo || '').trim().toLowerCase(), a = DB.s3[key];
     if (!a || a.pw !== password) err('Compte S3 introuvable ou mot de passe incorrect.');
-    if (Object.values(DB.users).some((x) => x.s3?.pseudo?.toLowerCase() === pseudo.toLowerCase())) err('Ce compte S3 est déjà relié à un autre joueur.');
-    u.s3 = { pseudo, wrapped: a.wrapped, linked_at: nowIso() };
-    ['v_s3', 'v_badge', ...s3TitlesFor(a.wrapped.rank)].forEach((id) => { if (!u.owned.includes(id)) u.owned.push(id); });
-    if (a.wrapped.avatar && !(u.avatar?.shapes?.length)) u.avatar = JSON.parse(JSON.stringify(a.wrapped.avatar));
-    credit(u, S3_LINK_REWARD, 'veteran', 'Retour d’un vétéran de la saison 3');
-    feed('veteran', u, 'a relié son compte de la saison 3. Un vétéran est de retour.');
+    if (s3Owner(key)) err('Ce compte S3 est déjà relié à un autre joueur.');
+    s3Apply(u, a.pseudo || pseudo, a);
     save();
     return meView(u);
+  },
+  async changePassword(userId, { password }) {
+    load();
+    if (String(password || '').length < 6) err('Mot de passe : 6 caractères minimum.');
+    userById(userId).pw = await hash(password); save(); return true;
   },
   async call(userId, name, args = {}) {
     load();

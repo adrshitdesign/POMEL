@@ -6,7 +6,7 @@ import { api } from '../api/index.js';
 import { avatarHtml } from '../lib/people.js';
 import { GAMES } from '../data/catalog.js';
 import { act } from '../lib/store.js';
-import { bus, toast, confirmBox } from '../lib/ui.js';
+import { bus, toast, confirmBox, modal } from '../lib/ui.js';
 import { features, loadFeatures, roadmap } from '../lib/features.js';
 import { FEATURES } from '../data/roadmap.js';
 import { MODE } from '../api/index.js';
@@ -98,7 +98,7 @@ export default {
           box.innerHTML = `<form class="row" data-search style="margin-bottom:16px"><input class="input" name="q" placeholder="Chercher un pseudo" value="${esc(q)}"><button class="btn btn-ghost">${icon('search')}Chercher</button></form>
             <div class="admin-users">${users.map((u) => `<div class="card admin-user ${u.banned ? 'banned' : ''}">
               <div class="row" style="gap:12px">${avatarHtml(u, 40)}<div class="stack" style="--gap:2px"><b>${esc(u.pseudo)}${u.is_admin ? ' <span class="tag zest">admin</span>' : ''}${u.banned ? ' <span class="tag flesh">suspendu</span>' : ''}${u.bot ? ' <span class="tag">démo</span>' : ''}</b><span class="mono xsmall muted">${nf(u.balance)} POMELS · ${u.last_seen ? 'VU ' + timeAgo(u.last_seen).toUpperCase() : 'JAMAIS VU'}${u.flags ? ` · <span style="color:var(--flesh)">${u.flags} ALERTE${u.flags > 1 ? 'S' : ''}</span>` : ''}</span></div></div>
-              <div class="row admin-actions"><button class="btn btn-quiet btn-sm" data-adjust="${u.id}" data-name="${esc(u.pseudo)}">${icon('coin')}Solde</button><button class="btn btn-quiet btn-sm" data-ban="${u.id}" data-on="${u.banned ? 0 : 1}">${icon(u.banned ? 'check' : 'lock')}${u.banned ? 'Lever la suspension' : 'Suspendre'}</button><button class="btn btn-quiet btn-sm" data-admin="${u.id}" data-on="${u.is_admin ? 0 : 1}">${icon('gear')}${u.is_admin ? 'Retirer admin' : 'Rendre admin'}</button></div>
+              <div class="row admin-actions"><button class="btn btn-quiet btn-sm" data-adjust="${u.id}" data-name="${esc(u.pseudo)}">${icon('coin')}Solde</button><button class="btn btn-quiet btn-sm" data-ban="${u.id}" data-on="${u.banned ? 0 : 1}">${icon(u.banned ? 'check' : 'lock')}${u.banned ? 'Lever la suspension' : 'Suspendre'}</button><button class="btn btn-quiet btn-sm" data-admin="${u.id}" data-on="${u.is_admin ? 0 : 1}">${icon('gear')}${u.is_admin ? 'Retirer admin' : 'Rendre admin'}</button>${u.s3 ? `<span class="tag">${icon('star')}S3 : ${esc(u.s3)}</span>` : `<button class="btn btn-quiet btn-sm" data-s3link="${u.id}" data-name="${esc(u.pseudo)}">${icon('star')}Relier S3</button>`}${u.is_admin ? '' : `<button class="btn btn-quiet btn-sm" data-setpw="${u.id}" data-name="${esc(u.pseudo)}">${icon('lock')}Mot de passe</button>`}</div>
             </div>`).join('') || '<p class="muted">Personne.</p>'}</div>`;
         } else if (tab === 'moderation') {
           const msgs = await api.call('admin_chat', {});
@@ -129,6 +129,34 @@ export default {
         const reason = prompt('Raison (visible par le joueur) :', '') || '';
         await act('admin_adjust', { user: adj.dataset.adjust, amount, reason }, { refresh: false }).then(() => toast('Solde ajusté.', { ico: 'coin' })).catch(() => null);
         pane(box()); return;
+      }
+      const s3b = e.target.closest('[data-s3link]');
+      if (s3b) {
+        const list = await api.call('admin_s3_list').catch((err) => { toast(err.message, { kind: 'err' }); return null; });
+        if (!list) return;
+        const free = list.filter((x) => !x.linked);
+        const guess = free.find((x) => x.pseudo.toLowerCase() === s3b.dataset.name.toLowerCase());
+        modal({
+          title: `Relier le compte S3 de ${esc(s3b.dataset.name)}`,
+          body: free.length ? `<form class="stack" data-action="submit:go"><p class="muted small">Pour un joueur qui a oublié son ancien mot de passe. Il récupère son Wrapped S3, ses titres de vétéran et 5 000 Pomels. Vérifie bien que c’est le sien : un compte S3 ne se relie qu’une fois.</p>
+            <label class="field"><span>Ancien compte (S3)</span><select class="input" name="s3" required><option value="">Choisir…</option>${free.map((x) => `<option ${guess === x ? 'selected' : ''}>${esc(x.pseudo)}</option>`).join('')}</select></label>
+            <div class="row" style="justify-content:flex-end"><button class="btn btn-primary">${icon('star')}Relier</button></div></form>` : '<p class="muted">Tous les comptes S3 sont déjà reliés.</p>',
+          actions: { go: async (form, ev, close) => { ev.preventDefault(); if (!form.s3.value) return; await act('admin_s3_link', { user: s3b.dataset.s3link, s3: form.s3.value }, { refresh: false }).then(() => { close(); toast(`Compte S3 « ${form.s3.value} » relié à ${s3b.dataset.name}.`, { ico: 'star' }); pane(box()); }).catch(() => null); } },
+        });
+        return;
+      }
+      const pwb = e.target.closest('[data-setpw]');
+      if (pwb) {
+        const words = ['pomelo', 'zeste', 'agrume', 'pepin', 'rer', 'verger', 'pulpe'];
+        const tmp = words[Math.floor(Math.random() * words.length)] + '-' + String(1000 + Math.floor(Math.random() * 9000));
+        modal({
+          title: `Mot de passe provisoire pour ${esc(pwb.dataset.name)}`,
+          body: `<form class="stack" data-action="submit:go"><p class="muted small">Les comptes n’ont pas de vrai e-mail, donc pas de lien « mot de passe oublié ». Donne-lui ce mot de passe en main propre : il pourra le changer dans son profil.</p>
+            <label class="field"><span>Mot de passe provisoire</span><input class="input mono" name="pw" value="${tmp}" minlength="6" maxlength="72" required autocomplete="off"></label>
+            <div class="row" style="justify-content:flex-end"><button class="btn btn-primary">${icon('lock')}Valider</button></div></form>`,
+          actions: { go: async (form, ev, close) => { ev.preventDefault(); const pw = form.pw.value; await act('admin_set_password', { user: pwb.dataset.setpw, password: pw }, { refresh: false }).then(() => { close(); toast(`Nouveau mot de passe de ${pwb.dataset.name} : ${pw}`, { ico: 'lock', ms: 12000 }); }).catch(() => null); } },
+        });
+        return;
       }
       const ban = e.target.closest('[data-ban]');
       if (ban) { if (ban.dataset.on === '1' && !(await confirmBox('Suspendre ce compte ? Il ne pourra plus rien faire sur Pomel jusqu’à la levée.', { ok: 'Suspendre' }))) return; await act('admin_ban', { user: ban.dataset.ban, on: ban.dataset.on === '1' }, { refresh: false }).catch(() => null); pane(box()); return; }

@@ -21,6 +21,7 @@ async function demoImpl() {
     async signIn(p) { const r = await demoServer.signIn(p); userId = r.id; try { localStorage.setItem(SESSION_KEY, userId); } catch {} ; if (!bots) bots = startBots(); return r; },
     async signOut() { userId = null; clearInterval(bots); bots = null; try { localStorage.removeItem(SESSION_KEY); } catch {} },
     async linkS3(p) { return demoServer.linkS3(userId, p); },
+    async changePassword(p) { return demoServer.changePassword(userId, p); },
     async call(name, args) { await new Promise((r) => setTimeout(r, 60 + Math.random() * 90)); return demoServer.call(userId, name, args); },
   };
 }
@@ -38,6 +39,7 @@ async function supabaseImpl() {
     if (/Invalid login/i.test(m)) return wrap('Pseudo ou mot de passe incorrect.');
     if (/already registered|duplicate key|profiles_pseudo/i.test(m)) return wrap('Ce pseudo est déjà pris.');
     if (/Password should be/i.test(m)) return wrap('Mot de passe : 6 caractères minimum.');
+    if (/different from the old/i.test(m)) return wrap('Choisis un mot de passe différent de l’actuel.');
     return wrap(m.replace(/^.*?ERROR:\s*/i, ''));
   };
   // Temps réel : chat, fil, PFC
@@ -72,6 +74,11 @@ async function supabaseImpl() {
       if (data?.error) throw wrap(data.error);
       return data;
     },
+    async changePassword({ password }) {
+      const { error } = await sb.auth.updateUser({ password });
+      if (error) throw clean(error);
+      return true;
+    },
     async call(name, args = {}) {
       const params = Object.fromEntries(Object.entries(args || {}).map(([k, v]) => ['p_' + k, v]));
       const { data, error } = await sb.rpc(name, params);
@@ -93,5 +100,6 @@ export const api = {
   signIn: (p) => impl.signIn(p),
   signOut: () => impl.signOut(),
   linkS3: (p) => impl.linkS3(p),
+  changePassword: (p) => impl.changePassword(p),
   call: (name, args) => impl.call(name, args),
 };

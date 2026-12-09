@@ -2,6 +2,7 @@ import { icon } from '../lib/icons.js';
 import { esc } from '../lib/dom.js';
 import { nf, dateShort } from '../lib/fmt.js';
 import { act, store } from '../lib/store.js';
+import { api } from '../api/index.js';
 import { bus, toast, modal } from '../lib/ui.js';
 import { avatarHtml, nameHtml, titleHtml, bannerClass, badgeHtml, showcaseHtml } from '../lib/people.js';
 import { GAMES } from '../data/catalog.js';
@@ -57,6 +58,8 @@ export default {
         ${me.s3 ? `<section class="card row-between"><div class="stack" style="--gap:4px"><span class="label">Saison 3</span><b>Compte relié : ${esc(me.s3.pseudo)}</b></div><a class="btn btn-ghost" href="#/wrapped/s3">${icon('wrapped')}Mon Wrapped S3</a></section>`
           : `<section class="card row-between"><div class="stack" style="--gap:4px"><span class="label">Saison 3</span><b>Tu jouais déjà l’an dernier ?</b><span class="muted small">Relie ton ancien compte pour ton Wrapped S3 et le titre Vétéran.</span></div><button class="btn btn-primary" data-s3>${icon('star')}Relier mon compte S3</button></section>`}
 
+        <section class="card row-between"><div class="stack" style="--gap:4px"><span class="label">Sécurité</span><b>Mot de passe</b><span class="muted small">Tu as reçu un mot de passe provisoire ? Change-le ici.</span></div><button class="btn btn-ghost" data-pw>${icon('lock')}Changer</button></section>
+
         ${items.length ? SLOTS.map(({ slot, label }) => {
           const list = items.filter((i) => i.type === slot);
           if (!list.length) return `<section class="row-between empty-slot"><span class="eyebrow">${label}</span><span class="muted small">Rien encore. <a href="#/boutique">Voir la boutique ${icon('arrow')}</a></span></section>`;
@@ -82,6 +85,20 @@ export default {
         });
       });
       el.querySelector('[data-s3]')?.addEventListener('click', () => offerS3());
+      el.querySelector('[data-pw]')?.addEventListener('click', () => {
+        modal({
+          title: 'Changer de mot de passe',
+          body: `<form class="stack" data-action="submit:save"><label class="field"><span>Nouveau mot de passe (6 caractères minimum)</span><input class="input" type="password" name="pw" minlength="6" maxlength="72" required autocomplete="new-password"></label><label class="field"><span>Encore une fois</span><input class="input" type="password" name="pw2" minlength="6" maxlength="72" required autocomplete="new-password"></label><p class="alert hidden" data-pwerr></p><div class="row" style="justify-content:flex-end"><button class="btn btn-primary">Enregistrer</button></div></form>`,
+          actions: {
+            save: async (form, e, close) => {
+              e.preventDefault();
+              const errEl = form.querySelector('[data-pwerr]'), fail = (m) => { errEl.textContent = m; errEl.classList.remove('hidden'); };
+              if (form.pw.value !== form.pw2.value) return fail('Les deux mots de passe ne sont pas identiques.');
+              try { await api.changePassword({ password: form.pw.value }); close(); toast('Mot de passe changé.', { ico: 'check' }); } catch (err) { fail(err.message || 'Erreur'); }
+            },
+          },
+        });
+      });
       let mood = store.me.status?.emoji || null;
       el.querySelectorAll('[data-mood]').forEach((b) => b.addEventListener('click', () => { mood = b.dataset.mood; el.querySelectorAll('[data-mood]').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); }); }));
       el.querySelector('[data-moodform]').addEventListener('submit', async (e) => { e.preventDefault(); if (!mood) { toast('Choisis d’abord une humeur.', { ico: 'info' }); return; } await act('profile_mood', { emoji: mood, text: e.target.text.value }).catch(() => null); toast('Humeur du jour enregistrée.', { ico: 'check' }); });

@@ -11,7 +11,7 @@ const run = (sql) => db.exec(sql);
 await run(`
   create role anon; create role authenticated;
   create schema auth;
-  create table auth.users (id uuid primary key, raw_user_meta_data jsonb);
+  create table auth.users (id uuid primary key, raw_user_meta_data jsonb, encrypted_password text, updated_at timestamptz);
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 `);
 const schema = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
@@ -294,6 +294,22 @@ if (ext.pgcrypto) {
   ok(pr.avatar?.shapes?.[0]?.t === 'diamond', 'S3 : avatar repris');
   await as('Zeste', 's3_link', { pseudo: 'Ancien', password: 'demo' }, 'déjà relié');
   await as('Adr', 'wrapped', { season: 's3' }).then((r) => ok(r?.rank === 2, 'wrapped S3'));
+  // Admin : relier un compte S3 sans mot de passe, mot de passe provisoire
+  await run(`insert into s3_archive (pseudo_lower, pseudo, pw_hash, wrapped) values ('oublie', 'Oublie', crypt('perdu', gen_salt('bf')), '{"earned": 10, "rank": 14}')`);
+  await as('Zeste', 'admin_s3_list', {}, 'Réservé');
+  await as('Adr', 'admin_s3_list').then((r) => ok(r.some((x) => x.pseudo === 'Oublie' && !x.linked) && !JSON.stringify(r).includes('pw_hash') && !JSON.stringify(r).includes('$2'), 'admin S3 : liste sans mots de passe'));
+  const zb = (await db.query(`select balance from profiles where id = $1`, [ids.Zeste])).rows[0].balance;
+  await as('Adr', 'admin_s3_link', { user: ids.Zeste, s3: 'Oublie' }).then((r) => ok(r?.ok && r.s3 === 'Oublie', 'admin S3 : liaison'));
+  const zp = (await db.query(`select s3, balance, owned from profiles where id = $1`, [ids.Zeste])).rows[0];
+  ok(zp.s3?.pseudo === 'Oublie' && Number(zp.balance) === Number(zb) + 5000 && zp.owned.includes('v_s3'), 'admin S3 : récompenses');
+  await as('Adr', 'admin_s3_link', { user: ids.Zeste, s3: 'Oublie' }, 'déjà relié');
+  await as('Adr', 'admin_s3_list').then((r) => ok(r.find((x) => x.pseudo === 'Oublie')?.linked_to?.pseudo === 'Zeste', 'admin S3 : liaison visible'));
+  await run(`update auth.users set encrypted_password = crypt('ancien', gen_salt('bf')) where id = '${ids.Zeste}'`);
+  await as('Zeste', 'admin_set_password', { user: ids.Adr, password: 'piratage' }, 'Réservé');
+  await as('Adr', 'admin_set_password', { user: ids.Zeste, password: '123' }, '6 à 72');
+  await as('Adr', 'admin_set_password', { user: ids.Adr, password: 'provisoire' }, 'toi-même');
+  await as('Adr', 'admin_set_password', { user: ids.Zeste, password: 'provisoire1' }).then((r) => ok(r?.ok, 'mot de passe provisoire'));
+  ok((await db.query(`select encrypted_password = crypt('provisoire1', encrypted_password) ok from auth.users where id = $1`, [ids.Zeste])).rows[0].ok, 'mot de passe provisoire : bcrypt valide');
 }
 // Semaine suivante : versement des primes
 await run(`update meta set value = '"2000-W01"' where key = 'week'`);
