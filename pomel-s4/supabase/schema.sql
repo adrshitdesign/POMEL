@@ -220,49 +220,77 @@ exception when others then null; end $$;
 -- ═══ Données du catalogue (générées par scripts/build-sql.mjs) ═══
 truncate catalog, group_catalog, roulette_prizes, games, stations, edges, teams, incidents, features;
 insert into catalog (id, type, name, price, hidden, bp) values
-  ('t_rerc', 'title', 'Usager du RER C', 2500, false, null),
+  ('t_rerc', 'title', 'Usager du RER C', 2000, false, null),
+  ('t_pepin', 'title', 'Petit pépin', 2000, false, null),
+  ('t_suppr', 'title', 'Train supprimé', 3000, false, null),
+  ('t_pausedej', 'title', 'Pause déj à 11 h 30', 3000, false, null),
+  ('t_mug', 'title', 'Mug à son nom', 4000, false, null),
   ('t_trafic', 'title', 'Trafic perturbé', 5000, false, null),
-  ('t_chantiers', 'title', 'Roi de Chantiers', 15000, false, null),
-  ('t_pepin', 'title', 'Petit pépin', 2500, false, null),
-  ('t_zeste', 'title', 'Un zeste de génie', 10000, false, null),
-  ('t_presse', 'title', 'Pressé à froid', 15000, false, null),
-  ('t_bat', 'title', 'BAT validé', 20000, false, null),
-  ('t_coquille', 'title', 'Chasseur de coquilles', 20000, false, null),
+  ('t_fondperdu', 'title', 'Fond perdu', 6000, false, null),
+  ('t_v12', 'title', 'Version_finale_v12', 8000, false, null),
   ('t_expresso', 'title', 'Habitué de l’Expresso', 8000, false, null),
   ('t_ristretto', 'title', 'Réunion en Ristretto', 8000, false, null),
+  ('t_horsgab', 'title', 'Hors gabarit', 10000, false, null),
+  ('t_zeste', 'title', 'Un zeste de génie', 10000, false, null),
+  ('t_quadri', 'title', 'Imprimé en quadri', 12000, false, null),
+  ('t_quai', 'title', 'Quai 2, voie B', 12000, false, null),
+  ('t_chantiers', 'title', 'Roi de Chantiers', 15000, false, null),
+  ('t_presse', 'title', 'Pressé à froid', 15000, false, null),
+  ('t_reperage', 'title', 'Repérage parfait', 18000, false, null),
+  ('t_bat', 'title', 'BAT validé', 20000, false, null),
+  ('t_coquille', 'title', 'Chasseur de coquilles', 20000, false, null),
+  ('t_teletravail', 'title', 'Télétravail le vendredi', 25000, false, null),
   ('t_boss', 'title', 'Boss des jeux', 30000, false, null),
+  ('t_navigo', 'title', 'Navigo annuel', 35000, false, null),
+  ('t_agrumologue', 'title', 'Agrumologue diplômé', 45000, false, null),
   ('t_s4', 'title', 'Pionnier de la Saison 4', 50000, false, null),
+  ('t_terminus', 'title', 'Terminus Versailles-Chantiers', 75000, false, null),
+  ('t_pomelodor', 'title', 'Pomelo d’or', 120000, false, null),
   ('t_legende', 'title', 'Légende du quai', 250000, false, null),
+  ('t_mythe', 'title', 'Mythe de l’open space', 500000, false, null),
   ('t_toujours', 'title', 'Encore et toujours là', 1000000, false, null),
   ('n_zest', 'name', 'Pseudo Zeste', 2000, false, null),
   ('n_flesh', 'name', 'Pseudo Chair', 2000, false, null),
   ('n_leaf', 'name', 'Pseudo Pousse', 2000, false, null),
   ('n_sky', 'name', 'Pseudo Ciel', 2000, false, null),
   ('n_albedo', 'name', 'Pseudo Albédo', 2000, false, null),
-  ('n_peel', 'name', 'Écorce animée', 35000, false, null),
-  ('n_juice', 'name', 'Jus pressé', 50000, false, null),
-  ('n_neon', 'name', 'Néon de quai', 50000, false, null),
-  ('n_glitch', 'name', 'Écran SNCF', 50000, false, null),
-  ('n_spark', 'name', 'Zeste pétillant', 75000, false, null),
-  ('b_zest', 'banner', 'Bannière Zeste', 5000, false, null),
-  ('b_flesh', 'banner', 'Bannière Chair', 5000, false, null),
-  ('b_leaf', 'banner', 'Bannière Feuille', 5000, false, null),
-  ('b_albedo', 'banner', 'Bannière Albédo', 5000, false, null),
-  ('b_segments', 'banner', 'Motif Quartiers', 25000, false, null),
-  ('b_rails', 'banner', 'Motif Rails', 25000, false, null),
-  ('b_grid', 'banner', 'Motif Grille de mise en page', 25000, false, null),
-  ('b_dots', 'banner', 'Motif Trame', 25000, false, null),
-  ('b_pulp', 'banner', 'Effet Pulpe', 75000, false, null),
-  ('b_aurora', 'banner', 'Effet Aurore', 75000, false, null),
-  ('b_storm', 'banner', 'Effet Orage sur les voies', 100000, false, null),
-  ('b_tide', 'banner', 'Effet Marée', 90000, false, null),
+  ('n_typo', 'name', 'Machine à écrire', 8000, false, null),
+  ('n_outline', 'name', 'Contour vectorisé', 12000, false, null),
+  ('n_misreg', 'name', 'Défaut de repérage', 20000, false, null),
+  ('n_peel', 'name', 'Écorce animée', 30000, false, null),
+  ('n_juice', 'name', 'Jus pressé', 40000, false, null),
+  ('n_neon', 'name', 'Néon de quai', 45000, false, null),
+  ('n_glitch', 'name', 'Écran SNCF', 45000, false, null),
+  ('n_spark', 'name', 'Zeste pétillant', 60000, false, null),
+  ('n_gold', 'name', 'Dorure à chaud', 120000, false, null),
+  ('b_zest', 'banner', 'Bannière Zeste', 3000, false, null),
+  ('b_flesh', 'banner', 'Bannière Chair', 3000, false, null),
+  ('b_leaf', 'banner', 'Bannière Feuille', 3000, false, null),
+  ('b_albedo', 'banner', 'Bannière Albédo', 3000, false, null),
+  ('b_dots', 'banner', 'Motif Trame', 10000, false, null),
+  ('b_grid', 'banner', 'Motif Grille de mise en page', 12000, false, null),
+  ('b_segments', 'banner', 'Motif Quartiers', 12000, false, null),
+  ('b_rails', 'banner', 'Motif Rails', 15000, false, null),
+  ('b_halftone', 'banner', 'Demi-teinte', 18000, false, null),
+  ('b_tickets', 'banner', 'Ticket t+', 20000, false, null),
+  ('b_blueprint', 'banner', 'Gabarit d’imposition', 25000, false, null),
+  ('b_cmyk', 'banner', 'Repérage CMJN', 35000, false, null),
+  ('b_pulp', 'banner', 'Effet Pulpe', 45000, false, null),
+  ('b_aurora', 'banner', 'Effet Aurore', 50000, false, null),
+  ('b_tide', 'banner', 'Effet Marée', 60000, false, null),
+  ('b_sunset', 'banner', 'Coucher sur les voies', 70000, false, null),
+  ('b_slice', 'banner', 'Tranche de pomelo', 80000, false, null),
+  ('b_storm', 'banner', 'Effet Orage sur les voies', 90000, false, null),
   ('b_confetti', 'banner', 'Effet Confettis', 120000, false, null),
-  ('f_pulse', 'frame', 'Cadre Battement', 20000, false, null),
-  ('f_rails', 'frame', 'Cadre Rails', 30000, false, null),
-  ('f_leaves', 'frame', 'Cadre Feuilles', 45000, false, null),
-  ('f_orbit', 'frame', 'Cadre Orbite', 60000, false, null),
-  ('f_glow', 'frame', 'Cadre Néon', 90000, false, null),
-  ('f_prism', 'frame', 'Cadre Prisme', 150000, false, null),
+  ('f_dashed', 'frame', 'Cadre Pointillés', 8000, false, null),
+  ('f_pulse', 'frame', 'Cadre Battement', 15000, false, null),
+  ('f_rails', 'frame', 'Cadre Rails', 25000, false, null),
+  ('f_leaves', 'frame', 'Cadre Feuilles', 35000, false, null),
+  ('f_cmyk', 'frame', 'Cadre CMJN', 45000, false, null),
+  ('f_orbit', 'frame', 'Cadre Orbite', 50000, false, null),
+  ('f_glow', 'frame', 'Cadre Néon', 70000, false, null),
+  ('f_slice', 'frame', 'Cadre Tranche', 90000, false, null),
+  ('f_prism', 'frame', 'Cadre Prisme', 120000, false, null),
   ('bpm_t01', 'title', 'Résolution tenue', 0, true, null),
   ('bpm_t02', 'title', 'Crêpe retournée', 0, true, null),
   ('bpm_t03', 'title', 'Giboulée de mars', 0, true, null),
@@ -284,16 +312,31 @@ insert into catalog (id, type, name, price, hidden, bp) values
   ('bpm_automne_b', 'banner', 'Bannière Automne Zeste', 0, true, null),
   ('bpm_automne_f', 'frame', 'Cadre Automne Zeste', 0, true, null),
   ('g_seed', 'badge', 'Badge Pépin', 1000, false, null),
+  ('g_leaf', 'badge', 'Badge Feuille', 1500, false, null),
+  ('g_heart', 'badge', 'Badge Cœur', 2000, false, null),
   ('g_flame', 'badge', 'Badge Flamme', 2500, false, null),
-  ('g_train', 'badge', 'Badge Navigo', 5000, false, null),
-  ('g_coin', 'badge', 'Badge Pomels', 10000, false, null),
-  ('g_snake', 'badge', 'Badge Serpent', 10000, false, null),
-  ('g_blocks', 'badge', 'Badge Tetris', 10000, false, null),
-  ('g_2048', 'badge', 'Badge 2048', 10000, false, null),
-  ('g_pokepom', 'badge', 'Badge PokePom', 10000, false, null),
-  ('g_bird', 'badge', 'Badge Flappy', 10000, false, null),
-  ('g_career', 'badge', 'Badge Carrière', 10000, false, null),
+  ('g_moon', 'badge', 'Badge Couche-tard', 3000, false, null),
+  ('g_sun', 'badge', 'Badge Lève-tôt', 3000, false, null),
+  ('g_train', 'badge', 'Badge Navigo', 4000, false, null),
+  ('g_ticket', 'badge', 'Badge Ticket t+', 4000, false, null),
+  ('g_bulb', 'badge', 'Badge Idée lumineuse', 5000, false, null),
+  ('g_palette', 'badge', 'Badge Nuancier', 6000, false, null),
+  ('g_book', 'badge', 'Badge Charte graphique', 6000, false, null),
+  ('g_coin', 'badge', 'Badge Pomels', 8000, false, null),
+  ('g_snake', 'badge', 'Badge Serpent', 8000, false, null),
+  ('g_blocks', 'badge', 'Badge Tetris', 8000, false, null),
+  ('g_2048', 'badge', 'Badge 2048', 8000, false, null),
+  ('g_bird', 'badge', 'Badge Flappy', 8000, false, null),
+  ('g_pokepom', 'badge', 'Badge PokePom', 8000, false, null),
+  ('g_career', 'badge', 'Badge Carrière', 8000, false, null),
+  ('g_wave', 'badge', 'Badge Vague', 10000, false, null),
+  ('g_robot', 'badge', 'Badge Automate', 12000, false, null),
+  ('g_mushroom', 'badge', 'Badge Champignon', 12000, false, null),
   ('g_shades', 'badge', 'Badge Marché Noir', 15000, false, null),
+  ('g_bolt', 'badge', 'Badge Éclair', 20000, false, null),
+  ('g_medal', 'badge', 'Badge Médaille', 35000, false, null),
+  ('g_trophy', 'badge', 'Badge Trophée', 60000, false, null),
+  ('g_crown', 'badge', 'Badge Couronne', 150000, false, null),
   ('bp_t5', 'title', 'Apprenti Agrume', 0, true, 5),
   ('bp_t10', 'title', 'Recrue Agrume', 0, true, 10),
   ('bp_t15', 'title', 'Disciple Agrume', 0, true, 15),
@@ -442,19 +485,19 @@ insert into teams (id, name, home) values
   ('pepins', 'Les Pépins', array['RBT','LVR']),
   ('ecorces', 'Les Écorces', array['MAS','IGN']);
 insert into features (id, name, day, goal, ord, after) values
-  ('battlepass', 'Battle Pass', 4, 300000, 0, null),
-  ('quetes', 'Quêtes et missions', 8, 700000, 1, null),
-  ('carriere', 'Carrière classée', 12, 1100000, 2, null),
-  ('paris', 'Paris', 15, 1500000, 3, null),
-  ('pokepom', 'PokePom', 19, 1900000, 4, null),
-  ('groupes', 'Groupes', 23, 2400000, 5, null),
-  ('pfc', 'Pierre-Feuille-Ciseaux', 26, 2700000, 6, null),
-  ('hotel', 'Hôtel des Ventes', 30, 3200000, 7, null),
-  ('conquete', 'Conquête du réseau', 34, 3700000, 8, null),
-  ('marche_noir', 'Marché Noir', 38, 4200000, 9, null),
-  ('verger', 'Le Verger', 42, 4700000, 10, null),
-  ('pokepom_r3', 'PokePom : la Grande Ceinture', 50, 6000000, 11, 'pokepom'),
-  ('legendaires', 'PokePom : les légendaires', 58, 7200000, 12, 'pokepom_r3');
+  ('battlepass', 'Battle Pass', 3, 330000, 0, null),
+  ('quetes', 'Quêtes et missions', 4, 440000, 1, null),
+  ('carriere', 'Carrière classée', 6, 660000, 2, null),
+  ('paris', 'Paris', 10, 1100000, 3, null),
+  ('pokepom', 'PokePom', 12, 1300000, 4, null),
+  ('groupes', 'Groupes', 17, 1850000, 5, null),
+  ('pfc', 'Pierre-Feuille-Ciseaux', 18, 2000000, 6, null),
+  ('hotel', 'Hôtel des Ventes', 20, 2200000, 7, null),
+  ('conquete', 'Conquête du réseau', 24, 2600000, 8, null),
+  ('marche_noir', 'Marché Noir', 25, 2750000, 9, null),
+  ('verger', 'Le Verger', 26, 2850000, 10, null),
+  ('pokepom_r3', 'PokePom : la Grande Ceinture', 27, 3000000, 11, 'pokepom'),
+  ('legendaires', 'PokePom : les légendaires', 28, 3100000, 12, 'pokepom_r3');
 insert into meta (key, value) values ('collective_excluded', '["transfer","welcome","veteran","marche","hotel"]'::jsonb) on conflict (key) do update set value = excluded.value;
 -- Jour J : fixé au premier passage du script (un admin peut le changer ensuite)
 insert into meta (key, value) values ('launch_at', to_jsonb(now())) on conflict (key) do nothing;
@@ -512,13 +555,25 @@ create or replace function _title_name(p profiles, id text) returns text languag
   select case when id is null then null when id like 'c\_%' then p.custom_titles ->> id else (select name from catalog where catalog.id = $2) end
 $$;
 
+-- Tous les titres affichés sur le profil : le principal d'abord, puis les autres (autant qu'on veut)
+create or replace function _titles_shown(p profiles) returns jsonb language sql stable as $$
+  select coalesce(jsonb_agg(n order by o), '[]'::jsonb) from (
+    select _title_name(p, x) n, o from (
+      select p.equip ->> 'title' x, 0::bigint o
+      union all
+      select e.t, e.i from jsonb_array_elements_text(coalesce(p.equip -> 'titles', '[]'::jsonb)) with ordinality as e(t, i)
+      where e.t is distinct from p.equip ->> 'title'
+    ) q where x is not null and p.owned @> jsonb_build_array(x)
+  ) r where n is not null
+$$;
+
 create or replace function _streak_days(p profiles) returns int language sql stable as $$
   select case when (p.streak ->> 'last') is null then 0 when _day() - (p.streak ->> 'last')::date > 1 then 0 else (p.streak ->> 'days')::int end
 $$;
 
 create or replace function _pub(p profiles) returns jsonb language sql stable as $$
   select jsonb_build_object(
-    'id', p.id, 'pseudo', p.pseudo, 'avatar', p.avatar, 'bio', p.bio, 'equip', p.equip, 'title', _title_name(p, p.equip ->> 'title'),
+    'id', p.id, 'pseudo', p.pseudo, 'avatar', p.avatar, 'bio', p.bio, 'equip', p.equip, 'title', _title_name(p, p.equip ->> 'title'), 'titles', _titles_shown(p),
     'group', (select jsonb_build_object('id', g.id, 'name', g.name) from groups g where g.id = p.group_id),
     'team', p.team, 'balance', p.balance, 'total_earned', p.total_earned, 'created_at', p.created_at,
     'bp_palier', (p.bp ->> 'palier')::int, 'streak_days', _streak_days(p), 'veteran', p.s3 is not null, 'bot', false,
@@ -761,6 +816,17 @@ begin
   return _me_view(u);
 end $$;
 
+create or replace function title_show(p_item_id text, p_on boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); p profiles; cur jsonb;
+begin
+  select * into p from profiles where id = u;
+  if not p.owned @> jsonb_build_array(p_item_id) then perform _err('Tu ne possèdes pas ce titre.'); end if;
+  if not (p_item_id like 'c\_%' or (select type from catalog where id = p_item_id) = 'title') then perform _err('Ce n’est pas un titre.'); end if;
+  cur := (select coalesce(jsonb_agg(t), '[]'::jsonb) from jsonb_array_elements_text(coalesce(p.equip -> 'titles', '[]'::jsonb)) t where t <> p_item_id);
+  if p_on then cur := cur || jsonb_build_array(p_item_id); end if;
+  update profiles set equip = jsonb_set(equip, '{titles}', cur) where id = u;
+  return _me_view(u);
+end $$;
 create or replace function equip(p_slot text, p_item_id text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); p profiles; t text;
 begin
@@ -771,6 +837,11 @@ begin
     t := case when p_item_id like 'c\_%' then 'title' else (select type from catalog where id = p_item_id) end;
     if t is distinct from p_slot then perform _err('Cet objet ne va pas à cet emplacement.'); end if;
   else p_item_id := null; end if;
+  -- Changer de titre principal : l'ancien reste affiché sur le profil
+  if p_slot = 'title' and p_item_id is not null and p.equip ->> 'title' is not null and p.equip ->> 'title' <> p_item_id
+     and not coalesce(p.equip -> 'titles', '[]'::jsonb) @> jsonb_build_array(p.equip ->> 'title') then
+    update profiles set equip = jsonb_set(equip, '{titles}', coalesce(equip -> 'titles', '[]'::jsonb) || jsonb_build_array(p.equip ->> 'title')) where id = u;
+  end if;
   update profiles set equip = jsonb_set(equip, array[p_slot], coalesce(to_jsonb(p_item_id), 'null'::jsonb)) where id = u;
   return _me_view(u);
 end $$;
@@ -811,6 +882,7 @@ end $$;
 create or replace function gift_send(p_to uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); p profiles; r profiles; amount int;
 begin
+  perform _live();
   select * into p from profiles where id = u for update;
   select * into r from profiles where id = p_to;
   if r.id is null or r.id = u then perform _err('Choisis un·e collègue.'); end if;
@@ -825,6 +897,7 @@ end $$;
 create or replace function transfer(p_to uuid, p_amount bigint, p_note text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); me_ps text; r profiles; b bigint; n text := coalesce(' — ' || nullif(left(trim(coalesce(p_note, '')), 60), ''), '');
 begin
+  perform _live();
   select * into r from profiles where id = p_to;
   if r.id is null or r.id = u then perform _err('Destinataire introuvable.'); end if;
   if p_amount is null or p_amount < 1 then perform _err('Montant invalide.'); end if;
@@ -842,6 +915,7 @@ $$;
 create or replace function shop_buy(p_id text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); it catalog;
 begin
+  perform _live();
   select * into it from catalog where id = p_id;
   if it.id is null or it.hidden then perform _err('Objet introuvable.'); end if;
   if exists (select 1 from profiles where id = u and owned @> jsonb_build_array(p_id)) then perform _err('Tu possèdes déjà cet objet.'); end if;
@@ -855,6 +929,7 @@ end $$;
 create or replace function game_start(p_game text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); t uuid;
 begin
+  perform _live();
   if p_game <> 'carriere' and not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
   delete from game_sessions where user_id = u and started_at < now() - interval '1 day';
   insert into game_sessions (user_id, game) values (u, p_game) returning id into t;
@@ -907,6 +982,7 @@ end $$;
 create or replace function duel_create(p_to uuid, p_game text, p_stake int default 0) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); best bigint; d duels;
 begin
+  perform _live();
   if p_to is null or p_to = u or not exists (select 1 from profiles where id = p_to) then perform _err('Choisis un·e collègue.'); end if;
   if not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
   best := coalesce((select (scores -> p_game ->> 'best')::bigint from profiles where id = u), 0);
@@ -941,6 +1017,7 @@ $$;
 create or replace function score_submit(p_game text, p_score bigint, p_token uuid default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); bad text; g games; s jsonb; sc jsonb; wk text := _week(); rec boolean; v_full bigint; give bigint; bpr jsonb; top bigint; b bigint;
 begin
+  perform _live();
   select * into g from games where id = p_game;
   if g.id is null then perform _err('Jeu inconnu.'); end if;
   p_score := greatest(0, least(coalesce(p_score, 0), 10000000));
@@ -1025,6 +1102,7 @@ end $$;
 create or replace function proverbe_publish(p_text text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); pr proverbes;
 begin
+  perform _live();
   select * into pr from proverbes where day = _day() for update;
   if pr.author_id is distinct from u then perform _err('Ce n’est pas ton tour aujourd’hui.'); end if;
   if pr.text is not null then perform _err('Déjà publié.'); end if;
@@ -1039,6 +1117,7 @@ end $$;
 create or replace function proverbe_react(p_emoji text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); r jsonb := '{}'; k text; v jsonb;
 begin
+  perform _live();
   if not exists (select 1 from proverbes where day = _day() and text is not null) then perform _err('Rien à réagir pour l’instant.'); end if;
   for k, v in select key, value from jsonb_each((select reactions from proverbes where day = _day())) loop
     r := r || jsonb_build_object(k, (select coalesce(jsonb_agg(x), '[]') from jsonb_array_elements(v) x where x <> to_jsonb(u::text)));
@@ -1058,6 +1137,7 @@ $$;
 create or replace function chat_send(p_channel text default 'general', p_text text default '', p_reply_to bigint default null, p_drawing jsonb default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); m chat_messages;
 begin
+  perform _live();
   p_text := left(trim(coalesce(p_text, '')), 600);
   if p_text = '' and p_drawing is null then perform _err('Message vide.'); end if;
   if p_drawing is not null and length(p_drawing::text) > 20000 then perform _err('Dessin trop lourd.'); end if;
@@ -1075,6 +1155,7 @@ end $$;
 create or replace function chat_react(p_id bigint, p_emoji text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); m chat_messages; arr jsonb; e text := left(p_emoji, 8);
 begin
+  perform _live();
   select * into m from chat_messages where id = p_id for update;
   if not found then perform _err('Message introuvable.'); end if;
   arr := coalesce(m.reactions -> e, '[]');
@@ -1090,6 +1171,7 @@ $$;
 create or replace function feed_react(p_id bigint, p_emoji text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); f feed; ids jsonb;
 begin
+  perform _live();
   if p_emoji not in ('🔥', '👏', '😂', '😮', '🍊') then perform _err('Réaction inconnue.'); end if;
   select * into f from feed where id = p_id for update;
   if f.id is null then perform _err('Événement introuvable.'); end if;
@@ -2133,6 +2215,13 @@ begin
   if f.after is not null and not _feature_open(f.after, p_coll) then return false; end if;
   if now() >= _launch_at() + make_interval(days => f.day) then return true; end if;
   return coalesce(p_coll, _collective()) >= f.goal;
+end $$;
+-- Avant le jour J, on ne peut que tourner la roulette, valider sa série et préparer son profil (les admins testent tout)
+create or replace function _live() returns void language plpgsql stable security definer set search_path = public as $$
+begin
+  if now() < _launch_at() and not coalesce((select is_admin from profiles where id = _uid()), false) then
+    perform _err('Pomel ouvre le ' || to_char(_launch_at() at time zone 'Europe/Paris', 'DD/MM à HH24"h"MI') || '. Encore un peu de patience !');
+  end if;
 end $$;
 create or replace function _need(p_id text) returns void language plpgsql stable as $$
 begin

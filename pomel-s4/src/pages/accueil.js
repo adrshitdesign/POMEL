@@ -11,18 +11,21 @@ import { TEAMS } from '../data/network.js';
 import { GAMES, bpThemeFor, SHOP } from '../data/catalog.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
 import { act } from '../lib/store.js';
-import { isOpen, nextFeature, msUntil, features, shownName } from '../lib/features.js';
+import { isOpen, nextFeature, msUntil, features, shownName, isPrelaunch, seesAll } from '../lib/features.js';
 import { seasonTrack } from './saison.js';
 import { lockArt } from './bientot.js';
 
 export default {
   async mount(el) {
+    // Avant l'ouverture officielle : page d'attente
+    if (isPrelaunch()) return (await import('./avant.js')).default.mount(el);
     const me = store.me;
+    const all = seesAll();
     el.innerHTML = `
     <div class="page">
       <section class="hero">
         <div class="hero-text">
-          <span class="eyebrow">00 · Briefing du jour</span>
+          <span class="eyebrow">Briefing du jour</span>
           <h1 class="display">Nouvelle saison.<br><b>Même RER.</b></h1>
           <div class="terminal" aria-live="polite">
             <div class="row-between label" style="margin-bottom:10px"><span>POMEL://BRIEFING</span><button class="btn btn-quiet btn-sm mono" data-replay style="height:28px;font-size:11px;letter-spacing:.14em">↻ REJOUER</button></div>
@@ -33,7 +36,7 @@ export default {
       </section>
 
       <section class="section">
-        <span class="eyebrow">01 · À faire aujourd’hui</span>
+        <span class="eyebrow">À faire aujourd’hui</span>
         <div class="today-grid" data-today>${'<div class="card skeleton" style="height:230px"></div>'.repeat(4)}</div>
       </section>
 
@@ -43,24 +46,24 @@ export default {
       </section>
 
       <section class="split">
-        <div class="main section">
-          <div class="row-between"><span class="eyebrow">02 · Le réseau</span><a class="btn btn-quiet btn-sm" href="#/conquete">Ouvrir la Conquête ${icon('arrow')}</a></div>
+        ${isOpen('conquete') || all ? `<div class="main section">
+          <div class="row-between"><span class="eyebrow">Le réseau</span><a class="btn btn-quiet btn-sm" href="#/conquete">Ouvrir la Conquête ${icon('arrow')}</a></div>
           <a class="card netmini" href="#/conquete" style="color:inherit" data-net><div class="skeleton" style="aspect-ratio:1000/640"></div></a>
-        </div>
+        </div>` : ''}
         <div class="side section">
-          <div class="row-between"><span class="eyebrow">03 · En direct <span class="dot pulse" style="margin-left:4px"></span></span><a class="btn btn-quiet btn-sm" href="#/fil">Tout voir</a></div>
+          <div class="row-between"><span class="eyebrow">En direct <span class="dot pulse" style="margin-left:4px"></span></span><a class="btn btn-quiet btn-sm" href="#/fil">Tout voir</a></div>
           <ul class="list feed" data-feed></ul>
         </div>
       </section>
 
-      <section class="section" data-season-wrap>
-        <div class="row-between"><span class="eyebrow">04 · La saison</span><a class="btn btn-quiet btn-sm" href="#/saison">Toute la saison ${icon('arrow')}</a></div>
+      ${all ? `<section class="section" data-season-wrap>
+        <div class="row-between"><span class="eyebrow">La saison <span class="tag">admin</span></span><a class="btn btn-quiet btn-sm" href="#/saison">Toute la saison ${icon('arrow')}</a></div>
         <div class="card pad-lg season-home" data-season></div>
-      </section>
+      </section>` : ''}
 
       <section class="bank-hero">
         <div class="txt">
-          <span class="eyebrow">05 · Banque</span>
+          <span class="eyebrow">Banque</span>
           <h2 class="h1">Ton bocal,<br><b data-bal>${nf(me.balance)} Pomels.</b></h2>
           <p class="lead">Chaque gain tombe dans le bocal. Roulette, jeux, quêtes, paris : tout finit ici.</p>
           <div class="row"><a class="btn btn-primary" href="#/banque">${icon('jar')}Voir la banque</a><a class="btn btn-ghost" href="#/boutique">${icon('bag')}Dépenser</a></div>
@@ -134,7 +137,7 @@ export default {
     const offFeat = bus.on('features', drawSeason);
 
     // Réseau
-    if (!conq) el.querySelector('[data-net]').innerHTML = `<div class="net-locked">${netMapSvg({})}<div class="nl-over"><span class="tag zest">${icon('lock')}Bientôt</span><b>Quelque chose se prépare sur le réseau.</b><span class="muted small">Patience.</span></div></div>`;
+    if (!conq && el.querySelector('[data-net]')) el.querySelector('[data-net]').innerHTML = `<div class="net-locked">${netMapSvg({})}<div class="nl-over"><span class="tag zest">${icon('lock')}Bientôt</span><b>Quelque chose se prépare sur le réseau.</b><span class="muted small">Patience.</span></div></div>`;
     if (conq) {
       const mine = conq.my_team ? TEAMS[conq.my_team] : null;
       el.querySelector('[data-net]').innerHTML = `${netMapSvg(conq.stations, { incident: conq.incident })}
@@ -177,7 +180,7 @@ function briefing(me, n, bp, conq, carr) {
   if (conq?.my_team) L.push({ t: `› Conquête : ${TEAMS[conq.my_team].name} tiennent ${conq.held[conq.my_team]} gares sur 36`, c: C.m });
   const todo = (n.quetes || 0) + (n.missions || 0) + (n.pfc || 0) + (n.marche || 0) + (n.proverbe || 0);
   if (todo) L.push({ t: `› ${todo} chose${todo > 1 ? 's' : ''} t’attend${todo > 1 ? 'ent' : ''} (quêtes, défis, ventes)`, c: C.p });
-  const nx = nextFeature();
+  const nx = null;
   if (nx) L.push({ t: `› Prochaine ouverture : ${shownName(nx).toLowerCase()} (${nx.hint})`, c: C.z });
   L.push({ t: 'Branché. Bonne journée.', c: C.p });
   return L;
@@ -234,7 +237,7 @@ function nextGoal(me, bp) {
     const nr = SHOP.filter((i) => i.bp && i.bp > bp.palier).sort((a, b) => a.bp - b.bp)[0];
     if (nr) goals.push({ ico: 'star', t: `Palier ${nr.bp} : ${nr.name}`, s: `Encore ${nr.bp - bp.palier} palier${nr.bp - bp.palier > 1 ? 's' : ''} de Battle Pass.`, p: bp.palier / nr.bp, href: '#/battle-pass' });
   }
-  const nf2 = nextFeature();
+  const nf2 = null;
   if (nf2) goals.push({ ico: 'lock', t: shownName(nf2), s: 'Prochaine ouverture de la saison.', p: Math.min(1, (features.state?.collective || 0) / (nf2.goal || 1)), href: '#/saison' });
   return goals.slice(0, 2);
 }

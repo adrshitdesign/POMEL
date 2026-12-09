@@ -191,3 +191,39 @@
 @media (max-width: 760px) { .demo-long { display: none; } }
 .usermenu-sep { height: 1px; background: var(--line); margin: 6px 4px; }
 .usermenu-pop button b { color: var(--text); font-weight: 600; }
+/* Avant l'ouverture : seulement l'accueil, la roulette et le profil */
+.prelaunch .univers-tab[data-u="social"], .prelaunch .univers-tab[data-u="marche"],
+.prelaunch .bn-tab[data-u="social"], .prelaunch .bn-tab[data-u="marche"],
+.prelaunch [data-live] { display: none !important; }
+.prelaunch .wallet { pointer-events: none; }
+.preview-pill { white-space: nowrap; position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 90; display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 999px; border: 0; background: var(--sky); color: var(--ink); font: 600 14px var(--font); box-shadow: var(--shadow); }
+.preview-pill svg { width: 18px; height: 18px; }
+@media (max-width: 760px) { .preview-pill { bottom: calc(78px + env(safe-area-inset-bottom)); } }
+
+/* ── Nouveaux effets de pseudo ── */
+.name-gold { background: linear-gradient(100deg, #A87A00 0%, #F5CF4A 35%, #FFF6C9 48%, #F5CF4A 60%, #A87A00 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: nmShift 4.5s linear infinite; }
+.name-typo { font-family: var(--mono); font-weight: 500; letter-spacing: .02em; color: var(--albedo); }
+.name-outline { color: transparent; -webkit-text-stroke: 1px var(--zest); paint-order: stroke; }
+.name-misreg { color: var(--text); text-shadow: 1.5px 1px 0 rgba(255, 124, 134, .85), -1.5px -1px 0 rgba(157, 182, 255, .85); animation: nmMisreg 5s ease-in-out infinite; }
+@keyframes nmMisreg { 0%, 100% { text-shadow: 1.5px 1px 0 rgba(255, 124, 134, .85), -1.5px -1px 0 rgba(157, 182, 255, .85); } 50% { text-shadow: 2.5px 0 0 rgba(255, 124, 134, .85), -2.5px 0 0 rgba(157, 182, 255, .85); } }
+:root[data-theme="light"] .name-outline { -webkit-text-stroke-color: var(--zest-deep); }
+
+/* ── Bannières : les aplats gagnent en présence ── */
+.banner-zest { background: radial-gradient(120% 140% at 100% 0%, rgba(245, 207, 74, .42), transparent 60%), linear-gradient(140deg, rgba(245, 207, 74, .16), transparent) var(--surface); }
+.banner-flesh { background: radial-gradient(120% 140% at 100% 0%, rgba(255, 124, 134, .42), transparent 60%), linear-gradient(140deg, rgba(255, 124, 134, .16), transparent) var(--surface); }
+.banner-leaf { background: radial-gradient(120% 140% at 100% 0%, rgba(134, 209, 154, .4), transparent 60%), linear-gradient(140deg, rgba(134, 209, 154, .14), transparent) var(--surface); }
+.banner-albedo { background: radial-gradient(120% 140% at 100% 0%, rgba(246, 235, 211, .32), transparent 60%), linear-gradient(140deg, rgba(246, 235, 211, .1), transparent) var(--surface); }
+.banner-dots { background: radial-gradient(rgba(246, 235, 211, .22) 1.6px, transparent 1.8px) 0 0 / 12px 12px, var(--surface); }
+.banner-grid { background: linear-gradient(rgba(157, 182, 255, .14) 1px, transparent 1px) 0 0 / 24px 24px, linear-gradient(90deg, rgba(157, 182, 255, .14) 1px, transparent 1px) 0 0 / 24px 24px, var(--surface); }
+.banner-segments { background: repeating-conic-gradient(from 0deg at 85% 30%, rgba(255, 124, 134, .22) 0 14deg, transparent 14deg 30deg) var(--surface); }
+
+/* ── Nouvelles bannières ── */
+.banner-halftone, .banner-cmyk, .banner-tickets, .banner-slice, .banner-sunset, .banner-blueprint { background: var(--surface); }
+.banner-halftone::before, .banner-cmyk::before, .banner-tickets::before, .banner-slice::before, .banner-sunset::before, .banner-blueprint::before { content: ''; position: absolute; z-index: 0; pointer-events: none; }
+.banner-halftone::before { inset: 0; background: radial-gradient(circle, rgba(255, 124, 134, .55) 0 2.6px, transparent 3px) 0 0 / 11px 11px; -webkit-mask-image: radial-gradient(130% 120% at 100% 0%, #000 0%, transparent 70%); mask-image: radial-gradient(130% 120% at 100% 0%, #000 0%, transparent 70%); }
+.banner-cmyk::before { inset: -30% -10% -30% 45%; background: radial-gradient(circle at 35% 50%, rgba(80, 200, 255, .5) 0 26%, transparent 27%), radial-gradient(circle at 52% 40%, rgba(255, 70, 160, .5) 0 26%, transparent 27%), radial-gradient(circle at 52% 62%, rgba(255, 225, 60, .5) 0 26%, transparent 27%); mix-blend-mode: screen; animation: bnCmyk 9s ease-in-out infinite alternate; }
+@keyframes bnCmyk { to { transform: translate(-3%, 2%) rotate(6deg); } }
+.banner-tickets::before { inset: 0; background: linear-gradient(0deg, transparent calc(100% - 26px), rgba(13, 23, 18, .55) calc(100% - 26px), rgba(13, 23, 18, .55) calc(100% - 14px), transparent calc(100% - 14px)), repeating-linear-gradient(135deg, rgba(157, 182, 255, .2) 0 16px, rgba(157, 182, 255, .06) 16px 32px); }
+.banner-slice::before { width: 260px; aspect-ratio: 1; right: -70px; top: 50%; margin-top: -130px; border-radius: 50%; background: radial-gradient(circle, rgba(246, 235, 211, .9) 0 6%, transparent 6.5%), repeating-conic-gradient(from 0deg, rgba(255, 124, 134, .75) 0 27deg, rgba(246, 235, 211, .85) 27deg 30deg); box-shadow: 0 0 0 7px rgba(246, 235, 211, .8), 0 0 0 13px rgba(245, 207, 74, .9); opacity: .55; animation: pmSpin 40s linear infinite; }
+.banner-sunset::before { inset: 0; background: repeating-linear-gradient(90deg, transparent 0 90px, rgba(13, 23, 18, .7) 90px 93px), linear-gradient(0deg, rgba(13, 23, 18, .75) 0 18%, transparent 18.5%), radial-gradient(60% 90% at 70% 100%, rgba(245, 207, 74, .65), transparent 70%), linear-gradient(180deg, rgba(120, 70, 140, .35), rgba(255, 124, 134, .45) 70%); }
+.banner-blueprint::before { inset: 0; background: linear-gradient(rgba(157, 182, 255, .22) 1px, transparent 1px) 0 0 / 60px 60px, linear-gradient(90deg, rgba(157, 182, 255, .22) 1px, transparent 1px) 0 0 / 60px 60px, linear-gradient(rgba(157, 182, 255, .08) 1px, transparent 1px) 0 0 / 12px 12px, linear-gradient(90deg, rgba(157, 182, 255, .08) 1px, transparent 1px) 0 0 / 12px 12px, rgba(30, 60, 140, .25); }

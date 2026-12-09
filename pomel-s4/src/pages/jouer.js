@@ -3,7 +3,7 @@ import { api } from '../api/index.js';
 import { store } from '../lib/store.js';
 import { nf } from '../lib/fmt.js';
 import { GAMES } from '../data/catalog.js';
-import { lockedFeatureForRoute, roadmap, msUntil, shownName } from '../lib/features.js';
+import { lockedFeatureForRoute, roadmap, msUntil, shownName, seesAll } from '../lib/features.js';
 import { esc } from '../lib/dom.js';
 import { countdown } from '../lib/fmt.js';
 
@@ -42,6 +42,7 @@ export default {
 function tile(t) {
   const lock = lockedFeatureForRoute(t.to);
   const lf = lock && roadmap().find((f) => f.id === lock.id);
+  if (lock && !seesAll()) return '';
   if (lock) return `<a class="card hover game-tile mystery ${t.big ? 'big' : ''}" href="#/saison">
     <span class="tile-lock tag zest">${icon('lock')}${lf && msUntil(lf) > 0 ? 'Dans ' + countdown(msUntil(lf)) : 'Bientôt'}</span>
     <span class="gt-ico"><b class="gt-q">?</b></span>

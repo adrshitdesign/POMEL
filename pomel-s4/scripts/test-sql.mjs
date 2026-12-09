@@ -76,6 +76,18 @@ let me = await as('Adr', 'me');
 ok(me?.balance === 2500 && me.pseudo === 'Adr', 'bonus de bienvenue');
 await as('Adr', 'pseudo_available', { pseudo: 'adr' }).then((r) => ok(r === false, 'pseudo pris (casse)'));
 const n = await as('Adr', 'notifs'); ok(n && 'carriere' in n, 'notifs');
+// Avant le jour J : roulette, série et profil seulement (les admins testent tout)
+await run(`update meta set value = to_jsonb(now() + interval '2 days') where key = 'launch_at'`);
+await as('Adr', 'chat_send', { channel: 'general', text: 'trop tôt' }, 'Pomel ouvre');
+await as('Adr', 'game_start', { game: 'snake' }, 'Pomel ouvre');
+await as('Adr', 'shop_buy', { id: 't_rer' }, 'Pomel ouvre');
+await as('Adr', 'profile_update', { bio: 'Prêt pour vendredi' }).then((r) => ok(r != null, 'avant J : profil modifiable'));
+await run(`update profiles set is_admin = true where id = '${ids.Adr}'`);
+await as('Adr', 'chat_send', { channel: 'general', text: 'admin test' }).then((r) => ok(r?.text === 'admin test', 'avant J : un admin peut tester'));
+await run(`update profiles set is_admin = false where id = '${ids.Adr}'`);
+await run(`delete from chat_messages`);
+await as('Adr', 'features_state').then((r) => ok(r.features.every((f) => !f.open), 'avant J : rien d’ouvert'));
+await run(`update meta set value = to_jsonb(now() - interval '400 days') where key = 'launch_at'`);
 const s = await as('Adr', 'streak_claim'); ok(s?.reward === 1000, 'série');
 await as('Adr', 'streak_claim', {}, 'déjà validée');
 const sp = await as('Adr', 'roulette_spin');
@@ -277,6 +289,15 @@ await as('Adr', 'admin_eco', { gain: 1, shop: 1, daily_total: 0 });
   const a1 = (await as('Adr', 'me')).balance;
   ok(a1 === a0 + 100, 'objectif collectif : récompense');
   await as('Adr', 'events_list').then((r) => ok(r.some((e) => e.title === 'Tournoi du vendredi'), 'tournoi du vendredi programmé')); }
+// Titres : autant qu'on veut sur le profil, un principal
+await run(`update profiles set owned = owned || '["t_rerc","t_pepin","t_zeste"]'::jsonb where id = '${ids.Adr}'`);
+await as('Adr', 'equip', { slot: 'title', item_id: 't_rerc' });
+await as('Adr', 'title_show', { item_id: 't_pepin', on: true });
+await as('Adr', 'title_show', { item_id: 't_zeste', on: true }).then((r) => ok(r.titles?.length === 3 && r.titles[0] === r.title, 'titres : 3 affichés, principal en tête'));
+await as('Adr', 'equip', { slot: 'title', item_id: 't_pepin' }).then((r) => ok(r.titles.length === 3 && r.titles[0] === r.title, 'titres : l’ancien principal reste affiché'));
+await as('Adr', 'title_show', { item_id: 't_zeste', on: false }).then((r) => ok(r.titles.length === 2, 'titres : masquer'));
+await as('Adr', 'title_show', { item_id: 'nope', on: true }, 'possèdes pas');
+await as('Zeste', 'profile_get', { id: ids.Adr }).then((r) => ok((r.titles || r.profile?.titles || []).length === 2, 'titres visibles par les autres'));
 // Wrapped
 await as('Adr', 'wrapped', { season: 's4' }).then((r) => ok(r?.earned > 0, 'wrapped'));
 await as('Adr', 'wrapped', { season: 's3' }, 'Relie');

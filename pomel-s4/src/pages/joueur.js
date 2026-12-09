@@ -5,7 +5,7 @@ import { nf, dateShort } from '../lib/fmt.js';
 import { act, store } from '../lib/store.js';
 import { api } from '../api/index.js';
 import { toast, zestBurst, modal } from '../lib/ui.js';
-import { avatarHtml, nameHtml, titleHtml, bannerClass, showcaseHtml } from '../lib/people.js';
+import { avatarHtml, nameHtml, titleHtml, titlesHtml, bannerClass, showcaseHtml } from '../lib/people.js';
 import { SHOP_BY_ID } from '../data/catalog.js';
 import { timeAgo } from '../lib/fmt.js';
 import { feedItemHtml } from '../lib/feed.js';
@@ -23,7 +23,7 @@ export default {
         <div class="stack grow" style="--gap:10px">
           <span class="eyebrow">Profil</span>
           <h1 class="h1" style="font-weight:800">${nameHtml(p, { link: false })}</h1>
-          <div class="row">${titleHtml(p)}${p.group ? `<span class="tag">${icon('group')}${esc(p.group.name)}</span>` : ''}${p.team ? `<span class="tag"><span class="dot" style="background:${TEAMS[p.team].color}"></span>${esc(TEAMS[p.team].name)}</span>` : ''}${p.veteran ? `<span class="tag zest">${icon('star')}Vétéran S3</span>` : ''}</div>
+          <div class="row">${titlesHtml(p)}${p.group ? `<span class="tag">${icon('group')}${esc(p.group.name)}</span>` : ''}${p.team ? `<span class="tag"><span class="dot" style="background:${TEAMS[p.team].color}"></span>${esc(TEAMS[p.team].name)}</span>` : ''}${p.veteran ? `<span class="tag zest">${icon('star')}Vétéran S3</span>` : ''}</div>
           ${p.status ? `<p class="mood-line"><span>${p.status.emoji}</span>${esc(p.status.text || 'Humeur du jour')}</p>` : ''}
           ${p.bio ? `<p class="muted">${esc(p.bio)}</p>` : ''}
           ${p.last_game ? `<span class="mono xsmall muted">DERNIÈRE PARTIE : ${esc(GAMES[p.last_game.game]?.name || '').toUpperCase()} · ${nf(p.last_game.score)} ${esc(GAMES[p.last_game.game]?.unit || '').toUpperCase()} · ${timeAgo(p.last_game.at).toUpperCase()}</span>` : ''}

@@ -7,7 +7,7 @@ import { avatarHtml } from '../lib/people.js';
 import { GAMES } from '../data/catalog.js';
 import { act } from '../lib/store.js';
 import { bus, toast, confirmBox, modal } from '../lib/ui.js';
-import { features, loadFeatures, roadmap } from '../lib/features.js';
+import { features, loadFeatures, roadmap, setPreviewAsPlayer } from '../lib/features.js';
 import { FEATURES } from '../data/roadmap.js';
 import { MODE } from '../api/index.js';
 
@@ -35,6 +35,10 @@ export default {
         <section class="card pad-lg admin-launch">
           <div class="stack" style="--gap:6px"><span class="label">Jour J (lancement)</span><b>${launch.toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' })}</b><span class="muted small">Collectif depuis : ${nf(st.collective)} Pomels</span></div>
           <form class="row" data-launch><input class="input" type="datetime-local" name="at" value="${local}" style="width:auto"><button class="btn btn-ghost">${icon('clock')}Changer le jour J</button></form>
+        </section>
+        <section class="card pad-lg row-between" style="gap:16px;flex-wrap:wrap">
+          <div class="stack" style="--gap:6px"><span class="label">Aperçu</span><b>Voir le site comme un joueur</b><span class="muted small">Avant le jour J : page d’attente. Après : seulement ce qui est ouvert. Un bouton en bas de l’écran te ramène en mode admin.</span></div>
+          <button class="btn btn-ghost" data-preview-on>${icon('user')}Voir comme un joueur</button>
         </section>
         ${st.demo ? `<section class="card pad-lg stack" style="--gap:14px;border-color:var(--zest)">
           <span class="label">Démo seulement · machine à remonter le temps</span>
@@ -119,6 +123,7 @@ export default {
       } catch (err) { box.innerHTML = `<div class="alert">${esc(err.message || 'Erreur')}</div>`; }
     };
     el.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-preview-on]')) { setPreviewAsPlayer(true); await loadFeatures({ celebrate: false }); location.hash = '#/accueil'; return; }
       const t = e.target.closest('[data-tab]');
       if (t) { tab = t.dataset.tab; draw(); return; }
       const box = () => el.querySelector('[data-pane]');

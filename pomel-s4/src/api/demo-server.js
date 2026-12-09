@@ -49,12 +49,16 @@ function pub(u) {
   if (!u) return null;
   const g = u.group_id ? DB.groups.find((x) => x.id === u.group_id) : null;
   return {
-    id: u.id, pseudo: u.pseudo, avatar: u.avatar, bio: u.bio, equip: u.equip, title: titleName(u, u.equip.title),
+    id: u.id, pseudo: u.pseudo, avatar: u.avatar, bio: u.bio, equip: u.equip, title: titleName(u, u.equip.title), titles: titlesShown(u),
     group: g ? { id: g.id, name: g.name } : null, team: u.team, balance: u.balance, total_earned: u.total_earned,
     created_at: u.created_at, bp_palier: u.bp.palier, streak_days: streakDays(u), veteran: !!u.s3, bot: !!u.bot,
     status: u.mood && u.mood.day === dayKey() ? { emoji: u.mood.emoji, text: u.mood.text } : null, showcase: u.showcase || [], last_game: u.last_game || null,
     online: !!u.last_seen && Date.now() - Date.parse(u.last_seen) < 5 * 6e4 || (u.bot && (u.id.charCodeAt(u.id.length - 1) + new Date().getHours()) % 3 === 0),
   };
+}
+function titlesShown(u) {
+  const ids = [u.equip.title, ...(u.equip.titles || []).filter((t) => t !== u.equip.title)].filter((t) => t && u.owned.includes(t));
+  return ids.map((t) => titleName(u, t)).filter(Boolean);
 }
 function titleName(u, id) {
   if (!id) return null;
@@ -96,6 +100,7 @@ function featureOpen(id, coll = null) {
   return (coll ?? collective()) >= f.goal;
 }
 function need(id) { if (!featureOpen(id)) err(`${FEATURE_BY_ID[id].name} n’est pas encore ouvert. Patience, ça arrive.`); }
+const LIVE_ONLY = new Set(['gift_send', 'transfer', 'shop_buy', 'game_start', 'score_submit', 'duel_create', 'chat_send', 'chat_react', 'feed_react', 'proverbe_publish', 'proverbe_react']);
 const GATE = {
   quete_create: 'quetes', quete_respond: 'quetes', quete_done: 'quetes', quete_validate: 'quetes',
   mission_create: 'quetes', mission_accept: 'quetes', mission_complete: 'quetes', mission_validate: 'quetes',
@@ -412,6 +417,14 @@ const H = {
     if (bio !== undefined) ctx.me.bio = String(bio).slice(0, 160);
     return meView(ctx.me);
   },
+  title_show: (ctx, { item_id, on }) => {
+    const u = ctx.me;
+    ensure(u.owned.includes(item_id), 'Tu ne possèdes pas ce titre.');
+    ensure(item_id.startsWith('c_') || SHOP_BY_ID[item_id]?.type === 'title', 'Ce n’est pas un titre.');
+    u.equip.titles = (u.equip.titles || []).filter((t) => t !== item_id);
+    if (on) u.equip.titles.push(item_id);
+    return meView(u);
+  },
   equip: (ctx, { slot, item_id }) => {
     const u = ctx.me;
     ensure(['title', 'name', 'banner', 'badge', 'frame'].includes(slot), 'Emplacement inconnu.');
@@ -421,6 +434,7 @@ const H = {
       const type = item_id.startsWith('c_') ? 'title' : it?.type;
       ensure(type === slot, 'Cet objet ne va pas à cet emplacement.');
     }
+    if (slot === 'title' && item_id && u.equip.title && u.equip.title !== item_id && !(u.equip.titles || []).includes(u.equip.title)) u.equip.titles = [...(u.equip.titles || []), u.equip.title];
     u.equip[slot] = item_id || null;
     return meView(u);
   },
@@ -1438,6 +1452,7 @@ export const demoServer = {
     if (me.banned) err('Compte suspendu par l’équipe. Parle-en à un admin.');
     if (!me.bot) me.is_admin = true; // démo : chaque joueur pilote la feuille de route
     if (GATE[name]) need(GATE[name]);
+    if (LIVE_ONLY.has(name) && !me.is_admin && featNow() < Date.parse(meta().launch_at)) err('Pomel n’est pas encore ouvert. Encore un peu de patience !');
     me.last_seen = nowIso();
     tick();
     const out = fn({ me }, args || {});

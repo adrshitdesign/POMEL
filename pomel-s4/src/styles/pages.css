@@ -181,7 +181,7 @@
 .nameplate .np-txt b { font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shop-item:hover .nameplate { transform: scale(1.04) rotate(-1deg); }
 .shop-item { display: flex; flex-direction: column; gap: 12px; }
-.shop-preview { height: 92px; border-radius: 16px; display: grid; place-items: center; background: var(--bg-deep); border: 1px solid var(--line); overflow: hidden; position: relative; font-size: 20px; font-weight: 800; padding: 0 12px; text-align: center; }
+.shop-preview { height: 92px; border-radius: 16px; display: grid; place-items: center; border: 1px solid var(--line); overflow: hidden; position: relative; font-size: 20px; font-weight: 800; padding: 0 12px; text-align: center; }
 .shop-preview.pcard { display: grid; }
 .shop-preview .pbadge { width: 34px; height: 34px; }
 .owned-mark { position: absolute; top: 10px; right: 10px; }
@@ -521,3 +521,13 @@ input[type=range] { width: 100%; accent-color: var(--zest); }
 :root[data-theme="light"] .bp-theme-k { color: color-mix(in srgb, var(--th) 55%, #14211A); }
 /* En thème clair, PokéPom garde sa nuit dans un grand cadre */
 :root[data-theme="light"] #page-pokepom { background: var(--bg); border-radius: 28px; padding: clamp(14px, 2.4vw, 28px) !important; box-shadow: var(--shadow); }
+
+.shop-preview:not(.pcard) { background: var(--bg-deep); }
+.shop-preview.pcard { height: 118px; place-items: center start; padding: 0 16px; }
+/* Page d'attente avant l'ouverture : titre, compte à rebours, pomelo, texte */
+@media (max-width: 760px) {
+  .prelaunch-page .hero-text > .soon-clock { order: 2; }
+  .prelaunch-page .hero-fruit { order: 3; }
+  .prelaunch-page .hero-text > .lead { order: 4; }
+  .prelaunch-page .soon-clock { gap: 6px; flex-wrap: nowrap; }
+}

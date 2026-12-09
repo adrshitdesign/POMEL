@@ -4,7 +4,7 @@ import { nf, dateShort } from '../lib/fmt.js';
 import { act, store } from '../lib/store.js';
 import { api } from '../api/index.js';
 import { bus, toast, modal } from '../lib/ui.js';
-import { avatarHtml, nameHtml, titleHtml, bannerClass, badgeHtml, showcaseHtml } from '../lib/people.js';
+import { avatarHtml, nameHtml, titleHtml, titlesHtml, bannerClass, badgeHtml, showcaseHtml } from '../lib/people.js';
 import { GAMES } from '../data/catalog.js';
 import { timeAgo } from '../lib/fmt.js';
 import { openAvatarEditor } from '../lib/avatar-editor.js';
@@ -33,7 +33,7 @@ export default {
           <div class="stack grow" style="--gap:10px">
             <span class="eyebrow">Mon profil</span>
             <h1 class="h1" style="font-weight:800">${nameHtml(me, { link: false })}</h1>
-            <div class="row">${titleHtml(me)}${me.group ? `<a class="tag" href="#/groupes">${icon('group')}${esc(me.group.name)}</a>` : ''}${me.team ? `<span class="tag"><span class="dot" style="background:${TEAMS[me.team].color}"></span>${esc(TEAMS[me.team].name)}</span>` : ''}${me.veteran ? `<span class="tag zest">${icon('star')}Vétéran S3</span>` : ''}</div>
+            <div class="row">${titlesHtml(me)}${me.group ? `<a class="tag" href="#/groupes">${icon('group')}${esc(me.group.name)}</a>` : ''}${me.team ? `<span class="tag"><span class="dot" style="background:${TEAMS[me.team].color}"></span>${esc(TEAMS[me.team].name)}</span>` : ''}${me.veteran ? `<span class="tag zest">${icon('star')}Vétéran S3</span>` : ''}</div>
             <p class="muted" data-bio>${me.bio ? esc(me.bio) : 'Pas encore de bio.'} <button class="btn btn-quiet btn-sm" data-editbio>${icon('edit')}Modifier</button></p>
           </div>
           <div class="kpis tight" style="flex:1 1 280px">
@@ -63,6 +63,12 @@ export default {
         ${items.length ? SLOTS.map(({ slot, label }) => {
           const list = items.filter((i) => i.type === slot);
           if (!list.length) return `<section class="row-between empty-slot"><span class="eyebrow">${label}</span><span class="muted small">Rien encore. <a href="#/boutique">Voir la boutique ${icon('arrow')}</a></span></section>`;
+          if (slot === 'title') {
+            const shown = new Set([me.equip.title, ...(me.equip.titles || [])].filter(Boolean));
+            return `<section class="section"><div class="row-between"><span class="eyebrow">${label}</span><span class="label">${shown.size} affiché${shown.size > 1 ? 's' : ''} sur ${list.length}</span></div>
+            <p class="muted small" style="margin-top:-4px">Affiche autant de titres que tu veux sur ton profil. Le <b style="color:var(--zest)">principal</b> apparaît aussi à côté de ton pseudo, partout sur Pomel.</p>
+            <div class="grid" style="--min:220px">${list.map((i) => titleCard(i, me.equip.title === i.id, shown.has(i.id))).join('')}</div></section>`;
+          }
           return `<section class="section"><div class="row-between"><span class="eyebrow">${label}</span><span class="label">${list.length} objet${list.length > 1 ? 's' : ''}</span></div>
           <div class="grid" style="--min:220px">${[{ id: null, name: 'Aucun', none: true }, ...list].map((i) => itemCard(i, slot, me.equip[slot] === i.id)).join('')}</div></section>`;
         }).join('') : `<section class="empty collection-empty">
@@ -111,6 +117,9 @@ export default {
           actions: { save: async (f, e, close) => { const ids = [...f.querySelectorAll('input[name=it]:checked')].map((x) => x.value).slice(0, 3); await act('profile_showcase', { ids }).catch(() => null); close(); } },
         });
       });
+      el.querySelectorAll('[data-tshow]').forEach((b) => b.addEventListener('click', async () => {
+        await act('title_show', { item_id: b.dataset.tshow, on: b.dataset.on === '1' }).catch(() => null);
+      }));
       el.querySelectorAll('[data-equip]').forEach((b) => b.addEventListener('click', async () => {
         await act('equip', { slot: b.dataset.slot, item_id: b.dataset.equip || null }).catch(() => null);
       }));
@@ -120,12 +129,22 @@ export default {
   },
 };
 
+function titleCard(i, main, shown) {
+  return `<div class="card pad-sm shop-item title-card ${shown ? 'shown' : ''}" style="${main ? 'border-color:var(--zest)' : ''}">
+    <div class="shop-preview"><span class="title-badge ${main ? 'main' : ''}" style="font-size:14px;height:30px">${esc(i.name)}</span></div>
+    <div class="row-between" style="gap:6px;flex-wrap:wrap">
+      ${main ? `<span class="tag zest">${icon('star')}Principal</span><button class="btn btn-quiet btn-sm" data-slot="title" data-equip="">Retirer</button>`
+        : shown ? `<button class="btn btn-ghost btn-sm" data-slot="title" data-equip="${esc(i.id)}">${icon('star')}Principal</button><button class="btn btn-quiet btn-sm" data-tshow="${esc(i.id)}" data-on="0">Masquer</button>`
+        : `<button class="btn btn-ghost btn-sm" data-tshow="${esc(i.id)}" data-on="1">${icon('check')}Afficher</button><button class="btn btn-quiet btn-sm" data-slot="title" data-equip="${esc(i.id)}">${icon('star')}Principal</button>`}
+    </div>
+  </div>`;
+}
 function itemCard(i, slot, on) {
   let preview = '';
   if (i.none) preview = `<span class="muted">Aucun</span>`;
   else if (slot === 'title') preview = `<span class="title-badge" style="font-size:14px;height:30px">${esc(i.name)}</span>`;
   else if (slot === 'name') preview = `<span class="${NAME_STYLES[i.style]?.css || ''}">${esc(store.me.pseudo)}</span>`;
-  else if (slot === 'banner') preview = '';
+  else if (slot === 'banner') preview = i.none ? '' : `<span class="nameplate">${avatarHtml(store.me, 'sm')}<span class="np-txt"><b>${esc(store.me.pseudo)}</b></span></span>`;
   else if (slot === 'frame') preview = i.none ? '' : avatarHtml(store.me, 'lg', { frame: i.id });
   else if (slot === 'badge') preview = `<span class="pbadge" style="color:${BADGES[i.badge]?.color};width:34px;height:34px">${icon(BADGES[i.badge]?.icon)}</span>`;
   return `<div class="card pad-sm shop-item" style="${on ? 'border-color:var(--zest)' : ''}">

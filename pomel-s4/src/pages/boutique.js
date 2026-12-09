@@ -34,6 +34,7 @@ export default {
         if (i.type === 'title') preview = `<span class="nameplate">${avatarHtml(me, 'sm')}<span class="np-txt"><b>${esc(me.pseudo)}</b><span class="title-badge" style="font-size:12px;height:24px">${esc(i.name)}</span></span></span>`;
         if (i.type === 'name') preview = `<span class="${NAME_STYLES[i.style]?.css || ''}" style="font-size:24px">${esc(me.pseudo)}</span>`;
         if (i.type === 'frame') preview = `<span class="nameplate">${avatarHtml(me, 'lg', { frame: i.id })}<span class="np-txt"><b>${esc(me.pseudo)}</b><span class="faint xsmall">Cadre animé</span></span></span>`;
+        if (i.type === 'banner') preview = `<span class="nameplate">${avatarHtml(me, 'sm')}<span class="np-txt"><b>${esc(me.pseudo)}</b><span class="faint xsmall">Ta carte de profil</span></span></span>`;
         if (i.type === 'badge') preview = `<span class="nameplate">${avatarHtml(me, 'sm')}<span class="np-txt"><b class="row" style="gap:6px">${esc(me.pseudo)}<span class="pbadge" style="color:${BADGES[i.badge].color};width:24px;height:24px">${icon(BADGES[i.badge].icon)}</span></b><span class="faint xsmall">Badge équipé</span></span></span>`;
         return `<div class="card pad-sm shop-item" style="${owned ? 'border-color:rgba(134,209,154,.35)' : ''}">
           <div class="shop-preview ${i.type === 'banner' ? 'pcard ' + BANNERS[i.banner] : ''}">${preview}${owned ? `<span class="owned-mark tag leaf">${icon('check')}</span>` : ''}</div>

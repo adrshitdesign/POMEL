@@ -6,7 +6,7 @@ import { bus, toastGain, zestBurst, confirmBox } from '../lib/ui.js';
 import { store, act, refreshMe } from '../lib/store.js';
 import { avatarHtml } from '../lib/people.js';
 import { api, MODE } from '../api/index.js';
-import { loadFeatures, lockedFeatureForRoute, isOpen, isAdmin } from '../lib/features.js';
+import { loadFeatures, lockedFeatureForRoute, isOpen, isAdmin, isPrelaunch, routeAllowed, seesAll, previewAsPlayer, setPreviewAsPlayer } from '../lib/features.js';
 import { FEATURE_BY_ROUTE } from '../data/roadmap.js';
 import { bellHtml, bellActions, refreshInbox, setupPwa } from '../lib/inbox.js';
 import { prefs, setPref, THEME_LABEL } from '../lib/prefs.js';
@@ -34,9 +34,9 @@ export function renderShell(root) {
         <div class="usermenu-pop hidden" role="menu">
           <div class="usermenu-head"><b data-pseudo></b><span class="label" data-usertitle></span></div>
           <a role="menuitem" href="#/profil">${icon('user')}Mon profil</a>
-          <a role="menuitem" href="#/banque">${icon('jar')}Banque</a>
-          <a role="menuitem" href="#/wrapped">${icon('wrapped')}Wrapped</a>
-          <a role="menuitem" href="#/saison">${icon('map')}La saison</a>
+          <a role="menuitem" href="#/banque" data-live>${icon('jar')}Banque</a>
+          <a role="menuitem" href="#/wrapped" data-live>${icon('wrapped')}Wrapped</a>
+          <a role="menuitem" href="#/saison" data-seesall class="hidden">${icon('map')}La saison</a>
           <a role="menuitem" href="#/regles">${icon('info')}Règles du jeu</a>
           <a role="menuitem" href="#/admin" data-adminlink class="hidden">${icon('gear')}Admin</a>
           <div class="usermenu-sep" role="separator"></div>
@@ -51,6 +51,7 @@ export function renderShell(root) {
   </header>
   <nav class="subnav" aria-label="Pages"><button class="subnav-arrow prev" data-scroll="-1" aria-label="Pages précédentes" tabindex="-1">${icon('chevron')}</button><div class="subnav-inner" data-subnav></div><button class="subnav-arrow next" data-scroll="1" aria-label="Pages suivantes" tabindex="-1">${icon('chevron')}</button></nav>
   <main id="view" tabindex="-1"></main>
+  <button class="preview-pill hidden" data-action="previewOff">${icon('user')}Aperçu joueur · <b>revenir en admin</b></button>
   <nav class="bottomnav" aria-label="Univers">
     ${UNIVERS.map((u) => `<a class="bn-tab" data-u="${u.id}" href="#/${u.home}">${icon(u.icon)}<span>${u.label}</span><span class="nbadge" data-nb="${u.id}"></span></a>`).join('')}
   </nav>`;
@@ -63,6 +64,7 @@ export function renderShell(root) {
   };
   delegate(root, {
     ...bellActions(root),
+    previewOff: async () => { setPreviewAsPlayer(false); await loadFeatures({ celebrate: false }); },
     prefTheme: () => { const order = ['dark', 'light', 'auto']; setPref('theme', order[(order.indexOf(prefs().theme) + 1) % 3]); prefLabels(); },
     prefSound: () => { setPref('sound', !prefs().sound); prefLabels(); sfx('notif'); },
     prefMotion: () => { const order = ['auto', 'full', 'reduce']; setPref('motion', order[(order.indexOf(prefs().motion) + 1) % 3]); prefLabels(); },
@@ -101,8 +103,23 @@ export function renderShell(root) {
   // fermer les menus en cliquant ailleurs
   document.addEventListener('click', (e) => { if (!e.target.closest('.bell')) root.querySelector('.bell-pop')?.classList.add('hidden'); });
   // Nouvelles ouvertures : on revérifie régulièrement, et on rafraîchit la navigation
-  bus.on('features', () => { updateChrome(store.me); if (current.lockedRoute && !lockedFeatureForRoute(current.lockedRoute)) route(); renderSubnav(parseHash().name); updateBadges(); root.querySelector('[data-adminlink]')?.classList.toggle('hidden', !isAdmin()); });
-  root.querySelector('[data-adminlink]')?.classList.toggle('hidden', !isAdmin());
+  let wasPre = isPrelaunch();
+  const syncRoles = () => {
+    root.querySelector('[data-adminlink]')?.classList.toggle('hidden', !isAdmin());
+    root.querySelector('[data-seesall]')?.classList.toggle('hidden', !seesAll());
+    root.querySelector('.preview-pill')?.classList.toggle('hidden', !(isAdmin() && previewAsPlayer()));
+    const pre = isPrelaunch();
+    document.documentElement.classList.toggle('prelaunch', pre);
+    // Avant l'ouverture, l'onglet Jouer mène directement à la roulette
+    root.querySelectorAll('[data-u="jouer"]').forEach((a) => a.setAttribute('href', pre ? '#/roulette' : '#/jouer'));
+  };
+  bus.on('features', () => {
+    updateChrome(store.me); syncRoles();
+    const pre = isPrelaunch();
+    if (pre !== wasPre || (current.lockedRoute && !lockedFeatureForRoute(current.lockedRoute))) { wasPre = pre; route(); }
+    renderSubnav(parseHash().name); updateBadges();
+  });
+  syncRoles();
   setInterval(() => loadFeatures(), 60000);
 }
 
@@ -151,7 +168,7 @@ function renderSubnav(name) {
   const nav = document.querySelector('.subnav');
   if (!r || r.u === 'accueil') { nav.classList.add('hidden'); el.innerHTML = ''; return; }
   nav.classList.remove('hidden');
-  const pages = Object.entries(ROUTES).filter(([k, x]) => x.u === r.u && !x.hidden && (!lockedFeatureForRoute(k) || k === name));
+  const pages = Object.entries(ROUTES).filter(([k, x]) => x.u === r.u && !x.hidden && routeAllowed(k) && (!lockedFeatureForRoute(k) || (seesAll() && k === name)));
   const nbKey = { quetes: 'quetes', missions: 'missions', proverbe: 'proverbe', pfc: 'pfc', 'battle-pass': 'bp', roulette: 'roulette', carriere: 'carriere', 'marche-noir': 'marche' };
   el.innerHTML = pages.map(([k, x]) => { const lock = lockedFeatureForRoute(k); return `<a class="subnav-link ${k === name ? 'on' : ''} ${lock ? 'locked' : ''}" href="#/${k}" ${k === name ? 'aria-current="page"' : ''}>${icon(lock ? 'lock' : x.icon)}<span>${lock ? 'Bientôt' : esc(x.label)}</span>${nbKey[k] && !lock ? `<span class="nbadge" data-sub-nb="${nbKey[k]}"></span>` : ''}</a>`; }).join('');
   const on = el.querySelector('.on');
@@ -181,6 +198,12 @@ async function route() {
   // On garde l'ancienne page tant que la nouvelle charge ; le spinner n'apparaît que si ça traîne
   const slow = setTimeout(() => { if (seq === routeSeq) view.innerHTML = `<div class="page"><div class="row muted" style="gap:14px"><div class="spinner"></div><span class="mono xsmall">CHARGEMENT</span></div></div>`; }, 260);
   const lock = lockedFeatureForRoute(name);
+  // Avant le lancement, ou nouveauté pas encore ouverte : retour à l'accueil, sans rien dévoiler
+  // (les admins gardent la page « Bientôt » pour savoir où on en est)
+  if (!routeAllowed(name) || (lock && !seesAll()) || (name === 'saison' && !seesAll())) {
+    clearTimeout(slow);
+    if (name !== 'accueil') { location.replace('#/accueil'); return; }
+  }
   try {
     // Fonctionnalité pas encore ouverte : page « Bientôt » à la place
     const mod = lock ? (await import('../pages/bientot.js')).default : (await r.load()).default;

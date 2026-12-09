@@ -29,6 +29,11 @@ export function nameHtml(p, { link = true, badge = true, cls = '' } = {}) {
 export function titleHtml(p) {
   return p?.title ? `<span class="title-badge">${esc(p.title)}</span>` : '';
 }
+// Tous les titres affichés (profil) : le principal en premier, mis en avant
+export function titlesHtml(p) {
+  const list = p?.titles?.length ? p.titles : p?.title ? [p.title] : [];
+  return list.map((t, i) => `<span class="title-badge ${i === 0 && p.title === t ? 'main' : ''}">${esc(t)}</span>`).join('');
+}
 
 // Avatar : SVG composé de formes simples (éditeur dans « Moi »)
 export function avatarSvg(av, pseudo = '?') {

@@ -313,3 +313,15 @@
 @keyframes bnFall { from { background-position-y: 0, 20px, 40px, 55px; } to { background-position-y: 280px, 380px, 480px, 375px; } }
 @keyframes bnDrift { from { background-position: 0 0, 0 0; } to { background-position: 160px 280px, -120px 360px; } }
 @media (prefers-reduced-motion: reduce) { .aframe::before, .aframe::after, [class*='banner-']::before { animation: none !important; } }
+.title-badge.main { border-color: var(--zest); color: var(--zest); background: var(--zest-soft); }
+.title-card:not(.shown) .title-badge { opacity: .6; }
+
+/* ── Nouveaux cadres ── */
+.frame-dashed::before { border: 2px dashed rgba(246, 235, 211, .7); animation: frSpin 12s linear infinite; }
+.frame-cmyk::before { border: 2px solid rgba(80, 200, 255, .8); transform: translate(-1.5px, 1px); }
+.frame-cmyk::after { border: 2px solid rgba(255, 70, 160, .8); box-shadow: 0 0 0 0 transparent, inset 0 0 0 0 transparent; outline: 2px solid rgba(255, 225, 60, .75); outline-offset: -2px; animation: frCmyk 4s ease-in-out infinite alternate; }
+@keyframes frCmyk { from { transform: translate(1.5px, -1px); } to { transform: translate(-1px, 1.5px) rotate(8deg); } }
+.frame-slice::before { inset: -9px; background: repeating-conic-gradient(from 0deg, #FF7C86 0 27deg, #F6EBD3 27deg 30deg); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px)); mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px)); animation: frSpin 18s linear infinite; }
+.frame-slice::after { inset: -11px; border: 2px solid var(--zest); }
+.aframe.sm.frame-slice::before { inset: -5px; }
+.aframe.sm.frame-slice::after { inset: -6px; }

@@ -45,13 +45,25 @@ create or replace function _title_name(p profiles, id text) returns text languag
   select case when id is null then null when id like 'c\_%' then p.custom_titles ->> id else (select name from catalog where catalog.id = $2) end
 $$;
 
+-- Tous les titres affichés sur le profil : le principal d'abord, puis les autres (autant qu'on veut)
+create or replace function _titles_shown(p profiles) returns jsonb language sql stable as $$
+  select coalesce(jsonb_agg(n order by o), '[]'::jsonb) from (
+    select _title_name(p, x) n, o from (
+      select p.equip ->> 'title' x, 0::bigint o
+      union all
+      select e.t, e.i from jsonb_array_elements_text(coalesce(p.equip -> 'titles', '[]'::jsonb)) with ordinality as e(t, i)
+      where e.t is distinct from p.equip ->> 'title'
+    ) q where x is not null and p.owned @> jsonb_build_array(x)
+  ) r where n is not null
+$$;
+
 create or replace function _streak_days(p profiles) returns int language sql stable as $$
   select case when (p.streak ->> 'last') is null then 0 when _day() - (p.streak ->> 'last')::date > 1 then 0 else (p.streak ->> 'days')::int end
 $$;
 
 create or replace function _pub(p profiles) returns jsonb language sql stable as $$
   select jsonb_build_object(
-    'id', p.id, 'pseudo', p.pseudo, 'avatar', p.avatar, 'bio', p.bio, 'equip', p.equip, 'title', _title_name(p, p.equip ->> 'title'),
+    'id', p.id, 'pseudo', p.pseudo, 'avatar', p.avatar, 'bio', p.bio, 'equip', p.equip, 'title', _title_name(p, p.equip ->> 'title'), 'titles', _titles_shown(p),
     'group', (select jsonb_build_object('id', g.id, 'name', g.name) from groups g where g.id = p.group_id),
     'team', p.team, 'balance', p.balance, 'total_earned', p.total_earned, 'created_at', p.created_at,
     'bp_palier', (p.bp ->> 'palier')::int, 'streak_days', _streak_days(p), 'veteran', p.s3 is not null, 'bot', false,
@@ -294,6 +306,17 @@ begin
   return _me_view(u);
 end $$;
 
+create or replace function title_show(p_item_id text, p_on boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); p profiles; cur jsonb;
+begin
+  select * into p from profiles where id = u;
+  if not p.owned @> jsonb_build_array(p_item_id) then perform _err('Tu ne possèdes pas ce titre.'); end if;
+  if not (p_item_id like 'c\_%' or (select type from catalog where id = p_item_id) = 'title') then perform _err('Ce n’est pas un titre.'); end if;
+  cur := (select coalesce(jsonb_agg(t), '[]'::jsonb) from jsonb_array_elements_text(coalesce(p.equip -> 'titles', '[]'::jsonb)) t where t <> p_item_id);
+  if p_on then cur := cur || jsonb_build_array(p_item_id); end if;
+  update profiles set equip = jsonb_set(equip, '{titles}', cur) where id = u;
+  return _me_view(u);
+end $$;
 create or replace function equip(p_slot text, p_item_id text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); p profiles; t text;
 begin
@@ -304,6 +327,11 @@ begin
     t := case when p_item_id like 'c\_%' then 'title' else (select type from catalog where id = p_item_id) end;
     if t is distinct from p_slot then perform _err('Cet objet ne va pas à cet emplacement.'); end if;
   else p_item_id := null; end if;
+  -- Changer de titre principal : l'ancien reste affiché sur le profil
+  if p_slot = 'title' and p_item_id is not null and p.equip ->> 'title' is not null and p.equip ->> 'title' <> p_item_id
+     and not coalesce(p.equip -> 'titles', '[]'::jsonb) @> jsonb_build_array(p.equip ->> 'title') then
+    update profiles set equip = jsonb_set(equip, '{titles}', coalesce(equip -> 'titles', '[]'::jsonb) || jsonb_build_array(p.equip ->> 'title')) where id = u;
+  end if;
   update profiles set equip = jsonb_set(equip, array[p_slot], coalesce(to_jsonb(p_item_id), 'null'::jsonb)) where id = u;
   return _me_view(u);
 end $$;
@@ -344,6 +372,7 @@ end $$;
 create or replace function gift_send(p_to uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); p profiles; r profiles; amount int;
 begin
+  perform _live();
   select * into p from profiles where id = u for update;
   select * into r from profiles where id = p_to;
   if r.id is null or r.id = u then perform _err('Choisis un·e collègue.'); end if;
@@ -358,6 +387,7 @@ end $$;
 create or replace function transfer(p_to uuid, p_amount bigint, p_note text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); me_ps text; r profiles; b bigint; n text := coalesce(' — ' || nullif(left(trim(coalesce(p_note, '')), 60), ''), '');
 begin
+  perform _live();
   select * into r from profiles where id = p_to;
   if r.id is null or r.id = u then perform _err('Destinataire introuvable.'); end if;
   if p_amount is null or p_amount < 1 then perform _err('Montant invalide.'); end if;
@@ -375,6 +405,7 @@ $$;
 create or replace function shop_buy(p_id text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); it catalog;
 begin
+  perform _live();
   select * into it from catalog where id = p_id;
   if it.id is null or it.hidden then perform _err('Objet introuvable.'); end if;
   if exists (select 1 from profiles where id = u and owned @> jsonb_build_array(p_id)) then perform _err('Tu possèdes déjà cet objet.'); end if;
@@ -388,6 +419,7 @@ end $$;
 create or replace function game_start(p_game text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); t uuid;
 begin
+  perform _live();
   if p_game <> 'carriere' and not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
   delete from game_sessions where user_id = u and started_at < now() - interval '1 day';
   insert into game_sessions (user_id, game) values (u, p_game) returning id into t;
@@ -440,6 +472,7 @@ end $$;
 create or replace function duel_create(p_to uuid, p_game text, p_stake int default 0) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); best bigint; d duels;
 begin
+  perform _live();
   if p_to is null or p_to = u or not exists (select 1 from profiles where id = p_to) then perform _err('Choisis un·e collègue.'); end if;
   if not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
   best := coalesce((select (scores -> p_game ->> 'best')::bigint from profiles where id = u), 0);
@@ -474,6 +507,7 @@ $$;
 create or replace function score_submit(p_game text, p_score bigint, p_token uuid default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); bad text; g games; s jsonb; sc jsonb; wk text := _week(); rec boolean; v_full bigint; give bigint; bpr jsonb; top bigint; b bigint;
 begin
+  perform _live();
   select * into g from games where id = p_game;
   if g.id is null then perform _err('Jeu inconnu.'); end if;
   p_score := greatest(0, least(coalesce(p_score, 0), 10000000));
@@ -558,6 +592,7 @@ end $$;
 create or replace function proverbe_publish(p_text text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); pr proverbes;
 begin
+  perform _live();
   select * into pr from proverbes where day = _day() for update;
   if pr.author_id is distinct from u then perform _err('Ce n’est pas ton tour aujourd’hui.'); end if;
   if pr.text is not null then perform _err('Déjà publié.'); end if;
@@ -572,6 +607,7 @@ end $$;
 create or replace function proverbe_react(p_emoji text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); r jsonb := '{}'; k text; v jsonb;
 begin
+  perform _live();
   if not exists (select 1 from proverbes where day = _day() and text is not null) then perform _err('Rien à réagir pour l’instant.'); end if;
   for k, v in select key, value from jsonb_each((select reactions from proverbes where day = _day())) loop
     r := r || jsonb_build_object(k, (select coalesce(jsonb_agg(x), '[]') from jsonb_array_elements(v) x where x <> to_jsonb(u::text)));
@@ -591,6 +627,7 @@ $$;
 create or replace function chat_send(p_channel text default 'general', p_text text default '', p_reply_to bigint default null, p_drawing jsonb default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); m chat_messages;
 begin
+  perform _live();
   p_text := left(trim(coalesce(p_text, '')), 600);
   if p_text = '' and p_drawing is null then perform _err('Message vide.'); end if;
   if p_drawing is not null and length(p_drawing::text) > 20000 then perform _err('Dessin trop lourd.'); end if;
@@ -608,6 +645,7 @@ end $$;
 create or replace function chat_react(p_id bigint, p_emoji text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); m chat_messages; arr jsonb; e text := left(p_emoji, 8);
 begin
+  perform _live();
   select * into m from chat_messages where id = p_id for update;
   if not found then perform _err('Message introuvable.'); end if;
   arr := coalesce(m.reactions -> e, '[]');
@@ -623,6 +661,7 @@ $$;
 create or replace function feed_react(p_id bigint, p_emoji text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); f feed; ids jsonb;
 begin
+  perform _live();
   if p_emoji not in ('🔥', '👏', '😂', '😮', '🍊') then perform _err('Réaction inconnue.'); end if;
   select * into f from feed where id = p_id for update;
   if f.id is null then perform _err('Événement introuvable.'); end if;
@@ -1666,6 +1705,13 @@ begin
   if f.after is not null and not _feature_open(f.after, p_coll) then return false; end if;
   if now() >= _launch_at() + make_interval(days => f.day) then return true; end if;
   return coalesce(p_coll, _collective()) >= f.goal;
+end $$;
+-- Avant le jour J, on ne peut que tourner la roulette, valider sa série et préparer son profil (les admins testent tout)
+create or replace function _live() returns void language plpgsql stable security definer set search_path = public as $$
+begin
+  if now() < _launch_at() and not coalesce((select is_admin from profiles where id = _uid()), false) then
+    perform _err('Pomel ouvre le ' || to_char(_launch_at() at time zone 'Europe/Paris', 'DD/MM à HH24"h"MI') || '. Encore un peu de patience !');
+  end if;
 end $$;
 create or replace function _need(p_id text) returns void language plpgsql stable as $$
 begin

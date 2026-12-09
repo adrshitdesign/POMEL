@@ -29,6 +29,22 @@ export const isOpen = (id) => !features.loaded || !!row(id)?.open;
 export const lockedFeatureForRoute = (route) => { const f = FEATURE_BY_ROUTE[route]; return f && !isOpen(f.id) ? f : null; };
 export const isAdmin = () => !!features.state?.is_admin;
 
+// ── Avant le lancement : compte à rebours, roulette, série et profil seulement
+// (un admin voit tout, sauf s'il active « voir comme un joueur » dans l'admin)
+const PREVIEW_KEY = 'pomel-preview-joueur';
+export const previewAsPlayer = () => { try { return localStorage.getItem(PREVIEW_KEY) === '1'; } catch { return false; } };
+export const setPreviewAsPlayer = (on) => { try { if (on) localStorage.setItem(PREVIEW_KEY, '1'); else localStorage.removeItem(PREVIEW_KEY); } catch {} };
+export const seesAll = () => isAdmin() && !previewAsPlayer();
+export function msToLaunch() {
+  const st = features.state;
+  if (!st?.launch_at) return 0;
+  const skew = Date.parse(st.now) - (st._fetchedAt || Date.now());
+  return Date.parse(st.launch_at) - (Date.now() + skew);
+}
+export const isPrelaunch = () => features.loaded && msToLaunch() > 0 && !seesAll();
+export const PRELAUNCH_ROUTES = ['accueil', 'roulette', 'profil', 'regles'];
+export const routeAllowed = (name) => !isPrelaunch() || PRELAUNCH_ROUTES.includes(name);
+
 // Les nouveautés dans l'ordre où elles arrivent, avec leur état
 export function roadmap() {
   const st = features.state;
