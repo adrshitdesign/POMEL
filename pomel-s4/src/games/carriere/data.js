@@ -20,9 +20,8 @@ const BOITE = {
    année, sans que tu aies rien fait. C'est ça qui les différencie.
    tous : appliqué chaque exercice
    cycle : appliqué un exercice sur N */
-// Les salles de réunion portent des noms de café.
-const SALLES = ["Expresso", "Cappuccino", "Ristretto", "Macchiato",
-                "Noisette", "Allongé", "Latte", "Moka", "Serré"];
+// Les trois salles de réunion du bureau.
+const SALLES = ["Latte", "Expresso", "Cappuccino"];
 
 const SERVICES = {
   production: {

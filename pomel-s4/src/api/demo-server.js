@@ -1428,7 +1428,7 @@ const BOT_PROVERBES = [
   'Un BAT signé vaut mieux que deux maquettes promises.',
   'Qui presse trop le pomelo n’a plus que l’écorce.',
   'La coquille que tu ne vois pas, le client la verra.',
-  'Pas de réunion en Ristretto sans café dans la main.',
+  'Pas de réunion en Latte sans café dans la main.',
 ];
 function seed() {
   const db = { v: 2, users: {}, tx: [], feed: [], chat: [], proverbes: {}, bets: [], quetes: [], missions: [], hotel: [], marche: [], groups: [], pfc: [], kv: {},
@@ -1479,12 +1479,12 @@ function seed() {
   db.bets.push({ id: uid('b'), creator_id: bots[6].id, question: 'Qui finit la carrière du jour en Direction ?', opt1: 'Quelqu’un', opt2: 'Personne', odds1: 2.2, odds2: 1.5, entries: [{ user_id: bots[8].id, choice: 2, amount: 800 }], status: 'open', winner: null, created_at: ago(900) });
   db.missions.push({ id: uid('mi'), creator_id: bots[0].id, text: 'Ramener des viennoiseries pour l’étage avant 10h', reward: 2500, status: 'open', taker_id: null, taken_at: null, banned: [], created_at: ago(120) });
   db.missions.push({ id: uid('mi'), creator_id: bots[9].id, text: 'Trouver une coquille dans le rapport annuel en relecture', reward: 1500, status: 'taken', taker_id: bots[10].id, taken_at: ago(60), banned: [], created_at: ago(400) });
-  db.hotel.push({ id: uid('h'), creator_id: bots[3].id, name: 'Maître du Ristretto', price: 4000, buyers: [bots[4].id], created_at: ago(200) });
-  db.hotel.push({ id: uid('h'), creator_id: bots[8].id, name: 'Survivant de Chantiers', price: 2500, buyers: [], created_at: ago(500) });
+  db.hotel.push({ id: uid('h'), creator_id: bots[3].id, name: 'Maître de la Cappuccino', price: 4000, buyers: [bots[4].id], created_at: ago(200) });
+  db.hotel.push({ id: uid('h'), creator_id: bots[8].id, name: 'Survivant du RER C', price: 2500, buyers: [], created_at: ago(500) });
   db.marche.push({ id: uid('mn'), seller_id: bots[5].id, item_id: bots[5].equip.title, name: SHOP_BY_ID[bots[5].equip.title].name, price: 18000, status: 'active', requester_id: null, created_at: ago(700), updated_at: ago(700) });
   // Chat
   const lines = [
-    [0, 'Quelqu’un a vu passer un RER C ce matin ?'], [2, 'Trafic interrompu entre Invalides et Versailles, classique'], [5, 'Je suis en Ristretto à 10h, quelqu’un a la clé ?'],
+    [0, 'Quelqu’un a vu passer un RER C ce matin ?'], [2, 'Trafic interrompu entre Invalides et Versailles, classique'], [5, 'Je suis en Expresso à 10h, quelqu’un a la clé ?'],
     [1, 'Les Malicieux recrutent, on vise le top groupe cette semaine'], [7, 'J’ai fait 38 au Serpent, battez-moi'], [3, 'Le Verger est ouvert, plantez vos arbres'],
     [9, 'Carrière du jour : licencié pour retards à l’exercice 6. Le RER C a eu le dernier mot'], [4, 'Pareil, burnout à 31 ans en Production'],
   ];
@@ -1493,7 +1493,7 @@ function seed() {
   // Fil
   const f = [
     [0, 'roulette', 'a gagné 5 000 Pomels à la roulette.', 15], [6, 'conquete', 'a pris La Défense pour Les Pulpes.', 38], [9, 'carriere', 'a fini sa carrière du jour : Licencié pour retards (212 pts).', 52],
-    [3, 'hotel', 'met en vente le titre « Maître du Ristretto ».', 200], [7, 'record', 'a battu le record de Serpent : 38 fruits.', 260], [2, 'bet', 'a lancé un pari : « Le RER C sera-t-il à l’heure vendredi matin ? »', 300],
+    [3, 'hotel', 'met en vente le titre « Maître de la Cappuccino ».', 200], [7, 'record', 'a battu le record de Serpent : 38 fruits.', 260], [2, 'bet', 'a lancé un pari : « Le RER C sera-t-il à l’heure vendredi matin ? »', 300],
   ];
   f.forEach(([i, kind, text, m]) => db.feed.push({ id: uid('f'), kind, actor_id: bots[i].id, actor: bots[i].pseudo, text, at: ago(m) }));
   // Verger

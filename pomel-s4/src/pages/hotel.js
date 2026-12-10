@@ -14,7 +14,7 @@ export default {
       <form class="card pad-lg" data-form>
         <span class="label">Nouveau titre <span data-limit></span></span>
         <div class="row" style="align-items:flex-end">
-          <label class="field grow"><span>Le titre</span><input class="input" name="name" maxlength="50" required placeholder="Survivant de Chantiers"></label>
+          <label class="field grow"><span>Le titre</span><input class="input" name="name" maxlength="50" required placeholder="Survivant du RER C"></label>
           <label class="field" style="width:180px"><span>Prix</span><input class="input" name="price" type="number" min="1" required value="2500"></label>
           <button class="btn btn-primary" data-submit>${icon('gavel')}Mettre en vente</button>
         </div>
