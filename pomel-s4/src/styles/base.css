@@ -45,6 +45,8 @@
   --page-max: 1320px;
   --gutter: 40px;
   --topbar-h: 72px;
+  /* appli iPhone installée : hauteur de la barre d'état (heure, batterie), 0 ailleurs */
+  --safe-top: env(safe-area-inset-top, 0px);
   color-scheme: dark;
   --glass-1: rgba(13, 23, 18, .86); --glass-2: rgba(13, 23, 18, .9); --glass-3: rgba(13, 23, 18, .94);
   --overlay: rgba(10, 18, 14, .84);
