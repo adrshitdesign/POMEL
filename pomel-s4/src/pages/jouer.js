@@ -2,7 +2,7 @@ import { icon } from '../lib/icons.js';
 import { api } from '../api/index.js';
 import { store } from '../lib/store.js';
 import { nf } from '../lib/fmt.js';
-import { GAMES } from '../data/catalog.js';
+import { GAMES, scoreText } from '../data/catalog.js';
 import { lockedFeatureForRoute, roadmap, msUntil, shownName, seesAll } from '../lib/features.js';
 import { esc } from '../lib/dom.js';
 import { countdown } from '../lib/fmt.js';
@@ -10,6 +10,7 @@ import { countdown } from '../lib/fmt.js';
 const TILES = [
   { to: 'carriere', icon: 'career', color: 'var(--flesh)', label: 'NOUVEAU · CLASSÉ', title: 'Carrière <b>du jour</b>', text: 'L’évaluation annuelle, même graine pour tout le monde. Tes choix, ton score.', big: true },
   { to: 'conquete', icon: 'train', color: 'var(--leaf)', label: 'NOUVEAU · PAR ÉQUIPES', title: 'Conquête <b>du réseau</b>', text: 'RER C, L, N, U et V : rachète les gares, tiens Versailles-Chantiers.', big: true },
+  { to: 'pomel-drive', icon: 'car', color: 'var(--zest)', label: 'NOUVEAU · 3D', title: 'Pomel <b>Drive</b>', text: 'Contre-la-montre dans la ville. Un circuit par semaine, cinq voitures à débloquer, un défi du jour à armes égales.', game: 'drive', big: true },
   { to: 'pokepom', icon: 'pokepom', color: 'var(--flesh)', label: 'AVENTURE', title: 'Poke<b>Pom</b>', text: 'Une histoire en trois chapitres, 85 créatures, arènes, ligue et PvP.' },
   { to: 'roulette', icon: 'roulette', label: 'QUOTIDIEN', title: '<b>Roulette</b>', text: 'Un tirage par jour à partir de 9h15.' },
   { to: 'battle-pass', icon: 'star', label: 'PROGRESSION', title: 'Battle <b>Pass</b>', text: '100 paliers, un défi par jour.' },
@@ -29,12 +30,12 @@ export default {
       <p class="lead">Chaque jeu à score rapporte des Pomels (plafonné à ${nf(5000)} par jeu et par jour) et compte pour les classements hebdo et le score de ton groupe.</p></div>
       <div class="grid" style="--min:260px" data-tiles>${TILES.map(tile).join('')}</div>
     </div>`;
-    const lb = await Promise.all(Object.keys(GAMES).map((g) => api.call('lb_game', { game: g, period: 'all' }).then((r) => [g, r]).catch(() => [g, []])));
+    const lb = await Promise.all(Object.keys(GAMES).filter((g) => el.querySelector(`[data-best="${g}"]`)).map((g) => api.call('lb_game', { game: g, period: 'all' }).then((r) => [g, r]).catch(() => [g, []])));
     lb.forEach(([g, rows]) => {
       const slot = el.querySelector(`[data-best="${g}"]`);
       if (!slot) return;
       const mine = rows.find((r) => r.id === store.me.id);
-      slot.innerHTML = `<span class="label">RECORD</span> <b>${rows[0] ? nf(rows[0].score) : '—'}</b> <span class="muted small">${rows[0] ? 'par ' + rows[0].pseudo : ''}</span>${mine ? `<br><span class="label">TOI</span> <b>${nf(mine.score)}</b>` : ''}`;
+      slot.innerHTML = `<span class="label">RECORD</span> <b>${rows[0] ? scoreText(g, rows[0].score) : '—'}</b> <span class="muted small">${rows[0] ? 'par ' + rows[0].pseudo : ''}</span>${mine ? `<br><span class="label">TOI</span> <b>${scoreText(g, mine.score)}</b>` : ''}`;
     });
   },
 };

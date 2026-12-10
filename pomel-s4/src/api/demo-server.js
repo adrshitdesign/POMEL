@@ -5,7 +5,7 @@
 // ═══════════════════════════════════════════════════════════
 import {
   SHOP_BY_ID, GROUP_SHOP_BY_ID, ROULETTE_PRIZES, STREAK_REWARDS, GIFT_MAX, GAMES, gameReward, WEEKLY_PRIZES, WEEKLY_CONSOLATION,
-  BP_GAMES, bpThreshold, BP_REWARD, BP_REROLL_COST, PFC_WINS, PFC_REWARD, QUETE_MAX, MISSION_MAX, BET_ODDS, S3_LINK_REWARD, s3TitlesFor, SHOP, bpThemeFor } from '../data/catalog.js';
+  BP_GAMES, bpThreshold, BP_REWARD, BP_REROLL_COST, PFC_WINS, PFC_REWARD, QUETE_MAX, MISSION_MAX, BET_ODDS, S3_LINK_REWARD, s3TitlesFor, SHOP, bpThemeFor, scoreText, scoreLabel, GAME_ROUTE } from '../data/catalog.js';
 import { STATIONS, EDGES, TEAMS, TEAM_IDS, ACTIONS_PER_DAY, MAX_STRENGTH, INCIDENTS, adjacency, LINES } from '../data/network.js';
 import { FEATURES, FEATURE_BY_ID, COLLECTIVE_EXCLUDED } from '../data/roadmap.js';
 import { rouletteOpenNow, rollPrize, dayKey, weekKey, daysBetween, seeded, bpGameFor } from './rules.js';
@@ -156,13 +156,14 @@ function tick() {
 }
 function payWeekly(prevWeek) {
   for (const g of Object.keys(GAMES)) {
-    const rows = Object.values(DB.users).map((u) => ({ u, s: u.scores[g]?.week === prevWeek ? u.scores[g].week_best : 0 })).filter((r) => r.s > 0).sort((a, b) => b.s - a.s);
+    // les comptes suspendus (tricheurs) ne touchent pas de prime
+    const rows = Object.values(DB.users).filter((u) => !u.banned).map((u) => ({ u, s: u.scores[g]?.week === prevWeek ? u.scores[g].week_best : 0 })).filter((r) => r.s > 0).sort((a, b) => b.s - a.s);
     rows.forEach((r, i) => credit(r.u, i < 3 ? WEEKLY_PRIZES[i] : WEEKLY_CONSOLATION, 'weekly', `Classement hebdo ${GAMES[g].name} — #${i + 1}`));
   }
   // Verger
   const counts = {};
   (DB.orchard.trees || []).filter((t) => t.week === prevWeek).forEach((t) => (counts[t.user_id] = (counts[t.user_id] || 0) + 1));
-  Object.entries(counts).sort((a, b) => b[1] - a[1]).forEach(([id, n], i) => { const u = userById(id); if (u) credit(u, i < 3 ? WEEKLY_PRIZES[i] : WEEKLY_CONSOLATION, 'weekly', `Verger — #${i + 1} (${n} arbres)`); });
+  Object.entries(counts).filter(([id]) => !userById(id)?.banned).sort((a, b) => b[1] - a[1]).forEach(([id, n], i) => { const u = userById(id); if (u) credit(u, i < 3 ? WEEKLY_PRIZES[i] : WEEKLY_CONSOLATION, 'weekly', `Verger — #${i + 1} (${n} arbres)`); });
   DB.orchard.trees = (DB.orchard.trees || []).filter((t) => t.week !== prevWeek);
 }
 
@@ -184,6 +185,16 @@ function earnToday(u, game, amount) {
   u.earn_day[game] = already + give; u.earn_day._total = total + give;
   return give;
 }
+// Pomels « offerts par la maison » hors jeux (défis, quêtes, paris, Verger) : plafond par jour et par joueur
+function houseCap(u, key, amount, cap) {
+  if (!(amount > 0)) return 0;
+  const d = dayKey();
+  if (!u.earn_day || u.earn_day.day !== d) u.earn_day = { day: d };
+  const already = u.earn_day[key] || 0;
+  const give = Math.max(0, Math.min(amount, cap - already));
+  u.earn_day[key] = already + give;
+  return give;
+}
 // Événements : tournoi du vendredi automatique, clôture et versement des prix
 function eventsTick() {
   DB.events = DB.events || [];
@@ -196,7 +207,7 @@ function eventsTick() {
   }
   DB.events.filter((e) => !e.settled && Date.parse(e.ends_at) < Date.now()).forEach((e) => {
     if (e.kind === 'tournoi') {
-      Object.entries(e.scores || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).forEach(([uid, best], i) => {
+      Object.entries(e.scores || {}).filter(([uid]) => !userById(uid)?.banned).sort((a, b) => b[1] - a[1]).slice(0, 3).forEach(([uid, best], i) => {
         const u = userById(uid); if (!u) return;
         credit(u, Math.round(e.prize * [1, 0.6, 0.35][i]), 'event', `${e.title} — ${i + 1}${i ? 'e' : 'er'}`);
         notify(uid, 'event', `${e.title} : tu finis ${i + 1}${i ? 'e' : 'er'} !`, '#/accueil');
@@ -205,7 +216,7 @@ function eventsTick() {
     } else if (e.kind === 'objectif') {
       const inWin = DB.tx.filter((t) => t.amount > 0 && Date.parse(t.at) >= Date.parse(e.starts_at) && Date.parse(t.at) <= Date.parse(e.ends_at));
       if (inWin.filter((t) => !COLLECTIVE_EXCLUDED.includes(t.type)).reduce((a, t) => a + t.amount, 0) >= e.goal) {
-        [...new Set(inWin.map((t) => t.user_id))].forEach((uid) => { const u = userById(uid); if (u) credit(u, e.prize, 'event', `${e.title} — objectif atteint`); });
+        [...new Set(inWin.map((t) => t.user_id))].forEach((uid) => { const u = userById(uid); if (u && !u.banned) credit(u, e.prize, 'event', `${e.title} — objectif atteint`); });
         feed('event', null, `L’étage a atteint l’objectif « ${e.title} » : ${e.prize.toLocaleString('fr-FR')} Pomels pour chaque participant !`);
       }
     }
@@ -324,8 +335,16 @@ const H = {
     ensure(!t.is_admin, 'C’est un admin : retire-lui d’abord le rôle.'); ensure(String(password || '').length >= 6 && String(password).length <= 72, 'Mot de passe : 6 à 72 caractères.');
     adminLog(ctx.me, t, 'mot de passe provisoire'); return { ok: true };
   },
-  admin_ban: (ctx, { user, on }) => { adminOnly(ctx.me); const t = userById(user); ensure(t && t.id !== ctx.me.id, 'Pas sur toi-même.'); t.banned = !!on; adminLog(ctx.me, t, on ? 'suspension' : 'levée de suspension'); return { banned: !!on }; },
-  admin_set_admin: (ctx, { user, on }) => { adminOnly(ctx.me); const t = userById(user); ensure(t && t.id !== ctx.me.id, 'Pas sur toi-même.'); t.is_admin = !!on; adminLog(ctx.me, t, on ? 'admin donné' : 'admin retiré'); return { is_admin: !!on }; },
+  admin_ban: (ctx, { user, on }) => { adminOnly(ctx.me); const t = userById(user); ensure(t && t.id !== ctx.me.id, 'Pas sur toi-même.'); ensure(!on || !senior(t, ctx.me), 'C’est un admin plus ancien que toi : tu ne peux pas le suspendre.'); t.banned = !!on; adminLog(ctx.me, t, on ? 'suspension' : 'levée de suspension'); return { banned: !!on }; },
+  admin_set_admin: (ctx, { user, on }) => { adminOnly(ctx.me); const t = userById(user); ensure(t && t.id !== ctx.me.id, 'Pas sur toi-même.'); ensure(on || !senior(t, ctx.me), 'C’est un admin plus ancien que toi : tu ne peux pas lui retirer le rôle.'); t.is_admin = !!on; adminLog(ctx.me, t, on ? 'admin donné' : 'admin retiré'); return { is_admin: !!on }; },
+  // Tricheur repéré : efface ses scores de jeux et ses scores de tournois en cours
+  admin_score_reset: (ctx, { user }) => {
+    adminOnly(ctx.me); const t = userById(user); ensure(t, 'Joueur introuvable.');
+    t.scores = {};
+    (DB.events || []).filter((e) => !e.settled && e.scores).forEach((e) => delete e.scores[t.id]);
+    adminLog(ctx.me, t, 'scores effacés'); notify(t.id, 'admin', 'L’équipe a effacé tes scores de jeux.', '#/classements');
+    return { ok: true };
+  },
   admin_chat: (ctx, { channel = null }) => { adminOnly(ctx.me); return DB.chat.filter((m) => !channel || m.channel === channel).slice(-80).reverse().map((m) => ({ id: m.id, channel: m.channel, text: m.text, at: m.at, deleted: !!m.deleted, author: pub(userById(m.user_id)) })); },
   admin_chat_delete: (ctx, { id }) => { adminOnly(ctx.me); const m = DB.chat.find((x) => String(x.id) === String(id)); ensure(m, 'Message introuvable.'); m.deleted = true; m.text = ''; m.drawing = null; adminLog(ctx.me, userById(m.user_id), 'message supprimé', m.channel); return { ok: true }; },
   admin_flags: (ctx) => { adminOnly(ctx.me); return { flags: (DB.flags || []).slice(0, 60).map((f) => ({ ...f, player: pub(userById(f.user_id)) })), log: (DB.adminLog || []).slice(0, 40).map((l) => ({ ...l, admin: pub(userById(l.admin_id)), target: l.target_id ? pub(userById(l.target_id)) : null })) }; },
@@ -392,6 +411,7 @@ const H = {
   },
   duel_create: (ctx, { to, game, stake = 0 }) => {
     const t = userById(to); ensure(t && t.id !== ctx.me.id, 'Choisis un·e collègue.'); ensure(GAMES[game], 'Jeu inconnu.');
+    if (GAMES[game].feature) need(GAMES[game].feature);
     const best = ctx.me.scores[game]?.best || 0; ensure(best > 0, 'Fais d’abord un score à ce jeu.');
     stake = clampInt(stake, 0, 2000);
     DB.duels = DB.duels || [];
@@ -399,7 +419,7 @@ const H = {
     if (stake) credit(ctx.me, -stake, 'duel', 'Défi lancé — mise');
     const d = { id: (DB.duels.at(-1)?.id || 0) + 1, from_id: ctx.me.id, to_id: t.id, game, target: best, stake, status: 'open', created_at: nowIso(), best: null };
     DB.duels.push(d);
-    notify(t.id, 'defi', `${ctx.me.pseudo} te défie : bats ${best.toLocaleString('fr-FR')} à ${GAMES[game].name} d’ici demain.`, '#/' + ({ g2048: 'jeu-2048', rer: 'rer-runner', snake: 'serpent' }[game] || game));
+    notify(t.id, 'defi', `${ctx.me.pseudo} te défie : bats ${scoreLabel(game, best)} à ${GAMES[game].name} d’ici demain.`, '#/' + (GAME_ROUTE[game] || game));
     // les collègues fictifs relèvent parfois le défi au bout de quelques secondes
     if (t.bot) d.botAt = Date.now() + 6000;
     return { id: d.id, target: best };
@@ -475,6 +495,9 @@ const H = {
     amount = clampInt(amount, 0, 1e9);
     ensure(r && r.id !== u.id, 'Destinataire introuvable.');
     ensure(amount >= 1, 'Montant invalide.');
+    ensure(u.balance >= amount, `Solde insuffisant : il te faut ${amount.toLocaleString('fr-FR')} Pomels.`);
+    rateLimit(u, 'transfer', 20, 3600e3, 'Doucement : 20 virements par heure au plus.');
+    p2p(u, r, amount);
     credit(u, -amount, 'transfer', `Virement à ${r.pseudo}${note ? ` — ${String(note).slice(0, 60)}` : ''}`);
     credit(r, amount, 'transfer', `Virement de ${u.pseudo}${note ? ` — ${String(note).slice(0, 60)}` : ''}`);
     return { balance: u.balance };
@@ -485,6 +508,9 @@ const H = {
     const u = ctx.me, it = SHOP_BY_ID[id];
     ensure(it && !it.hidden, 'Objet introuvable.');
     ensure(!u.owned.includes(id), 'Tu possèdes déjà cet objet.');
+    if (it.type === 'car') need('drive');
+    if (it.req) ensure(u.owned.includes(it.req), `Il te faut d’abord « ${SHOP_BY_ID[it.req]?.name || it.req} ».`);
+    if (it.reqGame) ensure((u.scores[it.reqGame]?.best || 0) >= it.reqScore, `Permis requis : ${GAMES[it.reqGame].name} en ${scoreText(it.reqGame, it.reqScore)} ou mieux.`);
     credit(u, -shopPrice(it), 'shop', `Boutique — ${it.name}`);
     u.owned.push(id);
     if (it.price >= 50000) feed('shop', u, `s’est offert « ${it.name} ».`);
@@ -493,7 +519,9 @@ const H = {
 
   game_start: (ctx, { game }) => {
     ensure(GAMES[game] || game === 'carriere', 'Jeu inconnu.');
+    if (GAMES[game]?.feature) need(GAMES[game].feature);
     DB.sessions = (DB.sessions || []).filter((x) => Date.now() - Date.parse(x.started_at) < 864e5);
+    ensure(DB.sessions.filter((x) => x.user_id === ctx.me.id && Date.now() - Date.parse(x.started_at) < 6e4).length < 60, 'Doucement : trop de parties lancées d’un coup. Réessaie dans une minute.');
     const t = { id: uid('gs'), user_id: ctx.me.id, game, started_at: nowIso(), used: false };
     DB.sessions.push(t);
     return { token: t.id };
@@ -502,35 +530,37 @@ const H = {
     const u = ctx.me, g = GAMES[game];
     ensure(g, 'Jeu inconnu.');
     score = clampInt(score, 0, 1e7);
-    const bad = sessionCheck(u, game, token, score);
+    if (g.max && score > g.max) { flag(u, game, score, 0, 'au-delà du maximum'); return { error: 'Score refusé : impossible sur ce circuit.' }; }
+    const bad = sessionCheck(u, game, token, score, g.timeBase ? 30 : 0); // Drive : un tour, 30 s au moins
     if (bad) return { error: bad };
-    const wk = weekKey();
+    const wk = weekKey(), dk = dayKey();
     const s = u.scores[game] || (u.scores[game] = { best: 0, week: wk, week_best: 0 });
     if (s.week !== wk) { s.week = wk; s.week_best = 0; }
+    if (s.day !== dk) { s.day = dk; s.day_best = 0; }
     const record = score > s.best;
-    s.best = Math.max(s.best, score); s.week_best = Math.max(s.week_best, score);
+    s.best = Math.max(s.best, score); s.week_best = Math.max(s.week_best, score); s.day_best = Math.max(s.day_best, score);
     u.stats.games++;
     u.last_game = { game, score, at: nowIso() };
     duelCheck(u, game, score);
     (DB.events || []).filter((e) => e.kind === 'tournoi' && e.game === game && Date.now() >= Date.parse(e.starts_at) && Date.now() <= Date.parse(e.ends_at)).forEach((e) => { e.scores = e.scores || {}; e.scores[u.id] = Math.max(e.scores[u.id] || 0, score); });
     const reward = earnToday(u, game, gameReward(game, score));
-    if (reward > 0) credit(u, reward, game, `${g.name} — ${score.toLocaleString('fr-FR')} ${g.unit}`);
+    if (reward > 0) credit(u, reward, game, `${g.name} — ${scoreLabel(game, score)}`);
     const bp = featureOpen('battlepass') ? bpCheck(u, game, score) : null;
     if (record && score > 0) {
       const top = Math.max(0, ...Object.values(DB.users).filter((x) => x.id !== u.id).map((x) => x.scores[game]?.best || 0));
-      if (score > top) feed('record', u, `a battu le record de ${g.name} : ${score.toLocaleString('fr-FR')} ${g.unit}.`);
+      if (score > top) feed('record', u, `a battu le record de ${g.name} : ${scoreLabel(game, score)}.`);
     }
     return { reward, capped: reward < gameReward(game, score), best: s.best, week_best: s.week_best, record, bp, balance: u.balance };
   },
   lb_game: (ctx, { game, period = 'week' }) => {
-    const wk = weekKey();
-    return Object.values(DB.users).map((u) => {
+    const wk = weekKey(), dk = dayKey();
+    return Object.values(DB.users).filter((u) => !u.banned).map((u) => {
       const s = u.scores[game];
-      const v = !s ? 0 : period === 'week' ? (s.week === wk ? s.week_best : 0) : s.best;
+      const v = !s ? 0 : period === 'week' ? (s.week === wk ? s.week_best : 0) : period === 'day' ? (s.day === dk ? s.day_best || 0 : 0) : s.best;
       return { ...pub(u), score: v };
     }).filter((r) => r.score > 0).sort((a, b) => b.score - a.score).slice(0, 30);
   },
-  lb_general: (ctx, { by = 'balance' } = {}) => Object.values(DB.users).map(pub).sort((a, b) => (b[by] || 0) - (a[by] || 0)),
+  lb_general: (ctx, { by = 'balance' } = {}) => Object.values(DB.users).filter((u) => !u.banned).map(pub).sort((a, b) => (b[by] || 0) - (a[by] || 0)),
 
   bp_state: (ctx) => ({ palier: ctx.me.bp.palier, today: bpToday(ctx.me) }),
   bp_reroll: (ctx) => {
@@ -568,6 +598,7 @@ const H = {
     return H.proverbe_today(ctx);
   },
   proverbe_react: (ctx, { emoji }) => {
+    ensure(['❤️', '😂', '😮', '👏', '🔥', '🤔', '💯'].includes(emoji), 'Réaction inconnue.');
     const p = DB.proverbes[dayKey()]; ensure(p?.text, 'Rien à réagir pour l’instant.');
     for (const k of Object.keys(p.reactions)) p.reactions[k] = p.reactions[k].filter((i) => i !== ctx.me.id);
     (p.reactions[emoji] = p.reactions[emoji] || []).push(ctx.me.id);
@@ -576,12 +607,16 @@ const H = {
 
   chat_list: (ctx, { channel = 'general' }) => DB.chat.filter((m) => m.channel === channel).slice(-120).map((m) => ({ ...m, author: pub(userById(m.user_id)) })),
   chat_send: (ctx, { channel = 'general', text, reply_to = null, drawing = null }) => {
+    ensure(['general', 'jeux', 'off'].includes(channel), 'Salon inconnu.');
     text = String(text || '').trim().slice(0, 600);
     ensure(text || drawing, 'Message vide.');
+    const mine = DB.chat.filter((x) => x.user_id === ctx.me.id && Date.now() - Date.parse(x.at) < 864e5);
+    ensure(mine.length < 400, 'Tu as écrit 400 messages en 24 h : pause jusqu’à demain.');
+    ensure(!drawing || mine.filter((x) => x.drawing).length < 40, '40 dessins par jour au plus.');
     const m = { id: uid('m'), channel, user_id: ctx.me.id, text, reply_to, drawing, reactions: {}, at: nowIso() };
     DB.chat.push(m); if (DB.chat.length > 1500) DB.chat.splice(0, DB.chat.length - 1500);
     const clean = text.replace(/:sticker:[a-z_]+:/g, '(sticker)').slice(0, 80);
-    const mentioned = Object.values(DB.users).filter((u) => u.id !== ctx.me.id && new RegExp(`(^|[^\\p{L}\\p{N}_])@${u.pseudo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'iu').test(text));
+    const mentioned = Object.values(DB.users).filter((u) => u.id !== ctx.me.id && new RegExp(`(^|[^\\p{L}\\p{N}_])@${u.pseudo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])`, 'iu').test(text)).slice(0, 5);
     mentioned.forEach((u) => notify(u.id, 'mention', `${ctx.me.pseudo} t’a mentionné : « ${clean} »`, '#/chat'));
     const parent = reply_to ? DB.chat.find((x) => x.id === reply_to) : null;
     if (parent && parent.user_id !== ctx.me.id && !mentioned.some((u) => u.id === parent.user_id)) notify(parent.user_id, 'chat', `${ctx.me.pseudo} t’a répondu dans le chat.`, '#/chat');
@@ -590,6 +625,7 @@ const H = {
     return out;
   },
   chat_react: (ctx, { id, emoji }) => {
+    ensure(['❤️', '😂', '🔥', '👏', '😮', '💯'].includes(emoji), 'Réaction inconnue.');
     const m = DB.chat.find((x) => x.id === id); ensure(m, 'Message introuvable.');
     const arr = m.reactions[emoji] || (m.reactions[emoji] = []);
     const i = arr.indexOf(ctx.me.id); if (i >= 0) arr.splice(i, 1); else arr.push(ctx.me.id);
@@ -600,6 +636,7 @@ const H = {
   feed_list: (ctx, { limit = 40 } = {}) => DB.feed.slice(0, limit).map((f) => ({ reactions: {}, ...f })),
   feed_react: (ctx, { id, emoji }) => {
     ensure(['🔥', '👏', '😂', '😮', '🍊'].includes(emoji), 'Réaction inconnue.');
+    rateLimit(ctx.me, 'react', 60, 60e3, 'Doucement sur les réactions.');
     const f = DB.feed.find((x) => String(x.id) === String(id)); ensure(f, 'Événement introuvable.');
     f.reactions = f.reactions || {}; const ids = f.reactions[emoji] || [];
     f.reactions[emoji] = ids.includes(ctx.me.id) ? ids.filter((x) => x !== ctx.me.id) : [...ids, ctx.me.id];
@@ -645,9 +682,10 @@ const H = {
     const pot = b.entries.reduce((a, e) => a + e.amount, 0);
     const winners = b.entries.filter((e) => e.choice === winner);
     b.status = 'closed'; b.winner = winner; b.closed_at = nowIso();
-    if (winners.length) winners.forEach((e) => { const u = userById(e.user_id); credit(u, Math.floor(e.amount * odds), 'bet', `Pari gagné ×${odds} : « ${b.question} »`); u.stats.bets_won++; });
+    // la mise revient ; le gain (payé par la maison) est plafonné à 5 000 par jour et par joueur
+    if (winners.length) winners.forEach((e) => { const u = userById(e.user_id), gain = Math.floor(e.amount * odds) - e.amount, give = houseCap(u, 'm_pari', gain, 5000); credit(u, e.amount + give, 'bet', `Pari gagné ×${odds}${give < gain ? ' (plafond du jour atteint)' : ''} : « ${b.question} »`); u.stats.bets_won++; });
     else b.entries.forEach((e) => credit(userById(e.user_id), e.amount, 'bet', `Pari remboursé : « ${b.question} »`));
-    const cut = Math.floor(pot * 0.2);
+    const cut = houseCap(ctx.me, 'm_commission', Math.floor(pot * 0.2), 2000);
     if (cut > 0) credit(ctx.me, cut, 'bet', `Commission pari : « ${b.question} »`);
     feed('bet', ctx.me, `a clôturé « ${b.question} » : ${winner === 1 ? b.opt1 : b.opt2}.`);
     return betView(b, ctx.me);
@@ -688,8 +726,10 @@ const H = {
     if (!ok) { q.status = 'accepted'; return q; }
     q.status = 'validated'; q.validated_at = nowIso();
     const t = userById(q.target_id);
-    credit(t, q.reward, 'quete', `Quête réussie : « ${q.text} »`);
-    credit(ctx.me, Math.floor(q.reward / 2), 'quete', `Bonus créateur de quête`);
+    // récompenses payées par la maison : plafonnées par jour (5 000 et 2 500 de bonus créateur)
+    const gT = houseCap(t, 'm_quete', q.reward, 5000), gC = houseCap(ctx.me, 'm_quete_bonus', Math.floor(q.reward / 2), 2500);
+    if (gT > 0) credit(t, gT, 'quete', `Quête réussie : « ${q.text} »`);
+    if (gC > 0) credit(ctx.me, gC, 'quete', `Bonus créateur de quête`);
     t.stats.quetes_done++;
     feed('quete', t, `a réussi la quête de ${ctx.me.pseudo}.`);
     return q;
@@ -732,7 +772,8 @@ const H = {
     if (!ok) { m.banned.push(m.taker_id); m.status = 'open'; m.taker_id = null; m.taken_at = null; return m; }
     m.status = 'validated'; m.validated_at = nowIso();
     const t = userById(m.taker_id);
-    credit(t, m.reward, 'mission', `Mission accomplie : « ${m.text} »`);
+    // payé par la maison : 5 000 Pomels par jour au plus pour qui réalise les missions
+    credit(t, houseCap(t, 'm_mission', m.reward, 5000), 'mission', `Mission accomplie : « ${m.text} »`);
     credit(ctx.me, Math.floor(m.reward * 0.75), 'mission', 'Bonus créateur de mission');
     feed('mission', t, `a accompli la mission de ${ctx.me.pseudo}.`);
     return m;
@@ -854,6 +895,7 @@ const H = {
   group_donate: (ctx, { amount }) => {
     const g = DB.groups.find((x) => x.id === ctx.me.group_id); ensure(g, 'Tu n’as pas de groupe.');
     amount = clampInt(amount, 0, 1e8); ensure(amount >= 10, 'Minimum 10 Pomels.');
+    rateLimit(ctx.me, 'donate', 30, 3600e3, 'Doucement : 30 dons par heure au plus.');
     credit(ctx.me, -amount, 'group', `Don à la cagnotte de ${g.name}`);
     g.cagnotte += amount; return groupView(g);
   },
@@ -900,8 +942,8 @@ const H = {
   jardin_get: (ctx) => jardinView(ctx.me),
   jardin_sync: (ctx, { gained = 0, collected = 0 }) => {
     const j = ctx.me.jardin, now = Date.now();
-    const dt = Math.max(1, (now - (j.last_sync || now - 30000)) / 1000);
-    const maxClick = Math.ceil(dt * 16 * (j.upgrades.secondFruit ? 2 : 1)) + 20;
+    const dt = Math.max(0, (now - (j.last_sync || now - 30000)) / 1000);
+    const maxClick = Math.ceil(Math.min(dt, 120) * 16 * (j.upgrades.secondFruit ? 2 : 1)); // pas de bonus fixe par appel
     j.seeds += clampInt(gained, 0, maxClick);
     j.stock = Math.min(stockMax(j), (j.stock || 0) + autoRate(j) * dt / (autoInterval(j) / 1000));
     if (collected) { j.seeds += Math.floor(j.stock); j.stock = 0; }
@@ -919,12 +961,16 @@ const H = {
   jardin_exchange: (ctx, { pomels }) => {
     const j = ctx.me.jardin; pomels = clampInt(pomels, 0, 1e7); ensure(pomels >= 1, 'Montant invalide.');
     ensure(j.seeds >= pomels * 100, 'Pas assez de pépins.');
+    const d = dayKey(), left = 3000 - (ctx.me.earn_day?.day === d ? ctx.me.earn_day.m_verger || 0 : 0);
+    ensure(pomels <= left, left > 0 ? `Échange limité à 3 000 Pomels par jour : il te reste ${left.toLocaleString('fr-FR')} Pomels à échanger aujourd’hui.` : 'Tu as déjà échangé 3 000 Pomels aujourd’hui. Reviens demain !');
+    houseCap(ctx.me, 'm_verger', pomels, 3000);
     j.seeds -= pomels * 100; credit(ctx.me, pomels, 'jardin', `Verger — ${(pomels * 100).toLocaleString('fr-FR')} pépins échangés`);
     return jardinView(ctx.me);
   },
   orchard_get: () => ({ week: DB.week, trees: (DB.orchard.trees || []).filter((t) => t.week === DB.week).map((t) => ({ ...t, author: userById(t.user_id)?.pseudo })) }),
   orchard_plant: (ctx, { x, y }) => {
     const j = ctx.me.jardin; ensure(j.seeds >= 10000, 'Il faut 10 000 pépins pour planter un arbre.');
+    ensure(DB.orchard.trees.filter((t) => t.user_id === ctx.me.id && Date.now() - Date.parse(t.at) < 864e5).length < 50, '50 arbres par jour au plus : reviens demain.');
     j.seeds -= 10000;
     const t = { id: uid('tr'), user_id: ctx.me.id, x: Math.max(0, Math.min(1, +x || Math.random())), y: Math.max(0, Math.min(1, +y || Math.random())), seed: Math.floor(Math.random() * 1e6), week: DB.week, at: nowIso() };
     DB.orchard.trees.push(t);
@@ -940,6 +986,7 @@ const H = {
   },
   pokepom_spend: (ctx, { amount, label }) => {
     amount = clampInt(amount, 0, 1e7); ensure(amount >= 1, 'Montant invalide.');
+    rateLimit(ctx.me, 'pp_spend', 600, 3600e3, 'Doucement : trop d’achats PokePom d’un coup.');
     credit(ctx.me, -amount, 'pokepom', `PokePom — ${String(label || 'achat').slice(0, 60)}`);
     return { balance: ctx.me.balance };
   },
@@ -1002,10 +1049,14 @@ const H = {
   kv_tree: (ctx, { path }) => kvTree(String(path || '')),
   kv_set: (ctx, { key, value, merge }) => {
     key = String(key || '').replace(/\/+$/, '');
+    // clés simples seulement ; sa propre sauvegarde, ou une entrée (jamais la racine) des données partagées
+    ensure(/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/.test(key), 'Écriture interdite.');
     const own = key === 'pommon/' + ctx.me.id || key.startsWith('pommon/' + ctx.me.id + '/');
-    const shared = ['pommon_league', 'pokepom_pvp', 'pokepom_battles'].some((p) => key === p || key.startsWith(p + '/') || key.startsWith(p + '_'));
+    const shared = /^(pommon_league|pokepom_pvp|pokepom_battles)[a-z_]*\//.test(key);
     ensure(own || shared, 'Écriture interdite.');
     ensure(JSON.stringify(value ?? null).length < 400000, 'Donnée trop lourde.');
+    // Données partagées : 200 Ko par entrée et 120 écritures par minute au plus
+    if (shared) { ensure(JSON.stringify(value ?? null).length <= 200000, 'Donnée trop lourde.'); rateLimit(ctx.me, 'kv', 120, 60e3, 'PokePom enregistre trop vite : réessaie dans une minute.'); }
     if (value === null || value === undefined) { Object.keys(DB.kv).forEach((k) => { if (k === key || k.startsWith(key + '/')) delete DB.kv[k]; }); return true; }
     if (merge && value && typeof value === 'object') { const cur = kvTree(key) || {}; Object.keys(DB.kv).forEach((k) => { if (k.startsWith(key + '/')) delete DB.kv[k]; }); DB.kv[key] = { ...(typeof cur === 'object' ? cur : {}), ...value }; return true; }
     Object.keys(DB.kv).forEach((k) => { if (k.startsWith(key + '/')) delete DB.kv[k]; });
@@ -1022,12 +1073,14 @@ const H = {
   },
   carriere_submit: (ctx, { ranked, choices, result, flags, token }) => {
     const d = dayKey();
+    // parties libres : 40 par jour au plus
+    ensure(ranked || DB.carriere.filter((r) => r.day === d && !r.ranked && r.user_id === ctx.me.id).length < 40, '40 parties libres par jour au plus : reviens demain.');
     const reg = ctx.me.carriere_reg || (ctx.me.carriere_reg = { parties: 0, fins: [], badges: [], debloques: [] });
     reg.parties++;
-    const fin = String(result?.fin || '');
-    if (fin && !reg.fins.includes(fin)) reg.fins.push(fin);
+    const fin = String(result?.fin || '').slice(0, 30);
+    if (fin && !reg.fins.includes(fin) && reg.fins.length < 60) reg.fins.push(fin);
     if (fin === 'direction' && !reg.debloques.includes('direction')) reg.debloques.push('direction');
-    (Array.isArray(flags) ? flags : []).slice(0, 200).forEach((f) => { f = String(f).slice(0, 40); if (!reg.badges.includes(f)) reg.badges.push(f); });
+    (Array.isArray(flags) ? flags : []).slice(0, 40).forEach((f) => { if (typeof f !== 'string' || reg.badges.length >= 120) return; f = f.slice(0, 40); if (!reg.badges.includes(f)) reg.badges.push(f); });
     const run = { id: uid('cr'), user_id: ctx.me.id, day: d, ranked: !!ranked, choices: Array.isArray(choices) ? choices.slice(0, 40) : [], ...pickResult(result), at: nowIso() };
     if (run.ranked) {
       ensure(!DB.carriere.some((r) => r.day === d && r.ranked && r.user_id === ctx.me.id), 'Tu as déjà joué la carrière du jour.');
@@ -1054,7 +1107,7 @@ const H = {
   carriere_lb: (ctx, { period = 'week' } = {}) => {
     const wk = weekKey();
     const agg = {};
-    DB.carriere.filter((r) => r.ranked && (period === 'all' || weekKey(new Date(r.day + 'T12:00:00')) === wk))
+    DB.carriere.filter((r) => r.ranked && !userById(r.user_id)?.banned && (period === 'all' || weekKey(new Date(r.day + 'T12:00:00')) === wk))
       .forEach((r) => { const a = agg[r.user_id] || (agg[r.user_id] = { total: 0, best: 0, runs: 0 }); a.total += r.score; a.best = Math.max(a.best, r.score); a.runs++; });
     return Object.entries(agg).map(([id, a]) => ({ ...pub(userById(id)), ...a })).sort((a, b) => b.total - a.total).slice(0, 30);
   },
@@ -1166,7 +1219,7 @@ function duelTick() {
     if (Date.now() - Date.parse(d.created_at) > 864e5) { d.status = 'expired'; if (d.stake) credit(userById(d.from_id), d.stake, 'duel', 'Défi expiré — mise rendue'); return; }
     if (d.botAt && Date.now() > d.botAt) {
       d.botAt = null;
-      if (Math.random() < 0.5) { const t = userById(d.to_id); d.status = 'won'; d.best = d.target + 1 + Math.floor(d.target * 0.1); d.done_at = nowIso(); notify(d.from_id, 'defi', `${t.pseudo} a relevé ton défi : ${d.best.toLocaleString('fr-FR')} contre ${d.target.toLocaleString('fr-FR')}.`, '#/accueil'); feed('defi', t, `a relevé le défi de ${userById(d.from_id).pseudo} à ${GAMES[d.game].name} (${d.best.toLocaleString('fr-FR')}).`); }
+      if (Math.random() < 0.5) { const t = userById(d.to_id); d.status = 'won'; d.best = Math.min(GAMES[d.game].max || Infinity, d.target + 1 + Math.floor(d.target * (GAMES[d.game].timeBase ? 0.02 : 0.1))); d.done_at = nowIso(); notify(d.from_id, 'defi', `${t.pseudo} a relevé ton défi : ${d.best.toLocaleString('fr-FR')} contre ${d.target.toLocaleString('fr-FR')}.`, '#/accueil'); feed('defi', t, `a relevé le défi de ${userById(d.from_id).pseudo} à ${GAMES[d.game].name} (${d.best.toLocaleString('fr-FR')}).`); }
     }
   });
 }
@@ -1174,7 +1227,8 @@ function duelCheck(u, game, score) {
   duelTick();
   (DB.duels || []).filter((d) => d.to_id === u.id && d.game === game && d.status === 'open' && score > d.target).forEach((d) => {
     d.status = 'won'; d.best = score; d.done_at = nowIso();
-    credit(u, 150 + d.stake * 2, 'duel', 'Défi relevé');
+    // la mise revient au gagnant ; la prime de la maison (150 + la mise) est plafonnée à 3 000 par jour
+    credit(u, d.stake + houseCap(u, 'm_defi', 150 + d.stake, 3000), 'duel', 'Défi relevé');
     notify(d.from_id, 'defi', `${u.pseudo} a relevé ton défi : ${score.toLocaleString('fr-FR')} contre ${d.target.toLocaleString('fr-FR')}.`, '#/accueil');
     feed('defi', u, `a relevé le défi de ${userById(d.from_id).pseudo} à ${GAMES[game].name} (${score.toLocaleString('fr-FR')}).`);
   });
@@ -1188,16 +1242,39 @@ function s3Apply(u, pseudo, a) {
   feed('veteran', u, 'a relié son compte de la saison 3. Un vétéran est de retour.');
 }
 function adminOnly(me) { ensure(me.is_admin, 'Réservé aux admins.'); }
+// Vrai si t est un admin dont le compte est plus ancien que celui de me (protège le premier admin)
+function senior(t, me) { return !!t.is_admin && (t.created_at < me.created_at || (t.created_at === me.created_at && t.id < me.id)); }
+// Anti-flood : au plus max actions « key » sur winMs millisecondes
+function rateLimit(u, key, max, winMs, msg) {
+  DB.rl = DB.rl || {}; const k = u.id + ':' + key, now = Date.now();
+  const list = (DB.rl[k] || []).filter((t) => now - t < winMs);
+  ensure(list.length < max, msg);
+  list.push(now); DB.rl[k] = list;
+}
+// Virements entre joueurs : 10 000 envoyés et 20 000 reçus par jour au plus
+function p2p(from, to, amount) {
+  const d = dayKey();
+  [from, to].forEach((x) => { if (!x.earn_day || x.earn_day.day !== d) x.earn_day = { day: d }; });
+  const o = from.earn_day.p2p_out || 0, i = to.earn_day.p2p_in || 0;
+  ensure(o + amount <= 10000, `Virements limités à 10 000 Pomels envoyés par jour : il te reste ${Math.max(0, 10000 - o).toLocaleString('fr-FR')} Pomels à envoyer aujourd’hui.`);
+  ensure(i + amount <= 20000, `Ce joueur ne peut plus recevoir que ${Math.max(0, 20000 - i).toLocaleString('fr-FR')} Pomels aujourd’hui (20 000 par jour au plus).`);
+  from.earn_day.p2p_out = o + amount; to.earn_day.p2p_in = i + amount;
+}
 function adminLog(me, target, action, detail = null) { DB.adminLog = DB.adminLog || []; DB.adminLog.unshift({ action, detail, at: nowIso(), admin_id: me.id, target_id: target?.id || null }); DB.adminLog.length = Math.min(DB.adminLog.length, 300); }
 function flag(u, game, score, secs, reason) { DB.flags = DB.flags || []; DB.flags.unshift({ id: (DB.flags[0]?.id || 0) + 1, user_id: u.id, game, score, secs, reason, at: nowIso() }); DB.flags.length = Math.min(DB.flags.length, 300); }
-const SCORE_RATE = { snake: 2.5, rer: 1.6, flappy: 1.2, tetris: 1.2, g2048: 260 };
+const SCORE_RATE = { snake: 2.5, rer: 1.6, flappy: 1.2, tetris: 1.2, g2048: 260, drive: 300, drivedefi: 300 };
 function sessionCheck(u, game, token, score, min = 0) {
   const t = (DB.sessions || []).find((x) => x.id === token && x.user_id === u.id);
   if (!t || t.game !== game) { flag(u, game, score, null, 'partie inconnue'); return 'Partie inconnue : relance le jeu.'; }
   if (t.used) { flag(u, game, score, null, 'partie déjà envoyée'); return 'Ce score a déjà été envoyé.'; }
   t.used = true;
   const secs = Math.max(0, Math.round((Date.now() - Date.parse(t.started_at)) / 1000));
-  if (secs < min || (game !== 'carriere' && score > (SCORE_RATE[game] || 5) * secs + (game === 'g2048' ? 400 : 4))) { flag(u, game, score, secs, 'trop rapide'); return 'Score refusé : il ne colle pas à la durée de la partie.'; }
+  // Snake : grille 20 × 20, 400 fruits au plus
+  if (game === 'snake' && score > 400) { flag(u, game, score, secs, 'au-delà du maximum'); return 'Score refusé : impossible sur cette grille.'; }
+  // Une partie compte au plus 2 heures
+  if (secs < min || (game !== 'carriere' && score > (SCORE_RATE[game] || 5) * Math.min(secs, 7200) + (game === 'g2048' ? 400 : 4))) { flag(u, game, score, secs, 'trop rapide'); return 'Score refusé : il ne colle pas à la durée de la partie.'; }
+  // Accepté mais très élevé (plus de 20 minutes sans faute au rythme maximum) : signalé aux admins
+  if (game !== 'carriere' && score > (SCORE_RATE[game] || 5) * 1200 + 400) flag(u, game, score, secs, 'à vérifier : score très élevé');
   return null;
 }
 function notify(userId, kind, text, link = null) {
@@ -1330,7 +1407,7 @@ function seed() {
     const t = titles[Math.floor(r() * titles.length)]; u.owned.push(t.id); u.equip.title = t.id;
     if (i % 3 === 0) { const n2 = ['n_zest', 'n_flesh', 'n_leaf', 'n_peel'][i % 4]; u.owned.push(n2); u.equip.name = n2; }
     if (i % 4 === 1) { u.owned.push('b_segments'); u.equip.banner = 'b_segments'; }
-    for (const g of Object.keys(GAMES)) if (r() > 0.3) { const best = Math.floor(({ snake: 40, rer: 60, flappy: 25, tetris: 30, g2048: 9000 })[g] * (0.2 + r())); u.scores[g] = { best, week: db.week, week_best: Math.floor(best * (0.4 + r() * 0.6)) }; }
+    for (const g of Object.keys(GAMES)) if (r() > 0.3) { const best = GAMES[g].timeBase ? Math.floor(4000 + r() * 2600) : Math.floor(({ snake: 40, rer: 60, flappy: 25, tetris: 30, g2048: 9000 })[g] * (0.2 + r())); u.scores[g] = { best, week: db.week, week_best: Math.floor(best * (0.4 + r() * 0.6)) }; }
     u.team = TEAM_IDS[i % 4];
     u.conquete.captures = Math.floor(r() * 6);
     db.users[u.id] = u;
@@ -1410,7 +1487,7 @@ export const demoServer = {
   async signUp({ pseudo, password }) {
     load();
     pseudo = String(pseudo || '').trim();
-    if (!/^[\p{L}\p{N}_.\- ]{3,20}$/u.test(pseudo)) err('Pseudo : 3 à 20 caractères (lettres, chiffres, _ . -).');
+    if (!/^[A-Za-z0-9À-ÖØ-öø-ÿŒœŸ_.\- ]{3,20}$/u.test(pseudo)) err('Pseudo : 3 à 20 caractères (lettres, accents compris, chiffres, espace, _ . -).');
     if (String(password || '').length < 6) err('Mot de passe : 6 caractères minimum.');
     if (Object.values(DB.users).some((u) => u.pseudo.toLowerCase() === pseudo.toLowerCase())) err('Ce pseudo est déjà pris.');
     const u = newUser(pseudo, await hash(password));

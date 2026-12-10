@@ -21,7 +21,7 @@ export function badgeHtml(p, size = 16) {
 // Pseudo cliquable avec style
 export function nameHtml(p, { link = true, badge = true, cls = '' } = {}) {
   if (!p) return '<span class="muted">—</span>';
-  const mood = p.status && p.status.emoji ? `<span class="pmood" title="${esc(p.status.text || 'Humeur du jour')}">${p.status.emoji}</span>` : '';
+  const mood = p.status && p.status.emoji ? `<span class="pmood" title="${esc(p.status.text || 'Humeur du jour')}">${esc(p.status.emoji)}</span>` : '';
   const inner = `<span class="pname ${nameClass(p)} ${cls}" data-text="${esc(p.pseudo)}">${esc(p.pseudo)}</span>${badge ? badgeHtml(p) : ''}${mood}`;
   return link ? `<a class="plink" href="#/joueur/${esc(p.id)}">${inner}</a>` : `<span class="plink">${inner}</span>`;
 }

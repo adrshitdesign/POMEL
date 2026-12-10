@@ -7,6 +7,7 @@
 import { api } from '../api/index.js';
 import { store, refreshMe } from '../lib/store.js';
 import { esc } from '../lib/dom.js';
+import { cleanForeign } from '../lib/foreign.js';
 import { toast, confirmBox } from '../lib/ui.js';
 import { dayKey } from '../lib/fmt.js';
 import { icon } from '../lib/icons.js';
@@ -31,8 +32,12 @@ function installCompat() {
   window.renderHomePvp = () => {};
   window.distributeReliably = async () => {}; // les primes hebdo PvP seront versées par le serveur
   window.showToast = (msg) => toast(esc(String(msg)), { ico: 'pokepom' });
-  window.pmS4Api = (fn, args) => api.call(fn, args || {});
-  window.dbGet = (path) => api.call('kv_tree', { path });
+  // Ce qui vient des autres joueurs (PvP, ligue, combats, échanges) est nettoyé avant
+  // d'arriver au jeu ; seule ta propre sauvegarde est lue telle quelle.
+  const mine = 'pommon/' + me.id;
+  const own = (path) => { const p = String(path || '').replace(/\/+$/, ''); return p === mine || p.startsWith(mine + '/'); };
+  window.pmS4Api = async (fn, args) => cleanForeign(await api.call(fn, args || {}));
+  window.dbGet = async (path) => { const v = await api.call('kv_tree', { path }); return own(path) ? v : cleanForeign(v); };
   window.dbSet = (path, value) => api.call('kv_set', { key: path, value: JSON.parse(JSON.stringify(value ?? null)) });
   window.dbSetStrict = window.dbSet;
   window.dbDelete = (path) => api.call('kv_set', { key: path, value: null });

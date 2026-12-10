@@ -5,7 +5,7 @@ import { act, store } from '../lib/store.js';
 import { api } from '../api/index.js';
 import { bus, toast, modal } from '../lib/ui.js';
 import { avatarHtml, nameHtml, titleHtml, titlesHtml, bannerClass, badgeHtml, showcaseHtml } from '../lib/people.js';
-import { GAMES } from '../data/catalog.js';
+import { GAMES, scoreLabel } from '../data/catalog.js';
 import { timeAgo } from '../lib/fmt.js';
 import { openAvatarEditor } from '../lib/avatar-editor.js';
 import { offerS3 } from './login.js';
@@ -52,7 +52,7 @@ export default {
         <section class="card pad-lg stack" style="--gap:14px">
           <div class="row-between"><div class="stack" style="--gap:4px"><span class="label">Ma vitrine</span><span class="muted small">Trois objets que tout le monde voit sur ton profil.</span></div><button class="btn btn-ghost btn-sm" data-editshow ${items.length ? '' : 'disabled'}>${icon('edit')}Choisir</button></div>
           ${showcaseHtml(me, SHOP_BY_ID) || `<p class="muted small">${items.length ? 'Rien en vitrine pour l’instant.' : 'Achète ou gagne des objets pour remplir ta vitrine.'}</p>`}
-          ${me.last_game ? `<span class="mono xsmall muted">DERNIÈRE PARTIE : ${esc(GAMES[me.last_game.game]?.name || me.last_game.game).toUpperCase()} · ${nf(me.last_game.score)} ${esc(GAMES[me.last_game.game]?.unit || '').toUpperCase()} · ${timeAgo(me.last_game.at).toUpperCase()}</span>` : ''}
+          ${me.last_game ? `<span class="mono xsmall muted">DERNIÈRE PARTIE : ${esc(GAMES[me.last_game.game]?.name || me.last_game.game).toUpperCase()} · ${esc(scoreLabel(me.last_game.game, me.last_game.score)).toUpperCase()} · ${timeAgo(me.last_game.at).toUpperCase()}</span>` : ''}
         </section>
 
         ${me.s3 ? `<section class="card row-between"><div class="stack" style="--gap:4px"><span class="label">Saison 3</span><b>Compte relié : ${esc(me.s3.pseudo)}</b></div><a class="btn btn-ghost" href="#/wrapped/s3">${icon('wrapped')}Mon Wrapped S3</a></section>`

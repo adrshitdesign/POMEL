@@ -209,6 +209,25 @@ export const SHOP = [
   { id: 'v_s3_top10', type: 'title', name: 'Top 10 All Star', price: 0, hidden: true },
   { id: 'v_s3_podium', type: 'title', name: 'Podium All Star', price: 0, hidden: true },
   { id: 'v_s3_champion', type: 'title', name: 'Champion·ne All Star', price: 0, hidden: true },
+  // ── Garage Pomel Drive (achats dans le garage du jeu, pas dans la boutique) ──
+  // Peintures : purement esthétiques, valables sur toutes les voitures
+  { id: 'car_p_noir', type: 'car', cat: 'paint', value: '#1C1D24', name: 'Peinture Noir mat', price: 2000 },
+  { id: 'car_p_blanc', type: 'car', cat: 'paint', value: '#ECE8DF', name: 'Peinture Blanc nacré', price: 2000 },
+  { id: 'car_p_violet', type: 'car', cat: 'paint', value: '#8B5CF6', name: 'Peinture Violet néon', price: 4000 },
+  { id: 'car_p_cyan', type: 'car', cat: 'paint', value: '#22D3EE', name: 'Peinture Cyan', price: 4000 },
+  { id: 'car_p_chrome', type: 'car', cat: 'paint', value: '#C3CAD2', name: 'Peinture Chrome', price: 8000 },
+  { id: 'car_p_or', type: 'car', cat: 'paint', value: '#E8B923', name: 'Peinture Or', price: 12000 },
+  // Voitures par rang (D offerte, puis C → S) : il faut celle du rang d'avant (req) et un « permis » :
+  // un meilleur score Drive (timeBase − chrono d'un tour en centièmes) d'au moins reqScore :
+  // permis C en 1:30, B en 1:15, A en 1:10, S en 1:05.
+  { id: 'car_m_familiale', type: 'car', cat: 'model', car: 'familiale', name: 'Berline Familiale (rang C)', price: 3000, reqGame: 'drive', reqScore: 3000 },
+  { id: 'car_m_compacte', type: 'car', cat: 'model', car: 'compacte', name: 'Compacte ST (rang B)', price: 10000, req: 'car_m_familiale', reqGame: 'drive', reqScore: 4500 },
+  { id: 'car_m_limousine', type: 'car', cat: 'model', car: 'limousine', name: 'Limousine (rang A)', price: 25000, req: 'car_m_compacte', reqGame: 'drive', reqScore: 5000 },
+  { id: 'car_m_jdm', type: 'car', cat: 'model', car: 'jdm', name: 'Berline JDM (rang S)', price: 60000, req: 'car_m_limousine', reqGame: 'drive', reqScore: 5500 },
+  // Kits de préparation : points de réglage du garage (2 au départ, puis 4, 6, 8)
+  { id: 'car_kit_1', type: 'car', cat: 'kit', name: 'Kit Rue', price: 2000 },
+  { id: 'car_kit_2', type: 'car', cat: 'kit', name: 'Kit Sport', price: 6000, req: 'car_kit_1' },
+  { id: 'car_kit_3', type: 'car', cat: 'kit', name: 'Kit Course', price: 15000, req: 'car_kit_2' },
 ];
 // Titres vétérans selon le classement S3 (rang max → titres)
 export const S3_RANK_TITLES = [[1, 'v_s3_champion'], [3, 'v_s3_podium'], [10, 'v_s3_top10']];
@@ -243,7 +262,24 @@ export const GAMES = {
   flappy: { name: 'Flappy Pomel', icon: 'bird', unit: 'quais', perPoint: 3, cap: 5000 },
   tetris: { name: 'Tetris', icon: 'blocks', unit: 'lignes', perPoint: 12, cap: 5000 },
   g2048: { name: '2048', icon: 'grid2048', unit: 'points', perPoint: 0.05, cap: 5000 },
+  // Pomel Drive (nouveauté « drive » de la feuille de route) : contre-la-montre en 1 tour, score = timeBase − chrono
+  // en centièmes (plus c'est haut, plus c'est rapide). timeBase 12 000 = 2 min ; max 9 000 = pas de tour sous 30 s
+  // (le serveur en déduit aussi la durée minimale d'une partie).
+  drive: { name: 'Pomel Drive', icon: 'car', unit: 'chrono', perPoint: 0.03, cap: 5000, timeBase: 12000, max: 9000, feature: 'drive' },
+  // Défi du jour : même circuit et même voiture pour tout le monde, classement du jour à part
+  drivedefi: { name: 'Drive · défi du jour', icon: 'car', unit: 'chrono', perPoint: 0.018, cap: 2000, timeBase: 12000, max: 9000, feature: 'drive' },
 };
+// Page de chaque jeu (#/…)
+export const GAME_ROUTE = { snake: 'serpent', rer: 'rer-runner', flappy: 'flappy', tetris: 'tetris', g2048: 'jeu-2048', drive: 'pomel-drive', drivedefi: 'pomel-drive-defi' };
+// Affichage d'un score : chrono pour les contre-la-montre (« 2:58,40 »), nombre pour les autres
+export function scoreText(game, score) {
+  const g = GAMES[game];
+  if (!g?.timeBase) return Math.round(score || 0).toLocaleString('fr-FR');
+  const cs = Math.max(0, g.timeBase - (score || 0));
+  return `${Math.floor(cs / 6000)}:${String(Math.floor(cs / 100) % 60).padStart(2, '0')},${String(cs % 100).padStart(2, '0')}`;
+}
+// Score avec son unité (« 12 fruits », « 2:58,40 »)
+export const scoreLabel = (game, score) => (GAMES[game]?.timeBase ? scoreText(game, score) : `${Math.round(score || 0).toLocaleString('fr-FR')} ${GAMES[game]?.unit || ''}`);
 export const WEEKLY_PRIZES = [2000, 1500, 1000];
 export const WEEKLY_CONSOLATION = 500;
 export const gameReward = (game, score) => Math.max(0, Math.floor((GAMES[game]?.perPoint || 0) * score));

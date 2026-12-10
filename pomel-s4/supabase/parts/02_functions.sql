@@ -109,6 +109,48 @@ begin
   update profiles set earn_day = e where id = u;
   return give;
 end $$;
+-- Pomels « offerts par la maison » hors jeux (défis, quêtes, paris, Verger) : plafond par jour et par joueur.
+-- Sans lui, deux comptes qui s'entendent (ou un script) fabriqueraient des Pomels à l'infini.
+-- Renvoie la part accordée (0 si le plafond du jour est atteint).
+create or replace function _house_cap(u uuid, p_key text, p_amount bigint, p_cap bigint) returns bigint language plpgsql as $$
+declare e jsonb; already bigint; give bigint;
+begin
+  if coalesce(p_amount, 0) <= 0 then return 0; end if;
+  select earn_day into e from profiles where id = u for update;
+  if coalesce(e ->> 'day', '') <> _day()::text then e := jsonb_build_object('day', _day()::text); end if;
+  already := coalesce((e ->> p_key)::bigint, 0);
+  give := greatest(0, least(p_amount, p_cap - already));
+  update profiles set earn_day = jsonb_set(e, array[p_key], to_jsonb(already + give)) where id = u;
+  return give;
+end $$;
+-- Anti-flood : au plus p_max actions « p_key » par joueur sur la durée p_win (un script qui insiste ne remplit pas la base)
+create or replace function _rl(u uuid, p_key text, p_max int, p_win interval, p_msg text) returns void language plpgsql as $$
+begin
+  if (select count(*) from rl where user_id = u and k = p_key and at > now() - p_win) >= p_max then perform _err(p_msg); end if;
+  insert into rl (user_id, k) values (u, p_key);
+  if random() < 0.02 then delete from rl where user_id = u and at < now() - interval '2 days'; end if;
+end $$;
+-- Virements entre joueurs : 10 000 Pomels envoyés et 20 000 reçus par jour au plus.
+-- Sinon des comptes secondaires (bonus de bienvenue, séries, roulette…) videraient tout vers un seul compte.
+create or replace function _p2p(p_from uuid, p_to uuid, p_amount bigint) returns void language plpgsql as $$
+declare d text := _day()::text; ef jsonb; et jsonb; o bigint; i bigint;
+begin
+  perform 1 from profiles where id in (p_from, p_to) order by id for update;
+  select earn_day into ef from profiles where id = p_from;
+  select earn_day into et from profiles where id = p_to;
+  if coalesce(ef ->> 'day', '') <> d then ef := jsonb_build_object('day', d); end if;
+  if coalesce(et ->> 'day', '') <> d then et := jsonb_build_object('day', d); end if;
+  o := coalesce((ef ->> 'p2p_out')::bigint, 0);
+  i := coalesce((et ->> 'p2p_in')::bigint, 0);
+  if o + p_amount > 10000 then
+    perform _err('Virements limités à 10 000 Pomels envoyés par jour : il te reste ' || _nf(greatest(0, 10000 - o)) || ' Pomels à envoyer aujourd’hui.');
+  end if;
+  if i + p_amount > 20000 then
+    perform _err('Ce joueur ne peut plus recevoir que ' || _nf(greatest(0, 20000 - i)) || ' Pomels aujourd’hui (20 000 par jour au plus).');
+  end if;
+  update profiles set earn_day = jsonb_set(ef, '{p2p_out}', to_jsonb(o + p_amount)) where id = p_from;
+  update profiles set earn_day = jsonb_set(et, '{p2p_in}', to_jsonb(i + p_amount)) where id = p_to;
+end $$;
 
 -- ── Battle Pass ─────────────────────────────────────────────────
 create or replace function _bp_threshold(g text, palier int) returns int language sql immutable as $$
@@ -203,19 +245,22 @@ create or replace function _tick() returns void language plpgsql as $$
 declare prev text; wk text := _week(); g record; r record; i int;
 begin
   select value #>> '{}' into prev from meta where key = 'week';
+  -- Changement de semaine : on relit sous verrou, sinon deux requêtes simultanées paieraient deux fois les primes
+  if prev is distinct from wk then select value #>> '{}' into prev from meta where key = 'week' for update; end if;
   if prev is distinct from wk then
     insert into meta (key, value) values ('week', to_jsonb(wk)) on conflict (key) do update set value = excluded.value;
     if prev is not null then
       for g in select * from games loop
         i := 0;
-        for r in select id from profiles where scores -> g.id ->> 'week' = prev and (scores -> g.id ->> 'week_best')::bigint > 0
+        -- Les comptes suspendus (tricheurs) ne touchent pas de prime
+        for r in select id from profiles where not banned and scores -> g.id ->> 'week' = prev and (scores -> g.id ->> 'week_best')::bigint > 0
                  order by (scores -> g.id ->> 'week_best')::bigint desc loop
           i := i + 1;
           perform _credit(r.id, case i when 1 then 2000 when 2 then 1500 when 3 then 1000 else 500 end, 'weekly', 'Classement hebdo ' || g.name || ' — #' || i);
         end loop;
       end loop;
       i := 0;
-      for r in select user_id, count(*) n from orchard_trees where week = prev group by user_id order by count(*) desc loop
+      for r in select t.user_id, count(*) n from orchard_trees t join profiles p on p.id = t.user_id where t.week = prev and not p.banned group by t.user_id order by count(*) desc loop
         i := i + 1;
         perform _credit(r.user_id, case i when 1 then 2000 when 2 then 1500 when 3 then 1000 else 500 end, 'weekly', 'Verger — #' || i || ' (' || r.n || ' arbres)');
       end loop;
@@ -231,9 +276,16 @@ create or replace function pseudo_available(p_pseudo text) returns boolean langu
 $$;
 
 create or replace function _on_signup() returns trigger language plpgsql security definer set search_path = public as $$
-declare ps text := trim(coalesce(new.raw_user_meta_data ->> 'pseudo', ''));
+declare ps text := trim(coalesce(new.raw_user_meta_data ->> 'pseudo', '')); em text := coalesce(to_jsonb(new) ->> 'email', '');
 begin
-  if ps !~ '^[[:alnum:]_. -]{3,20}$' then raise exception 'Pseudo invalide.'; end if;
+  -- Lettres latines (accents compris), chiffres, espace, _ . - : pas de lettres cyrilliques ou grecques qui imitent un pseudo (« Аdr »)
+  if ps !~ '^[A-Za-z0-9À-ÖØ-öø-ÿŒœŸ_. -]{3,20}$' then raise exception 'Pseudo invalide.'; end if;
+  -- Le site fabrique l'adresse de connexion à partir du pseudo. Un compte créé en direct avec une autre adresse,
+  -- ou sans adresse (connexion anonyme), est refusé : pas de comptes « fantômes » à 2 500 Pomels.
+  if to_jsonb(new) ? 'email' and (em !~ '^p[0-9a-f]+@joueurs\.pomel\.app$'
+     or (ps ~ '^[ -~]+$' and em <> 'p' || left(encode(convert_to(lower(ps), 'UTF8'), 'hex'), 56) || '@joueurs.pomel.app')) then
+    raise exception 'Inscription refusée.';
+  end if;
   insert into profiles (id, pseudo) values (new.id, ps);
   perform _credit(new.id, 2500, 'welcome', 'Bienvenue dans la saison 4');
   perform _feed('join', new.id, 'vient d’arriver sur Pomel.');
@@ -391,6 +443,10 @@ begin
   select * into r from profiles where id = p_to;
   if r.id is null or r.id = u then perform _err('Destinataire introuvable.'); end if;
   if p_amount is null or p_amount < 1 then perform _err('Montant invalide.'); end if;
+  -- (le solde est revérifié au débit ; ce test d'abord donne le bon message à qui n'a pas assez)
+  if (select balance from profiles where id = u) < p_amount then perform _err('Solde insuffisant : il te faut ' || _nf(p_amount) || ' Pomels.'); end if;
+  perform _rl(u, 'transfer', 20, interval '1 hour', 'Doucement : 20 virements par heure au plus.');
+  perform _p2p(u, r.id, p_amount);
   select pseudo into me_ps from profiles where id = u;
   b := _credit(u, -p_amount, 'transfer', 'Virement à ' || r.pseudo || n);
   perform _credit(r.id, p_amount, 'transfer', 'Virement de ' || me_ps || n);
@@ -409,6 +465,13 @@ begin
   select * into it from catalog where id = p_id;
   if it.id is null or it.hidden then perform _err('Objet introuvable.'); end if;
   if exists (select 1 from profiles where id = u and owned @> jsonb_build_array(p_id)) then perform _err('Tu possèdes déjà cet objet.'); end if;
+  if it.type = 'car' then perform _need('drive'); end if;
+  if it.req is not null and not exists (select 1 from profiles where id = u and owned @> jsonb_build_array(it.req)) then
+    perform _err('Il te faut d’abord « ' || coalesce((select name from catalog where id = it.req), it.req) || ' ».');
+  end if;
+  if it.req_game is not null and coalesce((select (scores -> it.req_game ->> 'best')::bigint from profiles where id = u), 0) < it.req_score then
+    perform _err('Permis requis : ' || (select name from games where id = it.req_game) || ' en ' || _score_txt(it.req_game, it.req_score) || ' ou mieux.');
+  end if;
   perform _credit(u, -(ceil(it.price * greatest(0.1, least(5, coalesce((_eco() ->> 'shop')::numeric, 1))) / 50) * 50)::bigint, 'shop', 'Boutique — ' || it.name);
   update profiles set owned = owned || jsonb_build_array(p_id) where id = u;
   if it.price >= 50000 then perform _feed('shop', u, 's’est offert « ' || it.name || ' ».'); end if;
@@ -421,14 +484,37 @@ declare u uuid := _uid(); t uuid;
 begin
   perform _live();
   if p_game <> 'carriere' and not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
+  if (select feature from games where id = p_game) is not null then perform _need((select feature from games where id = p_game)); end if;
   delete from game_sessions where user_id = u and started_at < now() - interval '1 day';
+  -- Au plus une partie par seconde en moyenne : évite qu'un script remplisse la base
+  if (select count(*) from game_sessions where user_id = u and started_at > now() - interval '1 minute') >= 60 then
+    perform _err('Doucement : trop de parties lancées d’un coup. Réessaie dans une minute.');
+  end if;
   insert into game_sessions (user_id, game) values (u, p_game) returning id into t;
   return jsonb_build_object('token', t);
 end $$;
 -- Rythme maximum crédible par jeu (points par seconde), avec une petite marge au démarrage
+-- (Drive : score = base − chrono ; un tour prend au moins 30 s, d'où 9 000 au plus en 30 s)
 create or replace function _score_rate(p_game text) returns numeric language sql immutable as $$
-  select case p_game when 'snake' then 2.5 when 'rer' then 1.6 when 'flappy' then 1.2 when 'tetris' then 1.2 when 'g2048' then 260 else 5 end
+  select case p_game when 'snake' then 2.5 when 'rer' then 1.6 when 'flappy' then 1.2 when 'tetris' then 1.2 when 'g2048' then 260 when 'drive' then 300 when 'drivedefi' then 300 else 5 end
 $$;
+-- Score lisible : chrono « 2:58,40 » pour les contre-la-montre, « 1 234 fruits » sinon
+create or replace function _score_txt(p_game text, p_score bigint) returns text language plpgsql stable as $$
+declare g games; cs bigint;
+begin
+  select * into g from games where id = p_game;
+  if g.time_base is null then return _nf(p_score) || coalesce(' ' || g.unit, ''); end if;
+  cs := greatest(0, g.time_base - p_score);
+  return (cs / 6000) || ':' || lpad(((cs / 100) % 60)::text, 2, '0') || ',' || lpad((cs % 100)::text, 2, '0');
+end $$;
+-- Au plus 30 signalements anti-triche par joueur et par heure : un script qui insiste ne remplit pas la base
+create or replace function _flag_limit() returns trigger language plpgsql as $$
+begin
+  if (select count(*) from cheat_flags where user_id = new.user_id and at > now() - interval '1 hour') >= 30 then return null; end if;
+  return new;
+end $$;
+drop trigger if exists cheat_flags_limit on cheat_flags;
+create trigger cheat_flags_limit before insert on cheat_flags for each row execute function _flag_limit();
 create or replace function _session_check(u uuid, p_game text, p_token uuid, p_score bigint, p_min int default 0) returns text language plpgsql security definer set search_path = public as $$
 declare gs game_sessions; secs int;
 begin
@@ -443,9 +529,20 @@ begin
   end if;
   secs := greatest(0, extract(epoch from now() - gs.started_at)::int);
   update game_sessions set used = true where id = gs.id;
-  if secs < p_min or (p_game <> 'carriere' and p_score > _score_rate(p_game) * secs + case when p_game = 'g2048' then 400 else 4 end) then
+  -- Snake : la grille fait 20 × 20, on ne peut pas manger plus de 400 fruits
+  if p_game = 'snake' and p_score > 400 then
+    insert into cheat_flags (user_id, game, score, secs, reason) values (u, p_game, p_score, secs, 'au-delà du maximum');
+    return 'Score refusé : impossible sur cette grille.';
+  end if;
+  -- Une partie compte au plus 2 heures : lancer une partie, attendre une nuit puis envoyer un score énorme ne marche plus
+  if secs < p_min or (p_game <> 'carriere' and p_score > _score_rate(p_game) * least(secs, 7200) + case when p_game = 'g2048' then 400 else 4 end) then
     insert into cheat_flags (user_id, game, score, secs, reason) values (u, p_game, p_score, secs, 'trop rapide');
     return 'Score refusé : il ne colle pas à la durée de la partie.';
+  end if;
+  -- Score accepté, mais il faut plus de 20 minutes de jeu sans faute au rythme maximum pour l'atteindre :
+  -- signalé dans l'onglet Triche pour qu'un admin vérifie (et efface les scores si besoin)
+  if p_game <> 'carriere' and p_score > _score_rate(p_game) * 1200 + 400 then
+    insert into cheat_flags (user_id, game, score, secs, reason) values (u, p_game, p_score, secs, 'à vérifier : score très élevé');
   end if;
   return null;
 end $$;
@@ -475,13 +572,14 @@ begin
   perform _live();
   if p_to is null or p_to = u or not exists (select 1 from profiles where id = p_to) then perform _err('Choisis un·e collègue.'); end if;
   if not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
+  if (select feature from games where id = p_game) is not null then perform _need((select feature from games where id = p_game)); end if;
   best := coalesce((select (scores -> p_game ->> 'best')::bigint from profiles where id = u), 0);
   if best <= 0 then perform _err('Fais d’abord un score à ce jeu.'); end if;
   p_stake := greatest(0, least(coalesce(p_stake, 0), 2000));
   if (select count(*) from duels where from_id = u and status = 'open') >= 3 then perform _err('Trois défis en cours au maximum.'); end if;
   if p_stake > 0 then perform _credit(u, -p_stake, 'duel', 'Défi lancé — mise'); end if;
   insert into duels (from_id, to_id, game, target, stake) values (u, p_to, p_game, best, p_stake) returning * into d;
-  perform _notify(p_to, 'defi', (select pseudo from profiles where id = u) || ' te défie : bats ' || _nf(best) || ' à ' || (select name from games where id = p_game) || ' d’ici demain.', '#/' || case p_game when 'g2048' then 'jeu-2048' when 'rer' then 'rer-runner' when 'snake' then 'serpent' else p_game end);
+  perform _notify(p_to, 'defi', (select pseudo from profiles where id = u) || ' te défie : bats ' || _score_txt(p_game, best) || ' à ' || (select name from games where id = p_game) || ' d’ici demain.', '#/' || case p_game when 'g2048' then 'jeu-2048' when 'rer' then 'rer-runner' when 'snake' then 'serpent' when 'drive' then 'pomel-drive' when 'drivedefi' then 'pomel-drive-defi' else p_game end);
   return jsonb_build_object('id', d.id, 'target', best);
 end $$;
 create or replace function _duel_check(u uuid, p_game text, p_score bigint) returns void language plpgsql security definer set search_path = public as $$
@@ -494,7 +592,9 @@ begin
   end loop;
   for d in select * from duels where to_id = u and game = p_game and status = 'open' and p_score > target for update loop
     update duels set status = 'won', done_at = now(), best = p_score where id = d.id;
-    perform _credit(u, 150 + d.stake * 2, 'duel', 'Défi relevé');
+    -- La mise du lanceur revient au gagnant ; la prime payée par la maison (150 + la mise) est plafonnée
+    -- à 3 000 Pomels par jour, sinon deux comptes complices se feraient des Pomels à volonté
+    perform _credit(u, d.stake + _house_cap(u, 'm_defi', 150 + d.stake, 3000), 'duel', 'Défi relevé');
     perform _notify(d.from_id, 'defi', (select pseudo from profiles where id = u) || ' a relevé ton défi : ' || _nf(p_score) || ' contre ' || _nf(d.target) || '.', '#/accueil');
     perform _feed('defi', u, 'a relevé le défi de ' || (select pseudo from profiles where id = d.from_id) || ' à ' || (select name from games where id = p_game) || ' (' || _nf(p_score) || ').');
   end loop;
@@ -511,13 +611,19 @@ begin
   select * into g from games where id = p_game;
   if g.id is null then perform _err('Jeu inconnu.'); end if;
   p_score := greatest(0, least(coalesce(p_score, 0), 10000000));
-  bad := _session_check(u, p_game, p_token, p_score);
+  if g.max_score is not null and p_score > g.max_score then
+    insert into cheat_flags (user_id, game, score, reason) values (u, p_game, p_score, 'au-delà du maximum');
+    return jsonb_build_object('error', 'Score refusé : impossible sur ce circuit.');
+  end if;
+  bad := _session_check(u, p_game, p_token, p_score, case when g.time_base is not null then 30 else 0 end); -- Drive : un tour, 30 s au moins
   if bad is not null then return jsonb_build_object('error', bad); end if;
   select scores into s from profiles where id = u for update;
   sc := coalesce(s -> p_game, jsonb_build_object('best', 0, 'week', wk, 'week_best', 0));
-  if sc ->> 'week' <> wk then sc := jsonb_build_object('best', sc -> 'best', 'week', wk, 'week_best', 0); end if;
+  if sc ->> 'week' <> wk then sc := jsonb_build_object('best', sc -> 'best', 'week', wk, 'week_best', 0, 'day', sc -> 'day', 'day_best', sc -> 'day_best'); end if;
+  if coalesce(sc ->> 'day', '') <> _day()::text then sc := sc || jsonb_build_object('day', _day()::text, 'day_best', 0); end if;
   rec := p_score > (sc ->> 'best')::bigint;
-  sc := jsonb_build_object('best', greatest((sc ->> 'best')::bigint, p_score), 'week', wk, 'week_best', greatest((sc ->> 'week_best')::bigint, p_score));
+  sc := jsonb_build_object('best', greatest((sc ->> 'best')::bigint, p_score), 'week', wk, 'week_best', greatest((sc ->> 'week_best')::bigint, p_score),
+    'day', _day()::text, 'day_best', greatest(coalesce((sc ->> 'day_best')::bigint, 0), p_score));
   update profiles set scores = jsonb_set(scores, array[p_game], sc), stats = jsonb_set(stats, '{games}', to_jsonb(coalesce((stats ->> 'games')::int, 0) + 1)),
     last_game = jsonb_build_object('game', p_game, 'score', p_score, 'at', now()) where id = u;
   perform _duel_check(u, p_game, p_score);
@@ -525,28 +631,32 @@ begin
   on conflict (event_id, user_id) do update set best = greatest(event_scores.best, excluded.best);
   v_full := floor(g.per_point * p_score);
   give := _earn_today(u, p_game, v_full);
-  if give > 0 then perform _credit(u, give, p_game, g.name || ' — ' || _nf(p_score) || ' ' || g.unit); end if;
+  if give > 0 then perform _credit(u, give, p_game, g.name || ' — ' || _score_txt(p_game, p_score)); end if;
   bpr := case when _feature_open('battlepass') then _bp_check(u, p_game, p_score) else null end;
   if rec and p_score > 0 then
     select coalesce(max((scores -> p_game ->> 'best')::bigint), 0) into top from profiles where id <> u;
-    if p_score > top then perform _feed('record', u, 'a battu le record de ' || g.name || ' : ' || _nf(p_score) || ' ' || g.unit || '.'); end if;
+    if p_score > top then perform _feed('record', u, 'a battu le record de ' || g.name || ' : ' || _score_txt(p_game, p_score) || '.'); end if;
   end if;
   select balance into b from profiles where id = u;
   return jsonb_build_object('reward', give, 'capped', give < v_full, 'best', sc -> 'best', 'week_best', sc -> 'week_best', 'record', rec, 'bp', bpr, 'balance', b);
 end $$;
 
+create or replace function _lb_val(sc jsonb, p_period text) returns bigint language sql stable as $$
+  select case p_period
+    when 'week' then case when sc ->> 'week' = _week() then coalesce((sc ->> 'week_best')::bigint, 0) else 0 end
+    when 'day' then case when sc ->> 'day' = _day()::text then coalesce((sc ->> 'day_best')::bigint, 0) else 0 end
+    else coalesce((sc ->> 'best')::bigint, 0) end
+$$;
 create or replace function lb_game(p_game text, p_period text default 'week') returns jsonb language sql security definer set search_path = public as $$
   select coalesce(jsonb_agg(_pub(pr) || jsonb_build_object('score', x.v) order by x.v desc), '[]')
   from profiles pr
-  cross join lateral (select case when p_period = 'week' then case when pr.scores -> p_game ->> 'week' = _week() then (pr.scores -> p_game ->> 'week_best')::bigint else 0 end
-                       else coalesce((pr.scores -> p_game ->> 'best')::bigint, 0) end v) x
-  where x.v > 0 and auth.uid() is not null and pr.id in (
-    select p2.id from profiles p2 order by case when p_period = 'week' then case when p2.scores -> p_game ->> 'week' = _week() then (p2.scores -> p_game ->> 'week_best')::bigint else 0 end
-      else coalesce((p2.scores -> p_game ->> 'best')::bigint, 0) end desc limit 30)
+  cross join lateral (select _lb_val(pr.scores -> p_game, p_period) v) x
+  where x.v > 0 and auth.uid() is not null and not pr.banned and pr.id in (
+    select p2.id from profiles p2 where not p2.banned order by _lb_val(p2.scores -> p_game, p_period) desc limit 30)
 $$;
 
 create or replace function lb_general(p_by text default 'balance') returns jsonb language sql security definer set search_path = public as $$
-  select coalesce(jsonb_agg(_pub(p) order by case when p_by = 'total_earned' then p.total_earned else p.balance end desc), '[]') from profiles p where auth.uid() is not null
+  select coalesce(jsonb_agg(_pub(p) order by case when p_by = 'total_earned' then p.total_earned else p.balance end desc), '[]') from profiles p where auth.uid() is not null and not p.banned
 $$;
 
 create or replace function bp_state() returns jsonb language plpgsql security definer set search_path = public as $$
@@ -608,6 +718,7 @@ create or replace function proverbe_react(p_emoji text) returns jsonb language p
 declare u uuid := _uid(); r jsonb := '{}'; k text; v jsonb;
 begin
   perform _live();
+  if p_emoji is null or p_emoji not in ('❤️', '😂', '😮', '👏', '🔥', '🤔', '💯') then perform _err('Réaction inconnue.'); end if;
   if not exists (select 1 from proverbes where day = _day() and text is not null) then perform _err('Rien à réagir pour l’instant.'); end if;
   for k, v in select key, value from jsonb_each((select reactions from proverbes where day = _day())) loop
     r := r || jsonb_build_object(k, (select coalesce(jsonb_agg(x), '[]') from jsonb_array_elements(v) x where x <> to_jsonb(u::text)));
@@ -628,14 +739,18 @@ create or replace function chat_send(p_channel text default 'general', p_text te
 declare u uuid := _uid(); m chat_messages;
 begin
   perform _live();
+  if p_channel is null or p_channel not in ('general', 'jeux', 'off') then perform _err('Salon inconnu.'); end if;
   p_text := left(trim(coalesce(p_text, '')), 600);
   if p_text = '' and p_drawing is null then perform _err('Message vide.'); end if;
   if p_drawing is not null and length(p_drawing::text) > 20000 then perform _err('Dessin trop lourd.'); end if;
   if (select count(*) from chat_messages where user_id = u and at > now() - interval '10 seconds') >= 5 then perform _err('Doucement, tu écris trop vite.'); end if;
+  -- Sur 24 h : 400 messages et 40 dessins au plus (un script ne remplit pas la base)
+  if (select count(*) from chat_messages where user_id = u and at > now() - interval '1 day') >= 400 then perform _err('Tu as écrit 400 messages en 24 h : pause jusqu’à demain.'); end if;
+  if p_drawing is not null and (select count(*) from chat_messages where user_id = u and drawing is not null and at > now() - interval '1 day') >= 40 then perform _err('40 dessins par jour au plus.'); end if;
   insert into chat_messages (channel, user_id, text, reply_to, drawing) values (left(p_channel, 20), u, p_text, p_reply_to, p_drawing) returning * into m;
-  -- @mentions (et réponse) : la personne est prévenue
-  perform _notify(p.id, 'mention', (select pseudo from profiles where id = u) || ' t’a mentionné : « ' || left(regexp_replace(p_text, ':sticker:[a-z_]+:', '(sticker)', 'g'), 80) || ' »', '#/chat')
-  from profiles p where p.id <> u and p_text ~* ('(^|[^[:alnum:]_])@' || regexp_replace(p.pseudo, '([.*+?^$(){}|\[\]\\])', '\\\1', 'g') || '([^[:alnum:]_]|$)');
+  -- @mentions (et réponse) : la personne est prévenue (5 personnes au plus par message, pour éviter d'inonder tout le monde)
+  perform _notify(x.id, 'mention', (select pseudo from profiles where id = u) || ' t’a mentionné : « ' || left(regexp_replace(p_text, ':sticker:[a-z_]+:', '(sticker)', 'g'), 80) || ' »', '#/chat')
+  from (select p.id from profiles p where p.id <> u and p_text ~* ('(^|[^[:alnum:]_])@' || regexp_replace(p.pseudo, '([.*+?^$(){}|\[\]\\])', '\\\1', 'g') || '([^[:alnum:]_]|$)') limit 5) x;
   if p_reply_to is not null then
     perform _notify(r.user_id, 'chat', (select pseudo from profiles where id = u) || ' t’a répondu dans le chat.', '#/chat') from chat_messages r where r.id = p_reply_to and r.user_id <> u
       and not (p_text ~* ('@' || (select pseudo from profiles where id = r.user_id)));
@@ -643,9 +758,11 @@ begin
   return _msg(m);
 end $$;
 create or replace function chat_react(p_id bigint, p_emoji text) returns jsonb language plpgsql security definer set search_path = public as $$
-declare u uuid := _uid(); m chat_messages; arr jsonb; e text := left(p_emoji, 8);
+declare u uuid := _uid(); m chat_messages; arr jsonb; e text := p_emoji;
 begin
   perform _live();
+  -- Réactions de la liste seulement : une réaction libre finirait telle quelle dans la page des autres
+  if e is null or e not in ('❤️', '😂', '🔥', '👏', '😮', '💯') then perform _err('Réaction inconnue.'); end if;
   select * into m from chat_messages where id = p_id for update;
   if not found then perform _err('Message introuvable.'); end if;
   arr := coalesce(m.reactions -> e, '[]');
@@ -663,6 +780,8 @@ declare u uuid := _uid(); f feed; ids jsonb;
 begin
   perform _live();
   if p_emoji not in ('🔥', '👏', '😂', '😮', '🍊') then perform _err('Réaction inconnue.'); end if;
+  -- Chaque réaction peut prévenir l'auteur : pas de rafales
+  perform _rl(u, 'react', 60, interval '1 minute', 'Doucement sur les réactions.');
   select * into f from feed where id = p_id for update;
   if f.id is null then perform _err('Événement introuvable.'); end if;
   ids := coalesce(f.reactions -> p_emoji, '[]');
@@ -740,7 +859,7 @@ begin
   return _bet_view(b, u);
 end $$;
 create or replace function bet_close(p_id uuid, p_winner int) returns jsonb language plpgsql security definer set search_path = public as $$
-declare u uuid := _uid(); b bets; odds numeric; pot bigint; e jsonb; nwin int;
+declare u uuid := _uid(); b bets; odds numeric; pot bigint; e jsonb; nwin int; v_stake bigint; v_gain bigint; v_give bigint;
 begin
   select * into b from bets where id = p_id for update;
   if b.id is null or b.status <> 'open' then perform _err('Pari déjà fermé.'); end if;
@@ -751,13 +870,19 @@ begin
   update bets set status = 'closed', winner = p_winner, closed_at = now() where id = p_id;
   for e in select * from jsonb_array_elements(b.entries) loop
     if nwin > 0 and (e ->> 'choice')::int = p_winner then
-      perform _credit((e ->> 'user_id')::uuid, floor((e ->> 'amount')::bigint * odds)::bigint, 'bet', 'Pari gagné ×' || odds || ' : « ' || b.question || ' »');
+      -- La mise revient ; le gain, payé par la maison, est plafonné à 5 000 Pomels par jour et par joueur
+      -- (sinon un complice qui crée le pari et choisit le gagnant ferait tripler n'importe quelle somme)
+      v_stake := (e ->> 'amount')::bigint;
+      v_gain := floor(v_stake * odds)::bigint - v_stake;
+      v_give := _house_cap((e ->> 'user_id')::uuid, 'm_pari', v_gain, 5000);
+      perform _credit((e ->> 'user_id')::uuid, v_stake + v_give, 'bet', 'Pari gagné ×' || odds || case when v_give < v_gain then ' (plafond du jour atteint)' else '' end || ' : « ' || b.question || ' »');
       update profiles set stats = jsonb_set(stats, '{bets_won}', to_jsonb(coalesce((stats ->> 'bets_won')::int, 0) + 1)) where id = (e ->> 'user_id')::uuid;
     elsif nwin = 0 then
       perform _credit((e ->> 'user_id')::uuid, (e ->> 'amount')::bigint, 'bet', 'Pari remboursé : « ' || b.question || ' »');
     end if;
   end loop;
-  if floor(pot * 0.2) > 0 then perform _credit(u, floor(pot * 0.2)::bigint, 'bet', 'Commission pari : « ' || b.question || ' »'); end if;
+  -- Commission du créateur (payée par la maison) : 2 000 Pomels par jour au plus
+  if floor(pot * 0.2) > 0 then perform _credit(u, _house_cap(u, 'm_commission', floor(pot * 0.2)::bigint, 2000), 'bet', 'Commission pari : « ' || b.question || ' »'); end if;
   perform _feed('bet', u, 'a clôturé « ' || b.question || ' » : ' || case when p_winner = 1 then b.opt1 else b.opt2 end || '.');
   select * into b from bets where id = p_id;
   return _bet_view(b, u);
@@ -822,8 +947,10 @@ begin
   if q.id is null then perform _err('Impossible.'); end if;
   if not p_ok then update quetes set status = 'accepted' where id = p_id returning * into q; return _quete_view(q); end if;
   update quetes set status = 'validated', validated_at = now() where id = p_id returning * into q;
-  perform _credit(q.target_id, q.reward, 'quete', 'Quête réussie : « ' || q.text || ' »');
-  perform _credit(u, q.reward / 2, 'quete', 'Bonus créateur de quête');
+  -- Récompenses payées par la maison : plafonnées par jour (5 000 pour qui réussit, 2 500 de bonus créateur),
+  -- sinon deux complices enchaîneraient les quêtes à 5 000 Pomels sans limite
+  perform _credit(q.target_id, _house_cap(q.target_id, 'm_quete', q.reward, 5000), 'quete', 'Quête réussie : « ' || q.text || ' »');
+  perform _credit(u, _house_cap(u, 'm_quete_bonus', q.reward / 2, 2500), 'quete', 'Bonus créateur de quête');
   update profiles set stats = jsonb_set(stats, '{quetes_done}', to_jsonb(coalesce((stats ->> 'quetes_done')::int, 0) + 1)) where id = q.target_id;
   select pseudo into cps from profiles where id = u;
   perform _feed('quete', q.target_id, 'a réussi la quête de ' || cps || '.');
@@ -854,6 +981,7 @@ create or replace function mission_create(p_text text, p_reward int) returns jso
 declare u uuid := _uid(); m missions;
 begin
   perform _need('quetes');
+  perform 1 from profiles where id = u for update; -- deux envois simultanés ne font pas deux missions
   if (select mission_day from profiles where id = u) = _day() then perform _err('Une mission par jour.'); end if;
   p_text := trim(coalesce(p_text, ''));
   if length(p_text) < 3 then perform _err('Décris la mission.'); end if;
@@ -894,7 +1022,9 @@ begin
     return _mission_view(m);
   end if;
   update missions set status = 'validated', validated_at = now() where id = p_id returning * into m;
-  perform _credit(m.taker_id, m.reward, 'mission', 'Mission accomplie : « ' || m.text || ' »');
+  -- Récompense payée par la maison : 5 000 Pomels par jour au plus pour qui réalise les missions
+  -- (sinon un joueur prendrait les missions de plusieurs complices et encaisserait sans limite)
+  perform _credit(m.taker_id, _house_cap(m.taker_id, 'm_mission', m.reward, 5000), 'mission', 'Mission accomplie : « ' || m.text || ' »');
   perform _credit(u, floor(m.reward * 0.75)::bigint, 'mission', 'Bonus créateur de mission');
   select pseudo into cps from profiles where id = u;
   perform _feed('mission', m.taker_id, 'a accompli la mission de ' || cps || '.');
@@ -920,6 +1050,7 @@ create or replace function hotel_create(p_name text, p_price bigint) returns jso
 declare u uuid := _uid(); h hotel;
 begin
   perform _need('hotel');
+  perform 1 from profiles where id = u for update; -- deux envois simultanés ne font pas deux ventes
   if (select hotel_day from profiles where id = u) = _day() then perform _err('Un titre par jour à l’Hôtel des Ventes.'); end if;
   p_name := trim(coalesce(p_name, ''));
   if length(p_name) < 2 or length(p_name) > 50 then perform _err('Titre entre 2 et 50 caractères.'); end if;
@@ -1086,6 +1217,7 @@ begin
   select g2.* into g from groups g2 join profiles p on p.group_id = g2.id where p.id = u;
   if g.id is null then perform _err('Tu n’as pas de groupe.'); end if;
   if p_amount is null or p_amount < 10 then perform _err('Minimum 10 Pomels.'); end if;
+  perform _rl(u, 'donate', 30, interval '1 hour', 'Doucement : 30 dons par heure au plus.');
   perform _credit(u, -p_amount, 'group', 'Don à la cagnotte de ' || g.name);
   update groups set cagnotte = cagnotte + p_amount where id = g.id returning * into g;
   return _group_view(g);
@@ -1202,8 +1334,10 @@ begin
   perform _need('verger');
   select jardin into j from profiles where id = u for update;
   last_s := coalesce((j ->> 'last_sync')::numeric, now_s - 30);
-  dt := greatest(1, now_s - last_s);
-  maxc := ceil(dt * 16 * case when (j -> 'upgrades' ->> 'secondFruit')::boolean then 2 else 1 end) + 20;
+  dt := greatest(0, now_s - last_s);
+  -- Clics crédibles : 16 par seconde depuis la dernière synchro (le navigateur synchronise toutes les 4 s),
+  -- sans bonus fixe par appel (un script qui appelait en boucle en gagnait autant qu'il voulait)
+  maxc := ceil(least(dt, 120) * 16 * case when (j -> 'upgrades' ->> 'secondFruit')::boolean then 2 else 1 end);
   seeds := coalesce((j ->> 'seeds')::numeric, 0) + greatest(0, least(coalesce(p_gained, 0), maxc));
   stock := least(_j_stockmax(j -> 'upgrades'), coalesce((j ->> 'stock')::numeric, 0) + _j_rate(j -> 'upgrades') * dt / (_j_interval(j -> 'upgrades') / 1000.0));
   if p_collected then seeds := seeds + floor(stock); stock := 0; end if;
@@ -1226,12 +1360,18 @@ begin
   return _jardin_view(j);
 end $$;
 create or replace function jardin_exchange(p_pomels int) returns jsonb language plpgsql security definer set search_path = public as $$
-declare u uuid := _uid(); j jsonb;
+declare u uuid := _uid(); j jsonb; v_left bigint;
 begin
   perform _need('verger');
   if p_pomels is null or p_pomels < 1 then perform _err('Montant invalide.'); end if;
   select jardin into j from profiles where id = u for update;
-  if (j ->> 'seeds')::numeric < p_pomels * 100 then perform _err('Pas assez de pépins.'); end if;
+  if (j ->> 'seeds')::numeric < p_pomels::numeric * 100 then perform _err('Pas assez de pépins.'); end if;
+  -- 3 000 Pomels échangés par jour au plus (bien au-dessus d'une journée de cueillette, mais pas d'un script)
+  v_left := 3000 - coalesce((select (earn_day ->> 'm_verger')::bigint from profiles where id = u and earn_day ->> 'day' = _day()::text), 0);
+  if p_pomels > v_left then
+    perform _err(case when v_left > 0 then 'Échange limité à 3 000 Pomels par jour : il te reste ' || _nf(v_left) || ' Pomels à échanger aujourd’hui.' else 'Tu as déjà échangé 3 000 Pomels aujourd’hui. Reviens demain !' end);
+  end if;
+  perform _house_cap(u, 'm_verger', p_pomels, 3000);
   j := j || jsonb_build_object('seeds', (j ->> 'seeds')::numeric - p_pomels * 100);
   update profiles set jardin = j where id = u;
   perform _credit(u, p_pomels, 'jardin', 'Verger — ' || _nf(p_pomels * 100) || ' pépins échangés');
@@ -1247,6 +1387,8 @@ begin
   perform _need('verger');
   select jardin into j from profiles where id = u for update;
   if (j ->> 'seeds')::numeric < 10000 then perform _err('Il faut 10 000 pépins pour planter un arbre.'); end if;
+  -- 50 arbres par jour au plus : un script de clics ne rafle pas le classement du verger
+  if (select count(*) from orchard_trees where user_id = u and at > now() - interval '1 day') >= 50 then perform _err('50 arbres par jour au plus : reviens demain.'); end if;
   update profiles set jardin = j || jsonb_build_object('seeds', (j ->> 'seeds')::numeric - 10000) where id = u;
   insert into orchard_trees (user_id, x, y, seed, week) values (u, greatest(0, least(1, coalesce(p_x, random()))), greatest(0, least(1, coalesce(p_y, random()))), floor(random() * 1000000)::int, _week());
   perform _feed('jardin', u, 'a planté un arbre dans le verger.');
@@ -1267,6 +1409,7 @@ declare u uuid := _uid(); b bigint;
 begin
   perform _need('pokepom');
   if p_amount is null or p_amount < 1 then perform _err('Montant invalide.'); end if;
+  perform _rl(u, 'pp_spend', 600, interval '1 hour', 'Doucement : trop d’achats PokePom d’un coup.');
   b := _credit(u, -p_amount, 'pokepom', 'PokePom — ' || left(coalesce(p_label, 'achat'), 60));
   return jsonb_build_object('balance', b);
 end $$;
@@ -1278,10 +1421,10 @@ begin
   select value into v from kv where key = p_path;
   if v is not null then
     found := true;
-    if jsonb_typeof(v) <> 'object' or not exists (select 1 from kv where key like p_path || '/%') then return v; end if;
+    if jsonb_typeof(v) <> 'object' or not exists (select 1 from kv where starts_with(key, p_path || '/')) then return v; end if;
   end if;
   out := case when v is not null and jsonb_typeof(v) = 'object' then v else '{}' end;
-  for r in select key, value from kv where key like p_path || '/%' order by key loop
+  for r in select key, value from kv where starts_with(key, p_path || '/') order by key loop
     found := true;
     parts := string_to_array(substr(r.key, length(p_path) + 2), '/');
     for i in 1 .. coalesce(array_length(parts, 1), 0) - 1 loop
@@ -1297,17 +1440,34 @@ create or replace function kv_set(p_key text, p_value jsonb default null, p_merg
 declare u uuid := _uid(); k text := regexp_replace(coalesce(p_key, ''), '/+$', ''); cur jsonb;
 begin
   perform _need('pokepom');
-  if not (k = 'pommon/' || u or k like 'pommon/' || u || '/%' or k ~ '^(pommon_league|pokepom_pvp|pokepom_battles)([/_]|$)') then perform _err('Écriture interdite.'); end if;
+  -- Clés simples seulement (lettres, chiffres, _ et -, séparés par /) : pas de jokers ni de caractères spéciaux
+  if k !~ '^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$' then perform _err('Écriture interdite.'); end if;
+  -- Sa propre sauvegarde, ou une entrée (jamais la racine entière) des données partagées : ligue, PvP, combats
+  if not (k = 'pommon/' || u or starts_with(k, 'pommon/' || u || '/') or k ~ '^(pommon_league|pokepom_pvp|pokepom_battles)[a-z_]*/') then perform _err('Écriture interdite.'); end if;
   if length(coalesce(p_value::text, '')) > 400000 then perform _err('Donnée trop lourde.'); end if;
-  if p_value is null or jsonb_typeof(p_value) = 'null' then delete from kv where key = k or key like k || '/%'; return true; end if;
+  -- Données partagées (ligue, PvP, combats) : 200 Ko par entrée, 120 écritures par minute, 300 entrées créées
+  -- par joueur, et les combats de plus de 7 jours sont effacés. Sinon un script remplirait la base et ferait tomber le site.
+  if not starts_with(k, 'pommon/') then
+    if length(coalesce(p_value::text, '')) > 200000 then perform _err('Donnée trop lourde.'); end if;
+    perform _rl(u, 'kv', 120, interval '1 minute', 'PokePom enregistre trop vite : réessaie dans une minute.');
+    if p_value is not null and jsonb_typeof(p_value) <> 'null' and not exists (select 1 from kv where key = k)
+       and (select count(*) from kv where by_user = u) >= 300 then
+      perform _err('Trop de données PokePom partagées. Parles-en à un admin.');
+    end if;
+    if starts_with(k, 'pokepom_battles/') and random() < 0.05 then
+      delete from kv where starts_with(key, 'pokepom_battles/') and updated_at < now() - interval '7 days';
+    end if;
+  end if;
+  if p_value is null or jsonb_typeof(p_value) = 'null' then delete from kv where key = k or starts_with(key, k || '/'); return true; end if;
   if p_merge and jsonb_typeof(p_value) = 'object' then
     cur := kv_tree(k);
-    delete from kv where key like k || '/%';
+    delete from kv where starts_with(key, k || '/');
     p_value := (case when jsonb_typeof(cur) = 'object' then cur else '{}' end) || p_value;
   else
-    delete from kv where key like k || '/%';
+    delete from kv where starts_with(key, k || '/');
   end if;
-  insert into kv (key, value, updated_at) values (k, p_value, now()) on conflict (key) do update set value = excluded.value, updated_at = now();
+  -- by_user : qui a créé l'entrée (sert au quota ci-dessus)
+  insert into kv (key, value, updated_at, by_user) values (k, p_value, now(), u) on conflict (key) do update set value = excluded.value, updated_at = now();
   return true;
 end $$;
 
@@ -1427,6 +1587,8 @@ create or replace function pokepom_raid_claim() returns jsonb language plpgsql s
 declare u uuid := _uid(); r pokepom_raids; b bigint;
 begin
   perform _need('pokepom');
+  -- Verrou sur le joueur : deux clics simultanés ne doivent pas payer deux fois
+  perform 1 from profiles where id = u for update;
   r := _raid_row();
   if r.beaten_at is null or not exists (select 1 from pokepom_raid_hits where week = r.week and user_id = u and dmg > 0) then perform _err('Rien à récupérer.'); end if;
   if exists (select 1 from pokepom_raid_hits where week = r.week and user_id = u and claimed) then perform _err('Déjà récupéré.'); end if;
@@ -1462,12 +1624,18 @@ create or replace function carriere_submit(p_ranked boolean, p_choices jsonb, p_
 declare u uuid := _uid(); bad text; reg jsonb; fin text := left(coalesce(p_result ->> 'fin', 'carriere'), 30); r carriere_runs; give bigint := 0; rk int; cnt int; b bigint; f jsonb;
 begin
   perform _need('carriere');
+  -- Parties libres (non classées) : 40 par jour au plus, pour ne pas remplir la base
+  if not coalesce(p_ranked, false) and (select count(*) from carriere_runs where user_id = u and day = _day() and not ranked) >= 40 then
+    perform _err('40 parties libres par jour au plus : reviens demain.');
+  end if;
   select carriere_reg into reg from profiles where id = u for update;
   reg := jsonb_set(reg, '{parties}', to_jsonb(coalesce((reg ->> 'parties')::int, 0) + 1));
-  if not reg -> 'fins' @> to_jsonb(fin) then reg := jsonb_set(reg, '{fins}', (reg -> 'fins') || to_jsonb(fin)); end if;
+  -- Fins et badges : listes bornées (60 et 120) et textes courts, sinon un script gonflerait le profil sans fin
+  if not reg -> 'fins' @> to_jsonb(fin) and coalesce(jsonb_array_length(reg -> 'fins'), 0) < 60 then reg := jsonb_set(reg, '{fins}', (reg -> 'fins') || to_jsonb(fin)); end if;
   if fin = 'direction' and not reg -> 'debloques' @> '"direction"' then reg := jsonb_set(reg, '{debloques}', (reg -> 'debloques') || '"direction"'); end if;
-  for f in select * from jsonb_array_elements(coalesce(p_flags, '[]')) limit 200 loop
-    if not reg -> 'badges' @> f then reg := jsonb_set(reg, '{badges}', (reg -> 'badges') || to_jsonb(left(f #>> '{}', 40))); end if;
+  for f in select * from jsonb_array_elements(case when jsonb_typeof(p_flags) = 'array' then p_flags else '[]' end) limit 40 loop
+    exit when coalesce(jsonb_array_length(reg -> 'badges'), 0) >= 120;
+    if jsonb_typeof(f) = 'string' and not reg -> 'badges' @> to_jsonb(left(f #>> '{}', 40)) then reg := jsonb_set(reg, '{badges}', (reg -> 'badges') || to_jsonb(left(f #>> '{}', 40))); end if;
   end loop;
   update profiles set carriere_reg = reg where id = u;
   if p_ranked and exists (select 1 from carriere_runs where user_id = u and day = _day() and ranked) then perform _err('Tu as déjà joué la carrière du jour.'); end if;
@@ -1512,7 +1680,8 @@ end $$;
 create or replace function carriere_lb(p_period text default 'week') returns jsonb language sql security definer set search_path = public as $$
   select coalesce(jsonb_agg(_pubid(x.user_id) || jsonb_build_object('total', x.total, 'best', x.best, 'runs', x.runs) order by x.total desc), '[]')
   from (select user_id, sum(score) total, max(score) best, count(*) runs from carriere_runs
-        where ranked and (p_period = 'all' or _week(day) = _week()) and auth.uid() is not null group by user_id order by sum(score) desc limit 30) x
+        where ranked and (p_period = 'all' or _week(day) = _week()) and auth.uid() is not null
+          and user_id not in (select id from profiles where banned) group by user_id order by sum(score) desc limit 30) x
 $$;
 
 -- ── Conquête ────────────────────────────────────────────────────
@@ -1634,17 +1803,23 @@ begin
   perform _feed('veteran', u, case when v_rank between 1 and 3 then 'a relié son compte S3. Un membre du podium All Star est de retour.' else 'a relié son compte de la saison 3. Un vétéran est de retour.' end);
 end $$;
 create or replace function s3_link(p_pseudo text, p_password text) returns jsonb language plpgsql security definer set search_path = public, extensions as $$
-declare u uuid := _uid(); a s3_archive;
+declare u uuid := _uid(); a s3_archive; v_target text := left(lower(trim(coalesce(p_pseudo, ''))), 100);
 begin
+  -- Verrou sur le joueur : deux demandes simultanées ne doivent pas relier (et payer) deux fois
+  perform 1 from profiles where id = u for update;
   if (select s3 from profiles where id = u) is not null then perform _err('Ton compte S3 est déjà relié.'); end if;
   -- 5 essais par heure : les anciens mots de passe sont parfois très courts
   if (select count(*) from s3_link_attempts where user_id = u and at > now() - interval '1 hour') >= 5 then
     perform _err('Trop d’essais. Réessaie dans une heure.');
   end if;
-  select * into a from s3_archive where pseudo_lower = lower(trim(coalesce(p_pseudo, '')));
+  -- … et 10 essais par heure sur un même compte S3, tous joueurs confondus (contre les comptes multiples)
+  if (select count(*) from s3_link_attempts where target = v_target and at > now() - interval '1 hour') >= 10 then
+    perform _err('Trop d’essais sur ce compte S3. Réessaie dans une heure, ou demande à un admin.');
+  end if;
+  select * into a from s3_archive where pseudo_lower = v_target for update;
   if a.pseudo_lower is null or a.pw_hash <> crypt(coalesce(p_password, ''), a.pw_hash) then
     -- Pas d'exception ici : elle annulerait l'enregistrement de l'essai
-    insert into s3_link_attempts (user_id) values (u);
+    insert into s3_link_attempts (user_id, target) values (u, v_target);
     return jsonb_build_object('error', 'Compte S3 introuvable ou mot de passe incorrect.');
   end if;
   if a.linked_to is not null then perform _err('Ce compte S3 est déjà relié à un autre joueur.'); end if;
@@ -1660,10 +1835,10 @@ end $$;
 create or replace function admin_s3_link(p_user uuid, p_s3 text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare ad uuid := _admin(); a s3_archive; who text;
 begin
-  select pseudo into who from profiles where id = p_user;
+  select pseudo into who from profiles where id = p_user for update;
   if who is null then perform _err('Joueur introuvable.'); end if;
   if (select s3 from profiles where id = p_user) is not null then perform _err('Son compte S3 est déjà relié.'); end if;
-  select * into a from s3_archive where pseudo_lower = lower(trim(coalesce(p_s3, '')));
+  select * into a from s3_archive where pseudo_lower = lower(trim(coalesce(p_s3, ''))) for update;
   if a.pseudo_lower is null then perform _err('Compte S3 introuvable.'); end if;
   if a.linked_to is not null then perform _err('Ce compte S3 est déjà relié à un autre joueur.'); end if;
   perform _s3_apply(p_user, a);
@@ -1680,7 +1855,8 @@ begin
   if t.id = ad then perform _err('Pour toi-même, passe par ton profil.'); end if;
   if t.is_admin then perform _err('C’est un admin : retire-lui d’abord le rôle.'); end if;
   if length(coalesce(p_password, '')) not between 6 and 72 then perform _err('Mot de passe : 6 à 72 caractères.'); end if;
-  update auth.users set encrypted_password = crypt(p_password, gen_salt('bf')), updated_at = now() where id = p_user;
+  -- bcrypt coût 10, comme les mots de passe créés par Supabase
+  update auth.users set encrypted_password = crypt(p_password, gen_salt('bf', 10)), updated_at = now() where id = p_user;
   insert into admin_log (admin_id, target_id, action) values (ad, p_user, 'mot de passe provisoire');
   return jsonb_build_object('ok', true);
 end $$;
@@ -1748,6 +1924,7 @@ begin
   forced := coalesce((select value from meta where key = 'features_forced'), '{}');
   forced := case p_mode when 'open' then forced || jsonb_build_object(p_id, true) when 'closed' then forced || jsonb_build_object(p_id, false) else forced - p_id end;
   insert into meta (key, value) values ('features_forced', forced) on conflict (key) do update set value = excluded.value;
+  insert into admin_log (admin_id, action, detail) values (u, 'nouveauté', p_id || ' : ' || coalesce(p_mode, 'auto'));
   return features_state();
 end $$;
 
@@ -1756,6 +1933,7 @@ declare u uuid := _uid();
 begin
   if not coalesce((select is_admin from profiles where id = u), false) then perform _err('Réservé aux admins.'); end if;
   insert into meta (key, value) values ('launch_at', to_jsonb(coalesce(p_at, now()))) on conflict (key) do update set value = excluded.value;
+  insert into admin_log (admin_id, action, detail) values (u, 'date d’ouverture', coalesce(p_at, now())::text);
   return features_state();
 end $$;
 
@@ -1773,7 +1951,8 @@ begin
   for e in select * from events where not settled and ends_at < now() for update skip locked loop
     if e.kind = 'tournoi' then
       i := 0;
-      for r in select user_id, best from event_scores where event_id = e.id and best > 0 order by best desc limit 3 loop
+      -- Les comptes suspendus (tricheurs) ne sont pas récompensés
+      for r in select s.user_id, s.best from event_scores s join profiles p on p.id = s.user_id where s.event_id = e.id and s.best > 0 and not p.banned order by s.best desc limit 3 loop
         i := i + 1;
         perform _credit(r.user_id, (e.prize * (array[1, 0.6, 0.35])[i])::int, 'event', e.title || ' — ' || i || case i when 1 then 'er' else 'e' end);
         perform _notify(r.user_id, 'event', e.title || ' : tu finis ' || i || case i when 1 then 'er' else 'e' end || ' !', '#/accueil');
@@ -1782,7 +1961,7 @@ begin
     elsif e.kind = 'objectif' then
       select coalesce(sum(amount), 0) into tot from tx where amount > 0 and at between e.starts_at and e.ends_at and type not in (select jsonb_array_elements_text(coalesce((select value from meta where key = 'collective_excluded'), '[]')));
       if tot >= e.goal then
-        for r in select distinct user_id from tx where amount > 0 and at between e.starts_at and e.ends_at loop
+        for r in select distinct t.user_id from tx t join profiles p on p.id = t.user_id where t.amount > 0 and t.at between e.starts_at and e.ends_at and not p.banned loop
           perform _credit(r.user_id, e.prize, 'event', e.title || ' — objectif atteint');
         end loop;
         perform _feed('event', null, 'L’étage a atteint l’objectif « ' || e.title || ' » : ' || _nf(e.prize) || ' Pomels pour chaque participant !');
@@ -1810,6 +1989,7 @@ begin
   if p_kind not in ('double', 'tournoi', 'objectif') then perform _err('Type d’événement inconnu.'); end if;
   if length(trim(coalesce(p_title, ''))) < 3 then perform _err('Donne un titre.'); end if;
   if p_kind = 'tournoi' and not exists (select 1 from games where id = p_game) then perform _err('Choisis un jeu pour le tournoi.'); end if;
+  if coalesce(p_game, '') <> '' and not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
   if p_kind = 'objectif' and coalesce(p_goal, 0) < 1000 then perform _err('Objectif trop petit.'); end if;
   if p_starts is null or p_ends is null or p_ends <= p_starts then perform _err('Dates invalides.'); end if;
   insert into events (kind, title, game, starts_at, ends_at, goal, prize, created_by) values (p_kind, left(trim(p_title), 60), nullif(p_game, ''), p_starts, p_ends, p_goal, greatest(0, least(coalesce(p_prize, 0), 100000)), a) returning * into e;
@@ -1850,6 +2030,11 @@ begin
   if not coalesce((select is_admin from profiles where id = u), false) then perform _err('Réservé aux admins.'); end if;
   return u;
 end $$;
+-- Vrai si p_target est un admin dont le compte est plus ancien que celui de p_me.
+-- L'ancienneté protège le premier admin (Adr) : aucun co-admin ne peut le suspendre ni lui retirer le rôle.
+create or replace function _senior(p_target uuid, p_me uuid) returns boolean language sql stable as $$
+  select exists (select 1 from profiles t, profiles m where t.id = p_target and m.id = p_me and t.is_admin and (t.created_at, t.id) < (m.created_at, m.id))
+$$;
 create or replace function admin_stats() returns jsonb language plpgsql security definer set search_path = public as $$
 begin
   perform _admin();
@@ -1877,10 +2062,23 @@ begin
   perform _notify(p_user, 'admin', 'L’équipe a ajusté ton solde de ' || _nf(p_amount) || ' Pomels : ' || left(p_reason, 80), '#/banque');
   return jsonb_build_object('balance', b);
 end $$;
+-- Tricheur repéré : efface ses scores de jeux (classements de la semaine, records) et ses scores de tournois en cours
+create or replace function admin_score_reset(p_user uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare a uuid := _admin();
+begin
+  if not exists (select 1 from profiles where id = p_user) then perform _err('Joueur introuvable.'); end if;
+  update profiles set scores = '{}' where id = p_user;
+  delete from event_scores s using events e where s.event_id = e.id and s.user_id = p_user and not e.settled;
+  insert into admin_log (admin_id, target_id, action) values (a, p_user, 'scores effacés');
+  perform _notify(p_user, 'admin', 'L’équipe a effacé tes scores de jeux.', '#/classements');
+  return jsonb_build_object('ok', true);
+end $$;
 create or replace function admin_ban(p_user uuid, p_on boolean) returns jsonb language plpgsql security definer set search_path = public as $$
 declare a uuid := _admin();
 begin
   if p_user = a then perform _err('Pas sur toi-même.'); end if;
+  -- Un admin ne peut pas suspendre un admin plus ancien que lui (le compte d'Adr, créé en premier, est intouchable)
+  if coalesce(p_on, false) and _senior(p_user, a) then perform _err('C’est un admin plus ancien que toi : tu ne peux pas le suspendre.'); end if;
   update profiles set banned = coalesce(p_on, false) where id = p_user;
   insert into admin_log (admin_id, target_id, action) values (a, p_user, case when p_on then 'suspension' else 'levée de suspension' end);
   return jsonb_build_object('banned', p_on);
@@ -1889,6 +2087,9 @@ create or replace function admin_set_admin(p_user uuid, p_on boolean) returns js
 declare a uuid := _admin();
 begin
   if p_user = a then perform _err('Pas sur toi-même.'); end if;
+  -- Retirer le rôle : seulement à un admin plus récent. Sinon un co-admin retirerait le rôle d'Adr,
+  -- puis lui donnerait un mot de passe provisoire et prendrait son compte.
+  if not coalesce(p_on, false) and _senior(p_user, a) then perform _err('C’est un admin plus ancien que toi : tu ne peux pas lui retirer le rôle.'); end if;
   update profiles set is_admin = coalesce(p_on, false) where id = p_user;
   insert into admin_log (admin_id, target_id, action) values (a, p_user, case when p_on then 'admin donné' else 'admin retiré' end);
   return jsonb_build_object('is_admin', p_on);
@@ -1929,4 +2130,20 @@ begin
       execute format('grant execute on function %s to authenticated', f.sig);
     end if;
   end loop;
+end $$;
+
+-- ── Droits sur les tables ───────────────────────────────────────
+-- Supabase donne d'office tous les droits sur les tables aux rôles du navigateur (anon, authenticated) :
+-- on les retire tous, le navigateur passe uniquement par les fonctions ci-dessus. Seule exception, la
+-- lecture utile au temps réel : chat, fil, et Pierre-Feuille-Ciseaux SANS la main de celui qui lance
+-- le défi (sinon l'adversaire pourrait la lire avant de jouer).
+do $$
+declare t record;
+begin
+  if (select count(*) from pg_roles where rolname in ('anon', 'authenticated')) < 2 then return; end if;
+  for t in select tablename from pg_tables where schemaname = 'public' loop
+    execute format('revoke all on table public.%I from public, anon, authenticated', t.tablename);
+  end loop;
+  grant select on chat_messages, feed to authenticated;
+  grant select (id, from_id, to_id, to_hand, status, result, winner_id, created_at, resolved_at) on pfc to authenticated;
 end $$;

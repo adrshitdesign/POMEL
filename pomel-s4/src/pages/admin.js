@@ -66,7 +66,7 @@ export default {
             <form class="admin-evform" data-evform>
               <label class="field"><span>Type</span><select class="input" name="kind">${Object.entries(EV_KIND).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
               <label class="field"><span>Titre</span><input class="input" name="title" maxlength="60" placeholder="Happy hour du jeudi"></label>
-              <label class="field"><span>Jeu (vide = tous pour « gains doublés »)</span><select class="input" name="game"><option value="">—</option>${Object.entries(GAMES).map(([g, d]) => `<option value="${g}">${d.name}</option>`).join('')}</select></label>
+              <label class="field"><span>Jeu (vide = tous pour « gains doublés »)</span><select class="input" name="game"><option value="">—</option>${Object.entries(GAMES).filter(([g]) => g !== 'drivedefi').map(([g, d]) => `<option value="${g}">${d.name}</option>`).join('')}</select></label>
               <label class="field"><span>Début</span><input class="input" type="datetime-local" name="starts" value="${loc(now)}"></label>
               <label class="field"><span>Fin</span><input class="input" type="datetime-local" name="ends" value="${loc(later)}"></label>
               <label class="field"><span>Objectif (Pomels, pour un objectif collectif)</span><input class="input" type="number" name="goal" min="0" step="1000" value="200000"></label>
@@ -102,7 +102,7 @@ export default {
           box.innerHTML = `<form class="row" data-search style="margin-bottom:16px"><input class="input" name="q" placeholder="Chercher un pseudo" value="${esc(q)}"><button class="btn btn-ghost">${icon('search')}Chercher</button></form>
             <div class="admin-users">${users.map((u) => `<div class="card admin-user ${u.banned ? 'banned' : ''}">
               <div class="row" style="gap:12px">${avatarHtml(u, 40)}<div class="stack" style="--gap:2px"><b>${esc(u.pseudo)}${u.is_admin ? ' <span class="tag zest">admin</span>' : ''}${u.banned ? ' <span class="tag flesh">suspendu</span>' : ''}${u.bot ? ' <span class="tag">démo</span>' : ''}</b><span class="mono xsmall muted">${nf(u.balance)} POMELS · ${u.last_seen ? 'VU ' + timeAgo(u.last_seen).toUpperCase() : 'JAMAIS VU'}${u.flags ? ` · <span style="color:var(--flesh)">${u.flags} ALERTE${u.flags > 1 ? 'S' : ''}</span>` : ''}</span></div></div>
-              <div class="row admin-actions"><button class="btn btn-quiet btn-sm" data-adjust="${u.id}" data-name="${esc(u.pseudo)}">${icon('coin')}Solde</button><button class="btn btn-quiet btn-sm" data-ban="${u.id}" data-on="${u.banned ? 0 : 1}">${icon(u.banned ? 'check' : 'lock')}${u.banned ? 'Lever la suspension' : 'Suspendre'}</button><button class="btn btn-quiet btn-sm" data-admin="${u.id}" data-on="${u.is_admin ? 0 : 1}">${icon('gear')}${u.is_admin ? 'Retirer admin' : 'Rendre admin'}</button>${u.s3 ? `<span class="tag">${icon('star')}S3 : ${esc(u.s3)}</span>` : `<button class="btn btn-quiet btn-sm" data-s3link="${u.id}" data-name="${esc(u.pseudo)}">${icon('star')}Relier S3</button>`}${u.is_admin ? '' : `<button class="btn btn-quiet btn-sm" data-setpw="${u.id}" data-name="${esc(u.pseudo)}">${icon('lock')}Mot de passe</button>`}</div>
+              <div class="row admin-actions"><button class="btn btn-quiet btn-sm" data-adjust="${u.id}" data-name="${esc(u.pseudo)}">${icon('coin')}Solde</button><button class="btn btn-quiet btn-sm" data-ban="${u.id}" data-on="${u.banned ? 0 : 1}">${icon(u.banned ? 'check' : 'lock')}${u.banned ? 'Lever la suspension' : 'Suspendre'}</button><button class="btn btn-quiet btn-sm" data-admin="${u.id}" data-on="${u.is_admin ? 0 : 1}">${icon('gear')}${u.is_admin ? 'Retirer admin' : 'Rendre admin'}</button>${u.s3 ? `<span class="tag">${icon('star')}S3 : ${esc(u.s3)}</span>` : `<button class="btn btn-quiet btn-sm" data-s3link="${u.id}" data-name="${esc(u.pseudo)}">${icon('star')}Relier S3</button>`}${u.is_admin ? '' : `<button class="btn btn-quiet btn-sm" data-setpw="${u.id}" data-name="${esc(u.pseudo)}">${icon('lock')}Mot de passe</button>`}<button class="btn btn-quiet btn-sm" data-scorereset="${u.id}" data-name="${esc(u.pseudo)}">${icon('trash')}Effacer ses scores</button></div>
             </div>`).join('') || '<p class="muted">Personne.</p>'}</div>`;
         } else if (tab === 'moderation') {
           const msgs = await api.call('admin_chat', {});
@@ -137,7 +137,7 @@ export default {
       }
       const s3b = e.target.closest('[data-s3link]');
       if (s3b) {
-        const list = await api.call('admin_s3_list').catch((err) => { toast(err.message, { kind: 'err' }); return null; });
+        const list = await api.call('admin_s3_list').catch((err) => { toast(esc(err.message), { kind: 'err' }); return null; });
         if (!list) return;
         const free = list.filter((x) => !x.linked);
         const guess = free.find((x) => x.pseudo.toLowerCase() === s3b.dataset.name.toLowerCase());
@@ -146,7 +146,7 @@ export default {
           body: free.length ? `<form class="stack" data-action="submit:go"><p class="muted small">Pour un joueur qui a oublié son ancien mot de passe. Il récupère son Wrapped S3, ses titres de vétéran et 5 000 Pomels. Vérifie bien que c’est le sien : un compte S3 ne se relie qu’une fois.</p>
             <label class="field"><span>Ancien compte (S3)</span><select class="input" name="s3" required><option value="">Choisir…</option>${free.map((x) => `<option ${guess === x ? 'selected' : ''}>${esc(x.pseudo)}</option>`).join('')}</select></label>
             <div class="row" style="justify-content:flex-end"><button class="btn btn-primary">${icon('star')}Relier</button></div></form>` : '<p class="muted">Tous les comptes S3 sont déjà reliés.</p>',
-          actions: { go: async (form, ev, close) => { ev.preventDefault(); if (!form.s3.value) return; await act('admin_s3_link', { user: s3b.dataset.s3link, s3: form.s3.value }, { refresh: false }).then(() => { close(); toast(`Compte S3 « ${form.s3.value} » relié à ${s3b.dataset.name}.`, { ico: 'star' }); pane(box()); }).catch(() => null); } },
+          actions: { go: async (form, ev, close) => { ev.preventDefault(); if (!form.s3.value) return; await act('admin_s3_link', { user: s3b.dataset.s3link, s3: form.s3.value }, { refresh: false }).then(() => { close(); toast(`Compte S3 « ${esc(form.s3.value)} » relié à ${esc(s3b.dataset.name)}.`, { ico: 'star' }); pane(box()); }).catch(() => null); } },
         });
         return;
       }
@@ -159,7 +159,7 @@ export default {
           body: `<form class="stack" data-action="submit:go"><p class="muted small">Les comptes n’ont pas de vrai e-mail, donc pas de lien « mot de passe oublié ». Donne-lui ce mot de passe en main propre : il pourra le changer dans son profil.</p>
             <label class="field"><span>Mot de passe provisoire</span><input class="input mono" name="pw" value="${tmp}" minlength="6" maxlength="72" required autocomplete="off"></label>
             <div class="row" style="justify-content:flex-end"><button class="btn btn-primary">${icon('lock')}Valider</button></div></form>`,
-          actions: { go: async (form, ev, close) => { ev.preventDefault(); const pw = form.pw.value; await act('admin_set_password', { user: pwb.dataset.setpw, password: pw }, { refresh: false }).then(() => { close(); toast(`Nouveau mot de passe de ${pwb.dataset.name} : ${pw}`, { ico: 'lock', ms: 12000 }); }).catch(() => null); } },
+          actions: { go: async (form, ev, close) => { ev.preventDefault(); const pw = form.pw.value; await act('admin_set_password', { user: pwb.dataset.setpw, password: pw }, { refresh: false }).then(() => { close(); toast(`Nouveau mot de passe de ${esc(pwb.dataset.name)} : ${esc(pw)}`, { ico: 'lock', ms: 12000 }); }).catch(() => null); } },
         });
         return;
       }
@@ -167,6 +167,9 @@ export default {
       if (ban) { if (ban.dataset.on === '1' && !(await confirmBox('Suspendre ce compte ? Il ne pourra plus rien faire sur Pomel jusqu’à la levée.', { ok: 'Suspendre' }))) return; await act('admin_ban', { user: ban.dataset.ban, on: ban.dataset.on === '1' }, { refresh: false }).catch(() => null); pane(box()); return; }
       const adm = e.target.closest('[data-admin]');
       if (adm) { await act('admin_set_admin', { user: adm.dataset.admin, on: adm.dataset.on === '1' }, { refresh: false }).catch(() => null); pane(box()); return; }
+      // Tricheur : efface ses scores de jeux (classements, records, tournoi en cours). Pense aussi à le suspendre : un compte suspendu ne touche aucune prime.
+      const scr = e.target.closest('[data-scorereset]');
+      if (scr) { if (!(await confirmBox(`Effacer tous les scores de jeux de ${scr.dataset.name} ?Ses records et ses places dans les classements disparaissent. Ses Pomels ne changent pas.`, { ok: 'Effacer' }))) return; await act('admin_score_reset', { user: scr.dataset.scorereset }, { refresh: false }).then(() => toast('Scores effacés.', { ico: 'trash' })).catch(() => null); pane(box()); return; }
       const ed = e.target.closest('[data-evdel]');
       if (ed) { if (!(await confirmBox('Supprimer cet événement ?', { ok: 'Supprimer' }))) return; await act('admin_event_delete', { id: +ed.dataset.evdel }, { refresh: false }).catch(() => null); pane(box()); return; }
       const del = e.target.closest('[data-delmsg]');

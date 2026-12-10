@@ -8,7 +8,7 @@ import { mountFruit, jarHtml, jarUpdate } from '../lib/fruit.js';
 import { netMapSvg, lineLegend } from '../lib/netmap.js';
 import { feedItemHtml } from '../lib/feed.js';
 import { TEAMS } from '../data/network.js';
-import { GAMES, bpThemeFor, SHOP } from '../data/catalog.js';
+import { GAMES, bpThemeFor, SHOP, GAME_ROUTE, scoreText, scoreLabel } from '../data/catalog.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
 import { act } from '../lib/store.js';
 import { isOpen, nextFeature, msUntil, features, shownName, isPrelaunch, seesAll } from '../lib/features.js';
@@ -225,7 +225,7 @@ function todayCards(me, n, bp, conq, carr) {
 }
 
 // ── Pour toi ────────────────────────────────────────────────────
-const ROUTE = { snake: 'serpent', rer: 'rer-runner', flappy: 'flappy', tetris: 'tetris', g2048: 'jeu-2048' };
+const ROUTE = GAME_ROUTE;
 const EV_ICO = { tournoi: 'trophy', double: 'coin', objectif: 'target' };
 function nextGoal(me, bp) {
   const goals = [];
@@ -247,15 +247,15 @@ function mineHtml(me, evs, duels, people, bp) {
   const goals = nextGoal(me, bp);
   const evCard = live.length ? `<div class="card pad-lg mine-card mine-ev"><span class="label">${icon('sparkle')}Événements</span>${live.map((e) => `<div class="mine-ev-row">
       <span class="gt-ico">${icon(EV_ICO[e.kind] || 'sparkle')}</span>
-      <div class="stack grow" style="--gap:4px"><b>${esc(e.title)}</b><span class="muted small">${e.kind === 'double' ? `Gains doublés${e.game ? ' au ' + esc(GAMES[e.game]?.name || '') : ' sur tous les jeux'}` : e.kind === 'tournoi' ? `Meilleur score au ${esc(GAMES[e.game]?.name || '')}${e.mine ? ` · toi : ${nf(e.mine)}` : ''}${e.top?.[0] ? ` · en tête : ${esc(e.top[0].player?.pseudo || '')} (${nf(e.top[0].best)})` : ''}` : `${nf(e.progress || 0)} / ${nf(e.goal)} Pomels gagnés ensemble`}</span>
+      <div class="stack grow" style="--gap:4px"><b>${esc(e.title)}</b><span class="muted small">${e.kind === 'double' ? `Gains doublés${e.game ? ' au ' + esc(GAMES[e.game]?.name || '') : ' sur tous les jeux'}` : e.kind === 'tournoi' ? `Meilleur score au ${esc(GAMES[e.game]?.name || '')}${e.mine ? ` · toi : ${scoreText(e.game, e.mine)}` : ''}${e.top?.[0] ? ` · en tête : ${esc(e.top[0].player?.pseudo || '')} (${scoreText(e.game, e.top[0].best)})` : ''}` : `${nf(e.progress || 0)} / ${nf(e.goal)} Pomels gagnés ensemble`}</span>
         ${e.kind === 'objectif' ? `<div class="progress"><i style="width:${Math.min(100, ((e.progress || 0) / e.goal) * 100)}%"></i></div>` : ''}</div>
       <span class="tag ${e.live ? 'leaf' : ''}">${e.live ? 'Fin ' + countdown(Date.parse(e.ends_at) - Date.now()) : 'Dans ' + countdown(Date.parse(e.starts_at) - Date.now())}</span>
       ${e.live && e.game ? `<a class="btn btn-ghost btn-sm" href="#/${ROUTE[e.game]}">Jouer</a>` : ''}</div>`).join('')}</div>` : '';
   const duelCard = duels.incoming.length || duels.outgoing.some((d) => d.status === 'open') ? `<div class="card pad-lg mine-card"><span class="label">${icon('trophy')}Défis</span>
-      ${duels.incoming.map((d) => `<div class="mine-ev-row"><span class="gt-ico">${icon(GAMES[d.game]?.icon || 'trophy')}</span><div class="stack grow" style="--gap:2px"><b>${esc(d.from?.pseudo || '?')} te défie</b><span class="muted small">Bats ${nf(d.target)} au ${esc(GAMES[d.game]?.name || '')}${d.stake ? ` · mise ${nf(d.stake)}` : ''}</span></div><span class="tag zest">${countdown(Date.parse(d.ends_at) - Date.now())}</span><a class="btn btn-primary btn-sm" href="#/${ROUTE[d.game]}">Relever</a></div>`).join('')}
-      ${duels.outgoing.filter((d) => d.status === 'open').map((d) => `<div class="mine-ev-row"><span class="gt-ico">${icon('clock')}</span><div class="stack grow" style="--gap:2px"><b>En attente de ${esc(d.to?.pseudo || '?')}</b><span class="muted small">${nf(d.target)} au ${esc(GAMES[d.game]?.name || '')}</span></div></div>`).join('')}
+      ${duels.incoming.map((d) => `<div class="mine-ev-row"><span class="gt-ico">${icon(GAMES[d.game]?.icon || 'trophy')}</span><div class="stack grow" style="--gap:2px"><b>${esc(d.from?.pseudo || '?')} te défie</b><span class="muted small">Bats ${esc(scoreLabel(d.game, d.target))} au ${esc(GAMES[d.game]?.name || '')}${d.stake ? ` · mise ${nf(d.stake)}` : ''}</span></div><span class="tag zest">${countdown(Date.parse(d.ends_at) - Date.now())}</span><a class="btn btn-primary btn-sm" href="#/${ROUTE[d.game]}">Relever</a></div>`).join('')}
+      ${duels.outgoing.filter((d) => d.status === 'open').map((d) => `<div class="mine-ev-row"><span class="gt-ico">${icon('clock')}</span><div class="stack grow" style="--gap:2px"><b>En attente de ${esc(d.to?.pseudo || '?')}</b><span class="muted small">${esc(scoreLabel(d.game, d.target))} au ${esc(GAMES[d.game]?.name || '')}</span></div></div>`).join('')}
     </div>` : '';
   const goalCard = goals.length ? `<div class="card pad-lg mine-card"><span class="label">${icon('target')}Ton prochain objectif</span>${goals.map((g) => `<a class="mine-goal" href="${g.href || '#/banque'}"><span class="gt-ico">${icon(g.ico)}</span><div class="stack grow" style="--gap:6px"><b>${esc(g.t)}</b><span class="muted small">${esc(g.s)}</span><div class="progress"><i style="width:${Math.round(Math.min(1, g.p) * 100)}%"></i></div></div></a>`).join('')}</div>` : '';
-  const onlineCard = `<div class="card pad-lg mine-card"><span class="label"><span class="dot leaf pulse" style="margin-right:6px"></span>En ligne maintenant</span>${online.length ? `<div class="mine-online">${online.map((p) => `<a href="#/joueur/${esc(p.id)}" class="mine-person" title="${esc(p.pseudo)}">${avatarHtml(p, 'sm')}<span>${esc(p.pseudo)}${p.status?.emoji ? ' ' + p.status.emoji : ''}</span></a>`).join('')}</div>` : '<p class="muted small">Personne d’autre pour l’instant. Lance une partie, ils arrivent.</p>'}</div>`;
+  const onlineCard = `<div class="card pad-lg mine-card"><span class="label"><span class="dot leaf pulse" style="margin-right:6px"></span>En ligne maintenant</span>${online.length ? `<div class="mine-online">${online.map((p) => `<a href="#/joueur/${esc(p.id)}" class="mine-person" title="${esc(p.pseudo)}">${avatarHtml(p, 'sm')}<span>${esc(p.pseudo)}${p.status?.emoji ? ' ' + esc(p.status.emoji) : ''}</span></a>`).join('')}</div>` : '<p class="muted small">Personne d’autre pour l’instant. Lance une partie, ils arrivent.</p>'}</div>`;
   return evCard + duelCard + goalCard + onlineCard;
 }

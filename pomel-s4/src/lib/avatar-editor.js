@@ -32,7 +32,7 @@ export function openAvatarEditor(current, pseudo, s3Avatar = null) {
     const $ = (s) => m.el.querySelector(s);
     const canvas = $('[data-canvas]');
     const draw = () => {
-      canvas.innerHTML = avatarSvg(av, pseudo).replace('</svg>', sel >= 0 && av.shapes[sel] ? `<circle cx="${av.shapes[sel].x}" cy="${av.shapes[sel].y}" r="${Math.max(16, (av.shapes[sel].w || 0) / 2 + 3) * (av.shapes[sel].s || 1)}" fill="none" stroke="#F5CF4A" stroke-width="1.2" stroke-dasharray="3 3"/></svg>` : '</svg>');
+      canvas.innerHTML = avatarSvg(av, pseudo).replace('</svg>', sel >= 0 && av.shapes[sel] ? `<circle cx="${+av.shapes[sel].x || 50}" cy="${+av.shapes[sel].y || 50}" r="${Math.max(16, (+av.shapes[sel].w || 0) / 2 + 3) * (+av.shapes[sel].s || 1)}" fill="none" stroke="#F5CF4A" stroke-width="1.2" stroke-dasharray="3 3"/></svg>` : '</svg>');
       $('[data-bg]').innerHTML = COLORS.map((c) => `<button class="swatch ${av.bg === c ? 'on' : ''}" style="background:${c}" data-c="${c}" aria-label="Fond ${c}"></button>`).join('');
       $('[data-colors]').innerHTML = COLORS.map((c) => `<button class="swatch ${color === c ? 'on' : ''}" style="background:${c}" data-c="${c}" aria-label="Couleur ${c}"></button>`).join('');
       const s = av.shapes[sel];

@@ -2,6 +2,7 @@
 import { api } from '../api/index.js';
 import { bus, toast, zestBurst } from './ui.js';
 import { FEATURES, FEATURE_BY_ID, FEATURE_BY_ROUTE, teaserName } from '../data/roadmap.js';
+import { GAMES } from '../data/catalog.js';
 
 export const features = { state: null, loaded: false };
 let known = null; // ids ouverts au dernier passage, pour fêter les nouvelles ouvertures
@@ -28,6 +29,9 @@ const row = (id) => features.state?.features.find((f) => f.id === id);
 export const isOpen = (id) => !features.loaded || !!row(id)?.open;
 export const lockedFeatureForRoute = (route) => { const f = FEATURE_BY_ROUTE[route]; return f && !isOpen(f.id) ? f : null; };
 export const isAdmin = () => !!features.state?.is_admin;
+// Un jeu lié à une nouveauté (Pomel Drive) reste invisible tant qu'elle n'est pas ouverte
+export const gameShown = (g) => !GAMES[g]?.feature || (features.loaded && (seesAll() || !!row(GAMES[g].feature)?.open));
+export const shownGames = () => Object.entries(GAMES).filter(([g]) => gameShown(g));
 
 // ── Avant le lancement : compte à rebours, roulette, série et profil seulement
 // (un admin voit tout, sauf s'il active « voir comme un joueur » dans l'admin)

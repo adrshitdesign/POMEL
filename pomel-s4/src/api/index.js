@@ -53,7 +53,8 @@ async function supabaseImpl() {
     async session() { const { data } = await sb.auth.getSession(); return data.session ? { id: data.session.user.id } : null; },
     async signUp({ pseudo, password }) {
       pseudo = String(pseudo || '').trim();
-      if (!/^[\p{L}\p{N}_.\- ]{3,20}$/u.test(pseudo)) throw wrap('Pseudo : 3 à 20 caractères (lettres, chiffres, _ . -).');
+      // lettres latines seulement (comme le serveur) : pas de « А » cyrillique qui imite le pseudo d'un autre
+      if (!/^[A-Za-z0-9À-ÖØ-öø-ÿŒœŸ_.\- ]{3,20}$/u.test(pseudo)) throw wrap('Pseudo : 3 à 20 caractères (lettres, accents compris, chiffres, espace, _ . -).');
       const { data: free, error: e1 } = await sb.rpc('pseudo_available', { p_pseudo: pseudo });
       if (e1) throw clean(e1);
       if (!free) throw wrap('Ce pseudo est déjà pris.');

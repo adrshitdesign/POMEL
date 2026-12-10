@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.local
+# anciens comptes S3 (mots de passe hachés) : ne jamais publier, le dépôt est public
+supabase/s3_import.sql
+pomel-s4/supabase/s3_import.sql
+*.log
+.DS_Store
+Thumbs.db

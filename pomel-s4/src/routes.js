@@ -13,6 +13,8 @@ export const ROUTES = {
   flappy: { u: 'jouer', label: 'Flappy', icon: 'bird', load: () => import('./pages/game.js'), params: { game: 'flappy' } },
   tetris: { u: 'jouer', label: 'Tetris', icon: 'blocks', load: () => import('./pages/game.js'), params: { game: 'tetris' } },
   'jeu-2048': { u: 'jouer', label: '2048', icon: 'grid2048', load: () => import('./pages/game.js'), params: { game: 'g2048' } },
+  'pomel-drive': { u: 'jouer', label: 'Pomel Drive', icon: 'car', load: () => import('./pages/game.js'), params: { game: 'drive' } },
+  'pomel-drive-defi': { u: 'jouer', label: 'Drive · défi', icon: 'car', hidden: true, load: () => import('./pages/game.js'), params: { game: 'drivedefi' } },
   verger: { u: 'jouer', label: 'Verger', icon: 'sprout', load: () => import('./pages/verger.js') },
   pfc: { u: 'jouer', label: 'PFC', icon: 'rock', load: () => import('./pages/pfc.js') },
 
@@ -50,8 +52,10 @@ export const UNIVERS = [
 
 export function parseHash() {
   const h = (location.hash || '#/accueil').replace(/^#\/?/, '');
+  // Un lien mal formé (« % » seul, nom réservé…) ramène à l'accueil au lieu de bloquer le site
+  const dec = (s) => { try { return decodeURIComponent(s); } catch { return ''; } };
   const [path, ...rest] = h.split('/');
-  const name = ROUTES[decodeURIComponent(path)] ? decodeURIComponent(path) : 'accueil';
-  return { name, arg: rest.map(decodeURIComponent).join('/') || null };
+  const name = Object.prototype.hasOwnProperty.call(ROUTES, dec(path)) ? dec(path) : 'accueil';
+  return { name, arg: rest.map(dec).join('/') || null };
 }
 export const go = (name, arg) => { location.hash = `#/${name}${arg ? '/' + encodeURIComponent(arg) : ''}`; };

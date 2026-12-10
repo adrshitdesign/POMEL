@@ -19,6 +19,8 @@ export const FEATURES = [
     pitch: 'Lance des défis à tes collègues. Le système paie, toi tu touches un bonus.' },
   { id: 'carriere', hint: 'Ton évaluation annuelle approche. Révise.', name: 'Carrière classée', icon: 'career', day: 6, goal: 660000, routes: ['carriere'],
     pitch: 'L’évaluation annuelle, une graine par jour, la même pour tout l’étage. Qui finit au sommet ?' },
+  { id: 'drive', hint: 'Quelqu’un a laissé les clés sur le contact.', name: 'Pomel Drive', icon: 'car', day: 7, goal: 880000, routes: ['pomel-drive', 'pomel-drive-defi'],
+    pitch: 'Contre-la-montre en 3D dans la ville : 5 circuits qui tournent chaque lundi, 5 voitures à débloquer, et un défi du jour à armes égales.' },
   { id: 'paris', hint: 'Quelqu’un a dit « je te parie que… » ?', name: 'Paris', icon: 'dice', day: 10, goal: 1100000, routes: ['paris'],
     pitch: 'Le RER C sera-t-il à l’heure vendredi ? Mise tes Pomels.' },
   { id: 'pokepom', hint: 'Quelque chose bouge dans les hautes herbes.', name: 'PokePom', icon: 'pokepom', day: 12, goal: 1300000, routes: ['pokepom'],

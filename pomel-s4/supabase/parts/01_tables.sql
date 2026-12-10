@@ -108,11 +108,15 @@ create table if not exists s3_archive (
 );
 create table if not exists s3_link_attempts (user_id uuid not null references profiles(id) on delete cascade, at timestamptz not null default now());
 create index if not exists s3_link_attempts_user on s3_link_attempts (user_id, at);
+-- Compte S3 visé par l'essai : limite aussi les essais par compte, quel que soit le joueur qui essaie
+alter table s3_link_attempts add column if not exists target text;
+create index if not exists s3_link_attempts_target on s3_link_attempts (target, at);
 create table if not exists meta (key text primary key, value jsonb);
 -- Anti-triche : une partie commence côté serveur, le score doit coller à sa durée
 create table if not exists game_sessions (id uuid primary key default gen_random_uuid(), user_id uuid not null references profiles(id) on delete cascade, game text not null, started_at timestamptz not null default now(), used boolean not null default false);
 create index if not exists game_sessions_user on game_sessions (user_id, started_at desc);
 create table if not exists cheat_flags (id bigserial primary key, user_id uuid not null references profiles(id) on delete cascade, game text not null, score bigint, secs int, reason text not null, at timestamptz not null default now());
+create index if not exists cheat_flags_user on cheat_flags (user_id, at);
 -- Administration : journal des actions
 create table if not exists admin_log (id bigserial primary key, admin_id uuid references profiles(id) on delete set null, target_id uuid references profiles(id) on delete set null, action text not null, detail text, at timestamptz not null default now());
 alter table profiles add column if not exists banned boolean not null default false;
@@ -149,12 +153,27 @@ create table if not exists pokepom_raid_hits (week text not null, user_id uuid n
 create table if not exists features (id text primary key, name text not null, day int not null, goal bigint not null, ord int not null, after text);
 alter table profiles add column if not exists is_admin boolean not null default false;
 create index if not exists tx_at on tx (at);
+-- Anti-flood : une ligne par action limitée (virements, réactions, dons, écritures PokePom…), purgée au bout de 2 jours
+create table if not exists rl (user_id uuid not null references profiles(id) on delete cascade, k text not null, at timestamptz not null default now());
+create index if not exists rl_user on rl (user_id, k, at);
+-- PokePom : qui a créé chaque entrée partagée (quota par joueur)
+alter table kv add column if not exists by_user uuid references profiles(id) on delete set null;
+create index if not exists kv_by_user on kv (by_user);
+create index if not exists chat_messages_user_at on chat_messages (user_id, at);
+create index if not exists orchard_trees_user_at on orchard_trees (user_id, at);
 
 -- Catalogue (copie serveur des prix : le navigateur ne peut pas les changer)
 create table if not exists catalog (id text primary key, type text not null, name text not null, price bigint not null, hidden boolean not null default false, bp int);
 create table if not exists group_catalog (id text primary key, cat text not null, name text not null, price bigint not null);
 create table if not exists roulette_prizes (idx int primary key, amount int not null, weight int not null);
 create table if not exists games (id text primary key, name text not null, unit text not null, per_point numeric not null, cap int not null);
+-- Pomel Drive : achats à condition (voiture du rang d'avant + « permis » = meilleur score), jeux chronométrés, jeux liés à une nouveauté
+alter table catalog add column if not exists req text;
+alter table catalog add column if not exists req_game text;
+alter table catalog add column if not exists req_score bigint;
+alter table games add column if not exists time_base int;
+alter table games add column if not exists max_score bigint;
+alter table games add column if not exists feature text;
 create table if not exists stations (id text primary key, name text not null, lines text[] not null, hub boolean not null, terminus boolean not null);
 create table if not exists edges (a text not null, b text not null, line text not null);
 create table if not exists teams (id text primary key, name text not null, home text[] not null);
@@ -191,6 +210,16 @@ alter table admin_log enable row level security;
 alter table pokepom_trades enable row level security;
 alter table pokepom_raids enable row level security;
 alter table pokepom_raid_hits enable row level security;
+alter table rl enable row level security;
+-- Tables de référence (prix, jeux, roulette, réseau, équipes) : personne ne les modifie depuis le navigateur
+alter table catalog enable row level security;
+alter table group_catalog enable row level security;
+alter table roulette_prizes enable row level security;
+alter table games enable row level security;
+alter table stations enable row level security;
+alter table edges enable row level security;
+alter table teams enable row level security;
+alter table incidents enable row level security;
 -- Lecture directe utile au temps réel uniquement
 drop policy if exists "lecture chat" on chat_messages;
 create policy "lecture chat" on chat_messages for select to authenticated using (true);
@@ -198,6 +227,7 @@ drop policy if exists "lecture fil" on feed;
 create policy "lecture fil" on feed for select to authenticated using (true);
 drop policy if exists "lecture pfc" on pfc;
 create policy "lecture pfc" on pfc for select to authenticated using (from_id = auth.uid() or to_id = auth.uid());
+-- (les droits des rôles du navigateur sur les tables sont réglés tout à la fin du script, voir « Droits »)
 
 do $$ begin
   alter publication supabase_realtime add table chat_messages;

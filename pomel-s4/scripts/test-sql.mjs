@@ -106,7 +106,8 @@ await as('Adr', 'profiles_list').then((r) => ok(r?.length === 3, 'liste joueurs'
 await as('Adr', 'profile_get', { id: ids.Zeste }).then((r) => ok(r?.pseudo === 'Zeste', 'profil'));
 // Jeux
 const bp = await as('Adr', 'bp_state'); ok(bp?.today?.game, 'bp_state');
-await play('Adr', bp.today.game, 100000).then((r) => ok(r?.bp?.palier === 1, 'palier battle pass'));
+// (un score réaliste : depuis la 2e passe sécurité, une partie compte 2 h au plus et Snake plafonne à 400)
+await play('Adr', bp.today.game, bp.today.threshold).then((r) => ok(r?.bp?.palier === 1, 'palier battle pass'));
 const sc = await play('Adr', 'snake', 30); ok(sc && (sc.reward === 150 || bp.today.game === 'snake'), 'score serpent');
 await play('Adr', 'g2048', 1000000).then((r) => ok(r?.reward <= 5000 && r.capped, 'plafond journalier'));
 await play('Zeste', 'snake', 12);
@@ -235,6 +236,26 @@ await as('Zeste', 'score_submit', { game: 'snake', score: 5 }).then((r) => ok(/i
 { const g = await as('Zeste', 'game_start', { game: 'tetris' }); await as('Zeste', 'score_submit', { game: 'tetris', score: 500, token: g.token }).then((r) => ok(/durée/.test(r?.error || ''), 'anti-triche : trop rapide')); await as('Zeste', 'score_submit', { game: 'tetris', score: 1, token: g.token }).then((r) => ok(/déjà/.test(r?.error || ''), 'anti-triche : renvoi')); }
 { const g = await as('Zeste', 'game_start', { game: 'flappy' }); await as('Zeste', 'score_submit', { game: 'flappy', score: 3, token: g.token }).then((r) => ok(r?.best >= 3, 'anti-triche : petit score honnête accepté')); }
 ok((await db.query(`select count(*)::int n from cheat_flags`)).rows[0].n >= 3, 'anti-triche : tentatives notées');
+// Pomel Drive : fermé tant que la nouveauté n'est pas ouverte, chrono, permis et voitures par rang, classement du jour
+await run(`insert into meta (key, value) values ('features_forced', '{"drive": false}') on conflict (key) do update set value = excluded.value`);
+await as('Zeste', 'game_start', { game: 'drive' }, 'pas encore ouvert');
+await as('Zeste', 'shop_buy', { id: 'car_kit_1' }, 'pas encore ouvert');
+await run(`update meta set value = '{}' where key = 'features_forced'`);
+await run(`update profiles set balance = balance + 200000 where id = '${ids.Zeste}'`);
+await as('Zeste', 'shop_buy', { id: 'car_kit_2' }, 'Il te faut d’abord « Kit Rue »');
+await as('Zeste', 'shop_buy', { id: 'car_kit_1' }).then((r) => ok(r.owned.includes('car_kit_1'), 'drive : kit acheté'));
+await as('Zeste', 'shop_buy', { id: 'car_m_familiale' }, 'Permis requis : Pomel Drive en 1:30,00');
+{ const g = await as('Zeste', 'game_start', { game: 'drive' }); await as('Zeste', 'score_submit', { game: 'drive', score: 5000, token: g.token }).then((r) => ok(/durée/.test(r?.error || ''), 'drive : chrono envoyé trop tôt refusé')); }
+await play('Zeste', 'drive', 9500).then((r) => ok(/impossible/.test(r?.error || ''), 'drive : tour sous 30 s refusé'));
+await play('Zeste', 'drive', 6000).then((r) => ok(r.best === 6000 && r.reward === 180, 'drive : tour en 1:00,00 accepté'));
+ok((await db.query(`select label from tx where user_id = $1 and type = 'drive' order by at desc limit 1`, [ids.Zeste])).rows[0]?.label === 'Pomel Drive — 1:00,00', 'drive : libellé en chrono');
+await as('Zeste', 'shop_buy', { id: 'car_m_familiale' }).then((r) => ok(r.owned.includes('car_m_familiale'), 'drive : voiture rang C achetée avec le permis'));
+await as('Zeste', 'shop_buy', { id: 'car_m_limousine' }, 'Il te faut d’abord « Compacte ST (rang B) »');
+await play('Zeste', 'drivedefi', 5500).then((r) => ok(r.best === 5500, 'défi du jour : score accepté'));
+await as('Zeste', 'lb_game', { game: 'drivedefi', period: 'day' }).then((r) => ok(r[0]?.score === 5500, 'défi du jour : classement du jour'));
+await run(`update profiles set scores = jsonb_set(scores, '{drivedefi,day}', '"2000-01-01"') where id = '${ids.Zeste}'`);
+await as('Zeste', 'lb_game', { game: 'drivedefi', period: 'day' }).then((r) => ok(!r.some((x) => x.id === ids.Zeste), 'défi du jour : remis à zéro le lendemain'));
+await as('Zeste', 'lb_game', { game: 'drivedefi', period: 'all' }).then((r) => ok(r[0]?.score === 5500, 'défi du jour : record de saison gardé'));
 // Administration
 await run(`update profiles set is_admin = true where id = '${ids.Adr}'`);
 await as('Zeste', 'admin_stats', {}, 'Réservé');
@@ -341,6 +362,209 @@ const after = (await as('Adr', 'me')).balance;
 ok(after - before === 2000, 'prime hebdo');
 // Sans session
 await as('nobody', 'me', {}, 'Session expirée');
+
+// ═══ Sécurité (repasse avant l'ouverture) ═══
+// Supabase ouvre d'office les tables et fonctions aux rôles du navigateur (clé publique) : on simule
+// ces droits, on relance le schéma, et il doit tout refermer.
+await run(`grant usage on schema public, auth to anon, authenticated;
+  grant all on all tables in schema public to anon, authenticated;
+  grant all on all sequences in schema public to anon, authenticated;
+  grant execute on all functions in schema public to anon, authenticated;`);
+try { await run(schema); passes++; } catch (e) { fails++; console.log('✗ relance avec les droits Supabase :', e.message); }
+async function asRole(role, name, sql) {
+  await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [ids[name] || '']);
+  await run(`set role ${role}`);
+  try { return { rows: (await db.query(sql)).rows }; } catch (e) { return { error: e.message }; } finally { await run('reset role'); }
+}
+const denied = (r) => /permission denied/i.test(r?.error || '');
+for (const [role, sql] of [
+  ['anon', `update roulette_prizes set amount = 1000000`],
+  ['anon', `update games set cap = 999999, per_point = 1000`],
+  ['authenticated', `update catalog set price = 0`],
+  ['authenticated', `delete from stations`],
+  ['authenticated', `insert into tx (user_id, amount, type, label) values ('${ids.Zeste}', 1000000, 'admin', 'x')`],
+  ['authenticated', `update profiles set balance = 99999999, is_admin = true`],
+  ['authenticated', `select pw_hash from s3_archive`],
+  ['authenticated', `select * from kv`],
+  ['anon', `select * from chat_messages`],
+  ['authenticated', `select from_hand from pfc`],
+  ['authenticated', `select _credit('${ids.Zeste}', 1000000, 'x', 'x')`],
+  ['anon', `select me()`],
+]) ok(denied(await asRole(role, 'Zeste', sql)), `droits : refusé (${role}) → ${sql.slice(0, 50)}`);
+ok(!(await asRole('authenticated', 'Zeste', `select id, text, reactions from chat_messages limit 1`)).error, 'droits : chat lisible pour le temps réel');
+ok(!(await asRole('authenticated', 'Zeste', `select id, kind, text from feed limit 1`)).error, 'droits : fil lisible pour le temps réel');
+{ const r = await asRole('authenticated', 'Moka', `select id, status, to_hand from pfc`); ok(!r.error && r.rows.length >= 1, 'droits : PFC lisible sans la main adverse'); }
+{ const r = await asRole('authenticated', 'Zeste', `select id from pfc`); ok(!r.error && r.rows.length === 0, 'droits : PFC des autres invisible'); }
+ok(!(await asRole('authenticated', 'Zeste', `select me()`)).error, 'droits : fonctions ouvertes aux joueurs connectés');
+ok(!(await asRole('anon', '', `select pseudo_available('nouveau')`)).error, 'droits : pseudo libre vérifiable avant inscription');
+
+// Gains « offerts par la maison » : plafonnés par jour, même entre deux complices
+const txSum = async (name, where) => Number((await db.query(`select coalesce(sum(amount), 0)::bigint s from tx where user_id = $1 and ${where}`, [ids[name]])).rows[0].s);
+await run(`update profiles set balance = balance + 100000 where id in ('${ids.Moka}', '${ids.Zeste}')`);
+await play('Moka', 'snake', 5);
+await as('Moka', 'duel_create', { to: ids.Zeste, game: 'snake', stake: 2000 });
+await as('Moka', 'duel_create', { to: ids.Zeste, game: 'snake', stake: 2000 });
+await play('Zeste', 'snake', 6);
+ok(await txSum('Zeste', `type = 'duel' and label = 'Défi relevé'`) === 7100, 'défis : la mise revient, prime de la maison plafonnée à 3 000 par jour');
+{ const b1 = await as('Moka', 'bet_create', { question: 'Café ce matin ?', opt1: 'Oui', opt2: 'Non', odds1: 3, odds2: 3 });
+  await as('Zeste', 'bet_place', { id: b1.id, choice: 1, amount: 5000 });
+  await as('Moka', 'bet_close', { id: b1.id, winner: 1 });
+  const b2 = await as('Moka', 'bet_create', { question: 'Thé ce soir ?', opt1: 'Oui', opt2: 'Non', odds1: 3, odds2: 3 });
+  await as('Zeste', 'bet_place', { id: b2.id, choice: 1, amount: 5000 });
+  const z1 = (await as('Zeste', 'me')).balance;
+  await as('Moka', 'bet_close', { id: b2.id, winner: 1 });
+  ok((await as('Zeste', 'me')).balance === z1 + 5000, 'paris : gain plafonné à 5 000 par jour, la mise revient');
+  ok(await txSum('Moka', `label like 'Commission pari%'`) === 2000, 'paris : commission plafonnée à 2 000 par jour'); }
+for (let i = 0; i < 2; i++) {
+  const q = await as('Moka', 'quete_create', { target: ids.Zeste, text: 'Quête ' + i, reward: 5000 });
+  await as('Zeste', 'quete_respond', { id: q.id, accept: true });
+  await as('Zeste', 'quete_done', { id: q.id });
+  await as('Moka', 'quete_validate', { id: q.id, ok: true });
+}
+ok(await txSum('Zeste', `label like 'Quête réussie%'`) === 5000, 'quêtes : récompenses plafonnées à 5 000 par jour');
+ok(await txSum('Moka', `label = 'Bonus créateur de quête'`) === 2500, 'quêtes : bonus créateur plafonné à 2 500 par jour');
+// Verger : appeler la synchro en boucle ne fabrique plus de pépins ; échange plafonné
+await as('Moka', 'jardin_sync', { gained: 0 });
+{ const s0 = (await as('Moka', 'jardin_get')).seeds;
+  for (let i = 0; i < 5; i++) await as('Moka', 'jardin_sync', { gained: 99999 });
+  ok((await as('Moka', 'jardin_get')).seeds - s0 < 50, 'verger : pas de pépins gratuits en boucle'); }
+await run(`update profiles set jardin = jsonb_set(jardin, '{seeds}', '1000000') where id = '${ids.Moka}'`);
+await as('Moka', 'jardin_exchange', { pomels: 2000 }).then((r) => ok(r?.seeds === 800000, 'verger : échange'));
+await as('Moka', 'jardin_exchange', { pomels: 2000 }, 'il te reste 1 000');
+await as('Moka', 'jardin_exchange', { pomels: 1000 });
+await as('Moka', 'jardin_exchange', { pomels: 1 }, 'déjà échangé');
+// Réactions et salons : uniquement ceux de la liste (sinon le texte finirait tel quel dans la page des autres)
+await as('Zeste', 'chat_react', { id: m.id, emoji: '<img src=x onerror=alert(1)>' }, 'Réaction inconnue');
+await as('Zeste', 'proverbe_react', { emoji: '<b>' }, 'Réaction inconnue');
+await as('Zeste', 'chat_send', { channel: '<script>', text: 'x' }, 'Salon inconnu');
+// PokePom : pas d'écriture sur la racine des données partagées ni de clé bizarre
+await as('Zeste', 'kv_set', { key: 'pokepom_pvp', value: null }, 'interdite');
+await as('Zeste', 'kv_set', { key: 'pommon_league_%', value: null }, 'interdite');
+await as('Zeste', 'kv_set', { key: 'pokepom_battles/<img>', value: { a: 1 } }, 'interdite');
+await as('Zeste', 'kv_set', { key: 'pokepom_pvp/' + ids.Zeste, value: { elo: 1000 } }).then((r) => ok(r === true, 'pokepom : son entrée partagée reste modifiable'));
+await as('Adr', 'kv_tree', { path: 'pommon_league_lb' }).then((r) => ok(r && Object.keys(r).length === 2, 'pokepom : données partagées intactes'));
+// Anti-flood : 60 parties lancées par minute au plus, 30 signalements anti-triche par heure au plus
+{ let n = 0;
+  for (let i = 0; i < 61; i++) { const r = await as('Moka', 'game_start', { game: 'flappy' }, i === 60 ? 'Doucement' : null); if (r?.token) n++; }
+  ok(n === 60, 'anti-flood : 60 parties par minute');
+  await run(`delete from game_sessions where user_id = '${ids.Moka}'`); }
+for (let i = 0; i < 35; i++) await as('Moka', 'score_submit', { game: 'snake', score: 1 });
+ok((await db.query(`select count(*)::int n from cheat_flags where user_id = $1`, [ids.Moka])).rows[0].n === 30, 'anti-flood : 30 signalements par heure');
+// Saison 3 : essais limités aussi par compte visé (contre les comptes multiples) ; mot de passe provisoire en bcrypt coût 10
+if (ext.pgcrypto) {
+  ok(/^\$2[ab]\$10\$/.test((await db.query(`select encrypted_password p from auth.users where id = $1`, [ids.Zeste])).rows[0].p), 'mot de passe provisoire : bcrypt coût 10');
+  await run(`insert into s3_archive (pseudo_lower, pseudo, pw_hash, wrapped) values ('cible', 'Cible', crypt('secret', gen_salt('bf')), '{"earned": 5, "rank": 30}')`);
+  await signup('Pirate1'); await signup('Pirate2');
+  for (const p of ['Pirate1', 'Pirate2']) for (let i = 0; i < 5; i++) await as(p, 's3_link', { pseudo: 'Cible', password: 'essai' + i });
+  await as('Moka', 's3_link', { pseudo: 'Cible', password: 'secret' }, 'Trop d’essais sur ce compte');
+  await run(`delete from s3_link_attempts`);
+  await as('Moka', 's3_link', { pseudo: 'Cible', password: 'secret' }).then((r) => ok(r?.veteran === true, 'S3 : liaison possible après la pause'));
+}
+
+// ═══ Deuxième passe : ce qu'un collègue développeur tenterait (console du navigateur, appels directs) ═══
+await run(`update meta set value = to_jsonb(now() - interval '400 days') where key = 'launch_at'`);
+const bal = async (n) => Number((await db.query(`select balance from profiles where id = $1`, [ids[n]])).rows[0].balance);
+// Inscription : pas de lettres étrangères qui imitent un pseudo ; adresse de connexion liée au pseudo ; pas de compte anonyme
+{ const tryUser = async (meta, ...email) => {
+    try {
+      await db.query(`insert into auth.users (id, raw_user_meta_data${email.length ? ', email' : ''}) values ($1, $2${email.length ? ', $3' : ''})`, [crypto.randomUUID(), meta, ...email]);
+      return 'ok';
+    } catch (e) { return e.message; }
+  };
+  ok((await tryUser({ pseudo: 'Аdr' })).includes('Pseudo invalide'), 'inscription : « Аdr » en cyrillique refusé');
+  await run(`alter table auth.users add column if not exists email text`);
+  const mail = (p) => 'p' + Buffer.from(p.trim().toLowerCase(), 'utf8').toString('hex').slice(0, 56) + '@joueurs.pomel.app';
+  ok((await tryUser({ pseudo: 'Fantome' }, 'pirate@exemple.com')).includes('Inscription refusée'), 'inscription : adresse inventée refusée');
+  ok((await tryUser({ pseudo: 'Fantome' }, mail('Autre'))).includes('Inscription refusée'), 'inscription : adresse d’un autre pseudo refusée');
+  ok((await tryUser({ pseudo: 'Fantome' }, null)).includes('Inscription refusée'), 'inscription : compte anonyme refusé');
+  ok((await tryUser({ pseudo: 'Fantome' }, mail('Fantome'))) === 'ok', 'inscription : adresse du site acceptée');
+  ok((await tryUser({ pseudo: 'Zoé Lumière' }, mail('Zoé Lumière'))) === 'ok', 'inscription : pseudo avec accents accepté');
+  await run(`alter table auth.users drop column email`); }
+// Co-admin : ne peut ni retirer le rôle d'Adr, ni le suspendre, ni changer son mot de passe ; Adr garde la main
+await signup('Coadmin');
+await as('Adr', 'admin_set_admin', { user: ids.Coadmin, on: true });
+await as('Coadmin', 'admin_set_admin', { user: ids.Adr, on: false }, 'plus ancien');
+await as('Coadmin', 'admin_ban', { user: ids.Adr, on: true }, 'plus ancien');
+if (ext.pgcrypto) await as('Coadmin', 'admin_set_password', { user: ids.Adr, password: 'vole1234' }, 'retire-lui');
+ok((await db.query(`select is_admin and not banned ok from profiles where id = $1`, [ids.Adr])).rows[0].ok, 'admin : le compte d’Adr reste admin et actif');
+await as('Adr', 'admin_set_admin', { user: ids.Coadmin, on: false }).then((r) => ok(r?.is_admin === false, 'admin : Adr peut retirer le rôle d’un co-admin'));
+// Missions : celui qui les réalise touche 5 000 Pomels par jour au plus (sinon des complices créent des missions sans fin)
+for (const n of ['Mis1', 'Mis2', 'Mis3', 'Preneur']) await signup(n);
+{ const b0 = await bal('Preneur');
+  for (const c of ['Mis1', 'Mis2', 'Mis3']) {
+    const m = await as(c, 'mission_create', { text: 'Apporte un café', reward: 5000 });
+    await as('Preneur', 'mission_accept', { id: m.id });
+    await as('Preneur', 'mission_complete', { id: m.id });
+    await as(c, 'mission_validate', { id: m.id, ok: true });
+  }
+  ok(await bal('Preneur') - b0 === 5000, 'missions : 5 000 Pomels par jour au plus pour qui les réalise'); }
+// Virements : 20 par heure, 10 000 envoyés et 20 000 reçus par jour au plus (contre les comptes secondaires vidés vers un seul)
+for (const n of ['Alt1', 'Alt2', 'Alt3', 'Principal']) await signup(n);
+await run(`update profiles set balance = 50000 where pseudo in ('Alt1', 'Alt2', 'Alt3')`);
+for (let i = 0; i < 20; i++) await as('Alt3', 'transfer', { to: ids.Moka, amount: 1 });
+await as('Alt3', 'transfer', { to: ids.Moka, amount: 1 }, 'Doucement');
+await as('Alt1', 'transfer', { to: ids.Principal, amount: 10000 });
+await as('Alt1', 'transfer', { to: ids.Principal, amount: 1 }, '10 000 Pomels envoyés');
+await as('Alt2', 'transfer', { to: ids.Principal, amount: 10000 });
+await run(`update profiles set earn_day = '{}' where pseudo = 'Alt1'`);
+await as('Alt1', 'transfer', { to: ids.Principal, amount: 1 }, 'ne peut plus recevoir');
+ok(await bal('Principal') === 2500 + 20000, 'virements : 20 000 reçus par jour au plus');
+// Scores : Snake 400 au plus (grille 20 × 20) ; une partie compte 2 heures au plus ; score très élevé signalé aux admins
+await signup('Patient');
+await play('Patient', 'snake', 401).then((r) => ok(r?.error?.includes('grille'), 'snake : 401 refusé'));
+await play('Patient', 'flappy', 9000).then((r) => ok(r?.error?.includes('durée'), 'partie ouverte depuis 30 h : compte 2 h au plus'));
+await play('Patient', 'flappy', 2000).then((r) => ok(r && !r.error, 'flappy 2 000 : accepté'));
+ok((await db.query(`select count(*)::int n from cheat_flags where user_id = $1 and reason like 'à vérifier%'`, [ids.Patient])).rows[0].n === 1, 'score très élevé : signalé aux admins');
+// Classements : un compte suspendu disparaît des classements ; un admin peut effacer les scores d'un tricheur
+await signup('Triche');
+await play('Triche', 'snake', 350);
+const inLb = async () => ((await as('Adr', 'lb_game', { game: 'snake', period: 'week' })) || []).some((p) => p.id === ids.Triche);
+ok(await inLb(), 'classement : score du joueur présent');
+await as('Adr', 'admin_ban', { user: ids.Triche, on: true });
+ok(!(await inLb()), 'classement : compte suspendu caché');
+ok(!((await as('Adr', 'lb_general', {})) || []).some((p) => p.id === ids.Triche), 'classement général : compte suspendu caché');
+await as('Adr', 'admin_ban', { user: ids.Triche, on: false });
+await as('Zeste', 'admin_score_reset', { user: ids.Triche }, 'Réservé aux admins');
+await as('Adr', 'admin_score_reset', { user: ids.Triche }).then((r) => ok(r?.ok === true, 'admin : scores du tricheur effacés'));
+ok(!(await inLb()), 'classement : plus de place après effacement');
+// Tournoi : un compte suspendu ne touche pas le prix, le suivant le reçoit
+{ const e = (await db.query(`insert into events (kind, title, game, starts_at, ends_at, prize) values ('tournoi', 'Tournoi test', 'snake', now() - interval '2 days', now() - interval '1 day', 3000) returning id`)).rows[0].id;
+  await run(`insert into event_scores (event_id, user_id, best) values (${e}, '${ids.Triche}', 999), (${e}, '${ids.Patient}', 10)`);
+  await as('Adr', 'admin_ban', { user: ids.Triche, on: true });
+  await run(`select _events_tick()`);
+  const got = async (n) => Number((await db.query(`select coalesce(sum(amount), 0) s from tx where user_id = $1 and type = 'event' and label like 'Tournoi test%'`, [ids[n]])).rows[0].s);
+  ok(await got('Triche') === 0 && await got('Patient') === 3000, 'tournoi : le compte suspendu ne touche rien, le suivant gagne');
+  await as('Adr', 'admin_ban', { user: ids.Triche, on: false }); }
+// PokePom : données partagées bornées (taille, rythme, nombre d'entrées) ; sa propre sauvegarde n'est pas concernée
+await signup('Spam');
+await as('Spam', 'kv_set', { key: 'pokepom_pvp/' + ids.Spam, value: { big: 'x'.repeat(210000) } }, 'trop lourde');
+{ let n = 0;
+  for (let i = 0; i < 121; i++) { const r = await as('Spam', 'kv_set', { key: 'pokepom_pvp/' + ids.Spam, value: { elo: i } }, i === 120 ? 'trop vite' : null); if (r === true) n++; }
+  ok(n === 120, 'pokepom : 120 écritures partagées par minute'); }
+await run(`delete from rl where user_id = '${ids.Spam}'`);
+await run(`insert into kv (key, value, by_user) select 'pokepom_battles/spam' || g, '1', '${ids.Spam}' from generate_series(1, 300) g`);
+await as('Spam', 'kv_set', { key: 'pokepom_battles/encore', value: { a: 1 } }, 'Trop de données');
+await as('Spam', 'kv_set', { key: 'pokepom_pvp/' + ids.Spam, value: { elo: 5 } }).then((r) => ok(r === true, 'pokepom : mise à jour de son entrée toujours possible'));
+await as('Spam', 'kv_set', { key: 'pommon/' + ids.Spam, value: { save: 1 } }).then((r) => ok(r === true, 'pokepom : sa sauvegarde n’est pas limitée'));
+await run(`delete from kv where key like 'pokepom_battles/spam%'`);
+// Chat : 40 dessins et 400 messages par 24 h au plus
+await signup('Bavard');
+await run(`insert into chat_messages (channel, user_id, text, drawing, at) select 'general', '${ids.Bavard}', '', '{"l":[]}', now() - interval '1 hour' from generate_series(1, 40)`);
+await as('Bavard', 'chat_send', { channel: 'general', text: '', drawing: { l: [] } }, '40 dessins');
+await as('Bavard', 'chat_send', { channel: 'general', text: 'salut' }).then((r) => ok(!!r, 'chat : message texte toujours possible'));
+await run(`insert into chat_messages (channel, user_id, text, at) select 'general', '${ids.Bavard}', 'x', now() - interval '1 hour' from generate_series(1, 360)`);
+await as('Bavard', 'chat_send', { channel: 'general', text: 'encore' }, '400 messages');
+// Verger : 50 arbres par jour au plus
+await signup('Planteur');
+await run(`update profiles set jardin = jsonb_set(jardin, '{seeds}', '1000000') where id = '${ids.Planteur}'`);
+await run(`insert into orchard_trees (user_id, x, y, seed, week) select '${ids.Planteur}', 0.5, 0.5, 1, _week() from generate_series(1, 50)`);
+await as('Planteur', 'orchard_plant', { x: 0.2, y: 0.2 }, '50 arbres');
+// Carrière : 40 parties libres par jour, 120 badges au plus
+await signup('Carrier');
+for (let k = 0; k < 4; k++) await as('Carrier', 'carriere_submit', { ranked: false, choices: [], result: { fin: 'fin' + k, score: 10 }, flags: Array.from({ length: 200 }, (_, i) => `b${k}_${i}`) });
+ok((await db.query(`select jsonb_array_length(carriere_reg -> 'badges') n from profiles where id = $1`, [ids.Carrier])).rows[0].n === 120, 'carrière : 120 badges au plus');
+await run(`insert into carriere_runs (user_id, day, ranked, score, fin) select '${ids.Carrier}', _day(), false, 1, 'x' from generate_series(1, 36)`);
+await as('Carrier', 'carriere_submit', { ranked: false, choices: [], result: { fin: 'x', score: 1 }, flags: [] }, '40 parties libres');
 
 console.log(`\n${passes} vérifications OK, ${fails} échec(s)`);
 process.exit(fails ? 1 : 0);

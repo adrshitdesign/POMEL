@@ -5,7 +5,7 @@ import { store } from '../lib/store.js';
 import { api } from '../api/index.js';
 import { toast, zestBurst } from '../lib/ui.js';
 import { offerS3, segPath } from './login.js';
-import { GAMES, SHOP_BY_ID, s3TitlesFor } from '../data/catalog.js';
+import { GAMES, SHOP_BY_ID, s3TitlesFor, scoreText } from '../data/catalog.js';
 import { avatarSvg } from '../lib/people.js';
 import { isOpen, isPrelaunch } from '../lib/features.js';
 import { TEAMS } from '../data/network.js';
@@ -83,7 +83,7 @@ function s4Slides(w) {
     `<span class="eyebrow">Classement</span>${big('#' + w.rank)}<p class="lead">sur ${w.players} joueurs, au total des Pomels gagnés.${w.fav_source ? ` Ta meilleure source : ${esc(SOURCES[w.fav_source] || w.fav_source)}.` : ''}</p>`,
     `<span class="eyebrow">Roulette et série</span>${big(w.spins)}<p class="lead">tours de pomelo. Série en cours : ${w.streak} jour${w.streak > 1 ? 's' : ''}.</p>`,
   ];
-  if (best.length) S.push(`<span class="eyebrow">Tes records</span><div class="stack" style="--gap:14px">${best.slice(0, 4).map(([g, v]) => `<div class="row-between" style="font-size:clamp(22px,3vw,34px);border-bottom:1px solid var(--line);padding-bottom:10px"><span class="l">${GAMES[g]?.name || g}</span><b class="tnum">${nf(v)} <span class="muted" style="font-weight:300;font-size:.6em">${GAMES[g]?.unit || ''}</span></b></div>`).join('')}</div>`);
+  if (best.length) S.push(`<span class="eyebrow">Tes records</span><div class="stack" style="--gap:14px">${best.slice(0, 4).map(([g, v]) => `<div class="row-between" style="font-size:clamp(22px,3vw,34px);border-bottom:1px solid var(--line);padding-bottom:10px"><span class="l">${GAMES[g]?.name || g}</span><b class="tnum">${GAMES[g]?.timeBase ? scoreText(g, v) : `${nf(v)} <span class="muted" style="font-weight:300;font-size:.6em">${GAMES[g]?.unit || ''}</span>`}</b></div>`).join('')}</div>`);
   if (isOpen('carriere')) S.push(`<span class="eyebrow">Carrière</span>${big(w.carriere)}<p class="lead">carrière${w.carriere > 1 ? 's' : ''} classée${w.carriere > 1 ? 's' : ''}.${w.top_fin ? ` Ta fin la plus fréquente : « ${esc(w.top_fin)} ».` : ''}</p>`);
   if (w.team && isOpen('conquete')) S.push(`<span class="eyebrow">Conquête</span>${big(w.captures)}<p class="lead">gare${w.captures > 1 ? 's' : ''} rachetée${w.captures > 1 ? 's' : ''} pour <b style="color:${TEAMS[w.team].color}">${esc(TEAMS[w.team].name)}</b>.</p>`);
   if (isOpen('battlepass')) S.push(`<span class="eyebrow">Battle Pass</span>${big(w.bp + '<span class="faint" style="font-weight:300">/100</span>')}<p class="lead">${w.titles} titre${w.titles > 1 ? 's' : ''} dans ta collection.</p>`);

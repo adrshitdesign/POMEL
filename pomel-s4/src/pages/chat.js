@@ -47,7 +47,7 @@ export default {
           ${parent ? `<div class="msg-reply">↳ <b>${esc(parent.author?.pseudo || '')}</b> ${esc((parent.text || 'dessin').slice(0, 80))}</div>` : ''}
           ${m.deleted ? '<div class="msg-text muted"><i>Message retiré par la modération.</i></div>' : stickerOf(m.text) ? `<div class="msg-sticker">${stickerSvg(stickerOf(m.text))}</div>` : m.text ? `<div class="msg-text">${mentions(linkify(esc(m.text)))}</div>` : ''}
           ${m.drawing ? `<div class="msg-drawing">${avatarSvg(m.drawing, '')}</div>` : ''}
-          ${reacts.length ? `<div class="reacts">${reacts.map(([e, ids]) => `<button class="react ${ids.includes(store.me.id) ? 'mine' : ''}" data-react="${e}" data-mid="${m.id}">${e} ${ids.length}</button>`).join('')}</div>` : ''}
+          ${reacts.length ? `<div class="reacts">${reacts.map(([e, ids]) => `<button class="react ${ids.includes(store.me.id) ? 'mine' : ''}" data-react="${esc(e)}" data-mid="${esc(m.id)}">${esc(e)} ${ids.length}</button>`).join('')}</div>` : ''}
         </div>
         <div class="msg-tools">${EMOJIS.slice(0, 4).map((e) => `<button data-react="${e}" data-mid="${m.id}" aria-label="Réagir ${e}">${e}</button>`).join('')}<button data-reply="${m.id}" aria-label="Répondre">${icon('reply')}</button></div>
       </div>`;
@@ -55,12 +55,13 @@ export default {
     const mentions = (html) => {
       if (!people.length) return html;
       const find = (n) => people.find((x) => x.pseudo.toLowerCase() === n.toLowerCase());
-      return html.replace(/(^|[^\p{L}\p{N}_&])@([\p{L}\p{N}_.\-]{2,24})/gu, (all, pre, raw) => {
+      // Uniquement dans le texte, jamais à l'intérieur d'une balise (l'adresse d'un lien, par exemple)
+      return html.split(/(<[^>]*>)/).map((part) => (part.startsWith('<') ? part : part.replace(/(^|[^\p{L}\p{N}_&])@([\p{L}\p{N}_.\-]{2,24})/gu, (all, pre, raw) => {
         let name = raw, tail = '', p = find(name);
         while (!p && /[.\-]$/.test(name)) { tail = name.slice(-1) + tail; name = name.slice(0, -1); p = find(name); }
         if (!p) return all;
         return `${pre}<span class="mention ${p.id === store.me.id ? 'me' : ''}">@${esc(p.pseudo)}</span>${tail}`;
-      });
+      }))).join('');
     };
     const draw = (stick = true) => {
       const near = log.scrollHeight - log.scrollTop - log.clientHeight < 120;

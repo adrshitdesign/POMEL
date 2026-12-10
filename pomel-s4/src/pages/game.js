@@ -4,9 +4,9 @@ import { esc } from '../lib/dom.js';
 import { nf } from '../lib/fmt.js';
 import { act, store } from '../lib/store.js';
 import { api } from '../api/index.js';
-import { toastGain, zestBurst, toast } from '../lib/ui.js';
+import { toastGain, zestBurst, toast, confirmBox } from '../lib/ui.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
-import { GAMES, gameReward, WEEKLY_PRIZES } from '../data/catalog.js';
+import { GAMES, gameReward, WEEKLY_PRIZES, scoreText } from '../data/catalog.js';
 
 const ENGINES = {
   snake: () => import('../games/snake.js'),
@@ -14,21 +14,28 @@ const ENGINES = {
   flappy: () => import('../games/flappy.js'),
   tetris: () => import('../games/tetris.js'),
   g2048: () => import('../games/g2048.js'),
+  drive: () => import('../games/drive/engine.js'),
+  drivedefi: () => import('../games/drive/engine.js'),
 };
+// Pomel Drive : course libre et défi du jour, deux pages reliées par des onglets
+const MODES = { drive: [['pomel-drive', 'drive', 'Course libre'], ['pomel-drive-defi', 'drivedefi', 'Défi du jour']] };
+MODES.drivedefi = MODES.drive;
 
 export default {
   async mount(el, { game }) {
     const G = GAMES[game];
-    const E0 = (await ENGINES[game]()).default;
+    const M = (await ENGINES[game]()).default, E0 = M.variant ? M.variant(game) : M;
+    const fmt = (n) => scoreText(game, n);
     // Certains jeux ont un cadre plus étroit sur téléphone
     const E = E0.mobileWidth && innerWidth < 600 ? { ...E0, width: E0.mobileWidth } : E0;
-    let lbPeriod = 'week', bp = null, running = false;
+    const PERIODS = game === 'drivedefi' ? [['day', 'Aujourd’hui'], ['week', 'Semaine'], ['all', 'Saison']] : [['week', 'Semaine'], ['all', 'Saison']];
+    let lbPeriod = PERIODS[0][0], bp = null, running = false;
     el.innerHTML = `<div class="page" style="gap:32px">
-      <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">${esc(E.kicker || 'Arcade')}</span><h1 class="h2">${E.title}</h1></div><div data-bpslot></div></div>
+      <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">${esc(E.kicker || 'Arcade')}</span><h1 class="h2">${E.title}</h1>${MODES[game] ? `<div class="pills" role="tablist">${MODES[game].map(([r, g, l]) => `<a class="pill ${g === game ? 'on' : ''}" role="tab" aria-selected="${g === game}" href="#/${r}">${l}</a>`).join('')}</div>` : ''}</div><div data-bpslot></div></div>
       <div class="game-layout">
         <div class="game-stage ${E.width / E.height > 1.6 ? 'wide' : ''}" style="--gw:${E.width}px;--ar:${(E.width / E.height).toFixed(4)}">
           <div class="game-hud">
-            <div class="kpi"><span class="label">${esc(G.unit)}</span><span class="v" data-score>0</span></div>
+            <div class="kpi"><span class="label">${esc(G.unit)}</span><span class="v" data-score>${G.timeBase ? fmt(G.timeBase) : '0'}</span></div>
             <div class="kpi"><span class="label">Pomels</span><span class="v leaf" data-earn>+0</span></div>
             <div class="kpi"><span class="label">Record</span><span class="v" data-best>—</span></div>
           </div>
@@ -38,16 +45,17 @@ export default {
               ${E.height >= 360 ? `<span class="icon-tile" style="width:64px;height:64px;color:var(--zest)">${icon(G.icon)}</span>` : ''}
               <h2 class="h3" data-ot>${E.title}</h2>
               <p class="muted small" data-os style="max-width:320px">${E.intro}</p>
-              <button class="btn btn-primary btn-lg" data-start>${icon('play')}Jouer</button>
+              <div class="row" style="gap:10px;justify-content:center"><button class="btn btn-primary btn-lg" data-start>${icon('play')}Jouer</button>${E.garage ? `<button class="btn btn-ghost btn-lg" data-garage-open>${icon('car')}Garage</button>` : ''}</div>
               ${E.height >= 360 ? `<span class="mono xsmall faint">${esc(E.controls)}</span>` : ''}
             </div>
+            ${E.garage ? '<div data-garage class="hidden"></div>' : ''}
           </div>
           ${E.height < 360 ? `<span class="mono xsmall faint">${esc(E.controls)}</span>` : ''}
           ${E.dpad ? `<div class="dpad" data-dpad>${E.dpad}</div>` : ''}
         </div>
         <aside class="game-side">
           <div class="card pad-sm"><span class="label">Gains</span><p class="small muted">${esc(E.rewardText || '')} Plafond : ${nf(G.cap)} Pomels par jour. Classement hebdo : ${WEEKLY_PRIZES.map(nf).join(' / ')} Pomels lundi.</p></div>
-          <div class="row-between"><span class="eyebrow">Classement</span><div class="pills">${[['week', 'Semaine'], ['all', 'Saison']].map(([k, l]) => `<button class="pill ${k === lbPeriod ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div></div>
+          <div class="row-between"><span class="eyebrow">Classement</span><div class="pills">${PERIODS.map(([k, l]) => `<button class="pill ${k === lbPeriod ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div></div>
           <ol class="list" data-lb></ol>
         </aside>
       </div>
@@ -58,24 +66,25 @@ export default {
 
     const loadLb = async () => {
       const rows = await api.call('lb_game', { game, period: lbPeriod }).catch(() => []);
-      $('[data-lb]').innerHTML = rows.slice(0, 12).map((p, i) => `<li class="${p.id === store.me.id ? 'me' : ''}"><span class="rank r${i + 1}">${i + 1}</span>${avatarHtml(p, 'sm')}<span class="li-main">${nameHtml(p)}</span><b class="tnum">${nf(p.score)}</b></li>`).join('') || '<li class="muted small">Personne cette semaine. À toi.</li>';
+      $('[data-lb]').innerHTML = rows.slice(0, 12).map((p, i) => `<li class="${p.id === store.me.id ? 'me' : ''}"><span class="rank r${i + 1}">${i + 1}</span>${avatarHtml(p, 'sm')}<span class="li-main">${nameHtml(p)}</span><b class="tnum">${fmt(p.score)}</b></li>`).join('') || `<li class="muted small">Personne ${lbPeriod === 'day' ? 'aujourd’hui' : 'cette semaine'}. À toi.</li>`;
       const all = lbPeriod === 'all' ? rows : await api.call('lb_game', { game, period: 'all' }).catch(() => []);
       const mine = all.find((r) => r.id === store.me.id);
-      $('[data-best]').textContent = mine ? nf(mine.score) : '—';
+      $('[data-best]').textContent = mine ? fmt(mine.score) : '—';
     };
     const loadBp = async () => {
       bp = await api.call('bp_state').catch(() => null);
       const slot = $('[data-bpslot]');
-      if (bp && bp.today.game === game && !bp.today.done && bp.palier < 100) slot.innerHTML = `<span class="tag zest" style="height:36px;font-size:12px">${icon('star')}Défi Battle Pass : ${nf(bp.today.threshold)} ${esc(G.unit)}</span>`;
+      if (bp && bp.today.game === game && !bp.today.done && bp.palier < 100) slot.innerHTML = `<span class="tag zest" style="height:36px;font-size:12px">${icon('star')}Défi Battle Pass : ${G.timeBase ? 'moins de ' + fmt(bp.today.threshold) : nf(bp.today.threshold) + ' ' + esc(G.unit)}</span>`;
       else slot.innerHTML = '';
     };
 
     const eng = E.create(canvas, {
-      score: (n) => { $('[data-score]').textContent = nf(n); $('[data-earn]').textContent = '+' + nf(gameReward(game, n)); },
+      owned: () => store.me?.owned || [],
+      score: (n) => { $('[data-score]').textContent = G.timeBase ? fmt(n) : nf(n); $('[data-earn]').textContent = '+' + nf(gameReward(game, n)); },
       over: async (score) => {
         running = false;
         overlay.classList.remove('hidden');
-        $('[data-ot]').innerHTML = E.overTitle ? E.overTitle(score) : `<b>${nf(score)}</b> ${esc(G.unit)}`;
+        $('[data-ot]').innerHTML = E.overTitle ? E.overTitle(score) : (G.timeBase ? `<b>${fmt(score)}</b>` : `<b>${nf(score)}</b> ${esc(G.unit)}`);
         $('[data-os]').textContent = 'Envoi du score…';
         $('[data-start]').innerHTML = `${icon('refresh')}Rejouer`;
         if (score <= 0) { $('[data-os]').textContent = 'Pas de score cette fois. Retente.'; return; }
@@ -96,7 +105,7 @@ export default {
     });
     let token = null;
     const start = () => {
-      overlay.classList.add('hidden'); running = true; $('[data-score]').textContent = '0'; $('[data-earn]').textContent = '+0'; eng.start(); canvas.focus?.();
+      overlay.classList.add('hidden'); running = true; $('[data-score]').textContent = G.timeBase ? fmt(G.timeBase) : '0'; $('[data-earn]').textContent = '+0'; eng.start(); canvas.focus?.();
       // la partie est datée côté serveur : un score doit coller à sa durée
       token = null; api.call('game_start', { game }).then((r) => { token = r.token; }).catch(() => {});
     };
@@ -116,6 +125,13 @@ export default {
     const vis = () => { if (document.hidden && running) eng.pause?.(); };
     document.addEventListener('visibilitychange', vis);
     loadLb(); loadBp(); eng.idle?.();
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); document.removeEventListener('visibilitychange', vis); eng.dispose(); };
+    // Garage (Pomel Drive) : salle d'exposition dans l'image du jeu, ouverte depuis l'écran de départ
+    const garage = E.garage ? await E.garage($('[data-garage]'), {
+      me: () => store.me, act, confirmBox, toast, engine: eng, play: start,
+      best: async () => (await api.call('profile_get', { id: store.me.id }).catch(() => null))?.best?.[game] || 0,
+      onClose: (toRace) => { if (!toRace) { overlay.classList.remove('hidden'); $('[data-garage-open]')?.focus({ preventScroll: true }); } },
+    }) : null;
+    $('[data-garage-open]')?.addEventListener('click', () => { overlay.classList.add('hidden'); garage?.open(); });
+    return () => { garage?.dispose(); window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); document.removeEventListener('visibilitychange', vis); eng.dispose(); };
   },
 };
