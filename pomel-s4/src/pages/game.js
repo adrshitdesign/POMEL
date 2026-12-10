@@ -7,7 +7,7 @@ import { api } from '../api/index.js';
 import { toastGain, zestBurst, toast, confirmBox } from '../lib/ui.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
 import { GAMES, gameReward, WEEKLY_PRIZES, scoreText } from '../data/catalog.js';
-import { isPrelaunch } from '../lib/features.js';
+import { isPrelaunch, msToLaunch } from '../lib/features.js';
 
 const ENGINES = {
   snake: () => import('../games/snake.js'),
@@ -81,7 +81,7 @@ export default {
 
     const eng = E.create(canvas, {
       owned: () => store.me?.owned || [],
-      score: (n) => { $('[data-score]').textContent = G.timeBase ? fmt(n) : nf(n); $('[data-earn]').textContent = '+' + nf(gameReward(game, n)); },
+      score: (n) => { $('[data-score]').textContent = G.timeBase ? fmt(n) : nf(n); $('[data-earn]').textContent = '+' + nf(Math.floor(gameReward(game, n) / (msToLaunch() > 0 ? 2 : 1))); }, // avant l'ouverture : gains / 2 (comme le serveur)
       over: async (score) => {
         running = false;
         overlay.classList.remove('hidden');
@@ -115,7 +115,8 @@ export default {
       if (!running && (e.key === 'Enter' || e.key === ' ') && !overlay.classList.contains('hidden') && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); start(); return; }
       if (!running) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
-      if (e.key === 'p' || e.key === 'Escape') { eng.togglePause?.(); return; }
+      // pause : seulement à l'appui (sinon le relâchement la remettait aussitôt, et la partie avançait image par image)
+      if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { if (e.type === 'keydown' && !e.repeat) eng.togglePause?.(); return; }
       eng.key?.(e, e.type === 'keydown');
     };
     window.addEventListener('keydown', onKey);

@@ -10,8 +10,11 @@ export default {
     const c = ctx2d(canvas);
     const fx = particles();
     let st, timer = 0, paused = false;
+    // damier de fond : un seul tracé, préparé une fois
+    const board = new Path2D();
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if ((x + y) % 2) board.rect(x * S, y * S, S, S);
     const reset = () => {
-      st = { body: [{ x: 8, y: 10 }, { x: 7, y: 10 }, { x: 6, y: 10 }], dir: { x: 1, y: 0 }, queue: [], fruit: null, score: 0, speed: 0.13, dead: false, t: 0 };
+      st = { body: [{ x: 8, y: 10 }, { x: 7, y: 10 }, { x: 6, y: 10 }], dir: { x: 1, y: 0 }, queue: [], fruit: null, score: 0, speed: 0.13, dead: false, t: 0, prev: null };
       place();
     };
     const place = () => {
@@ -29,6 +32,7 @@ export default {
     };
     const advance = () => {
       if (st.queue.length) st.dir = st.queue.shift();
+      st.prev = st.body.map((b) => ({ x: b.x, y: b.y })); // positions d'avant, pour un déplacement fluide
       const h = st.body[0], n = { x: h.x + st.dir.x, y: h.y + st.dir.y };
       if (n.x < 0 || n.y < 0 || n.x >= N || n.y >= N || st.body.slice(0, -1).some((b) => b.x === n.x && b.y === n.y)) { die(); return; }
       st.body.unshift(n);
@@ -45,18 +49,21 @@ export default {
     };
     const draw = () => {
       c.fillStyle = C.bg; c.fillRect(0, 0, 400, 400);
-      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if ((x + y) % 2) { c.fillStyle = 'rgba(244,239,230,0.025)'; c.fillRect(x * S, y * S, S, S); }
+      c.fillStyle = 'rgba(244,239,230,0.025)'; c.fill(board);
       if (!st) return;
       const pulse = 1 + Math.sin(st.t * 6) * 0.06;
       slice(c, st.fruit.x * S + S / 2, st.fruit.y * S + S / 2, 8.5 * pulse, st.t);
       const n = st.body.length;
-      st.body.slice().reverse().forEach((b, ri) => {
-        const i = n - 1 - ri, k = i / Math.max(1, n - 1);
+      // entre deux cases, chaque anneau glisse de sa position d'avant à la nouvelle
+      const a = st.dead || paused ? 1 : Math.min(1, timer / st.speed);
+      const at = (i) => { const b = st.body[i], p = st.prev?.[i] || b; return { x: p.x + (b.x - p.x) * a, y: p.y + (b.y - p.y) * a }; };
+      for (let i = n - 1; i >= 0; i--) {
+        const b = at(i), k = i / Math.max(1, n - 1);
         c.fillStyle = i === 0 ? C.leaf : mix(C.leaf, '#2F6B3E', k);
         const pad = i === 0 ? 1 : 2 + k * 2;
         rr(c, b.x * S + pad, b.y * S + pad, S - pad * 2, S - pad * 2, 6); c.fill();
-      });
-      const h = st.body[0];
+      }
+      const h = at(0);
       c.fillStyle = C.bg;
       const ex = st.dir.y !== 0 ? [5, 15] : [st.dir.x > 0 ? 13 : 7, st.dir.x > 0 ? 13 : 7];
       const ey = st.dir.x !== 0 ? [5, 15] : [st.dir.y > 0 ? 13 : 7, st.dir.y > 0 ? 13 : 7];
@@ -65,12 +72,12 @@ export default {
       if (paused) { c.fillStyle = 'rgba(10,18,14,.7)'; c.fillRect(0, 0, 400, 400); c.fillStyle = C.text; c.font = '600 18px "IBM Plex Mono", monospace'; c.textAlign = 'center'; c.fillText('PAUSE', 200, 205); }
     };
     const L = loop(step, draw);
-    const off = swipe(canvas, (k) => L.running && turn(k));
+    const off = swipe(canvas, (k) => L.running && !paused && turn(k), { live: true });
     reset();
     return {
       idle() { reset(); },
       start() { reset(); paused = false; timer = 0; fx.clear(); L.running = true; },
-      key(e, down) { if (down) turn(e.key.length === 1 ? e.key.toLowerCase() : e.key); },
+      key(e, down) { if (down && !paused) turn(e.key.length === 1 ? e.key.toLowerCase() : e.key); },
       pause() { paused = true; }, togglePause() { paused = !paused; },
       dispose() { L.stop(); off(); },
     };

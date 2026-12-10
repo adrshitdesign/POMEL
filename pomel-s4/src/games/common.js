@@ -37,11 +37,20 @@ export function slice(c, x, y, r, rot = 0, segs = 9) {
 }
 
 // Glisser (swipe) sur un élément → callback(direction)
-export function swipe(el, cb, { tap } = {}) {
+// live : la direction part dès que le doigt a assez glissé, sans attendre qu'il se lève (et on peut enchaîner)
+export function swipe(el, cb, { tap, live = false } = {}) {
   let s = null;
-  const down = (e) => { s = { x: e.clientX, y: e.clientY, t: Date.now() }; };
+  const down = (e) => { s = { x: e.clientX, y: e.clientY, t: Date.now(), moved: false }; };
+  const move = (e) => {
+    if (!live || !s) return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (Math.hypot(dx, dy) < 22) return;
+    cb(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'ArrowRight' : 'ArrowLeft') : (dy > 0 ? 'ArrowDown' : 'ArrowUp'));
+    s = { x: e.clientX, y: e.clientY, t: s.t, moved: true };
+  };
   const up = (e) => {
     if (!s) return;
+    if (s.moved) { s = null; return; }
     const dx = e.clientX - s.x, dy = e.clientY - s.y; const d = Math.hypot(dx, dy);
     if (d < 18) { if (Date.now() - s.t < 300) tap?.(e); s = null; return; }
     cb(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'ArrowRight' : 'ArrowLeft') : (dy > 0 ? 'ArrowDown' : 'ArrowUp'));
@@ -49,7 +58,8 @@ export function swipe(el, cb, { tap } = {}) {
   };
   el.addEventListener('pointerdown', down);
   el.addEventListener('pointerup', up);
-  return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointerup', up); };
+  el.addEventListener('pointermove', move);
+  return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointerup', up); el.removeEventListener('pointermove', move); };
 }
 
 // Boucle à pas fixe
