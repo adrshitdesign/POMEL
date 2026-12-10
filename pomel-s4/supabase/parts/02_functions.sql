@@ -2085,14 +2085,17 @@ begin
   return jsonb_build_object('balance', b);
 end $$;
 -- Tricheur repéré : efface ses scores de jeux (classements de la semaine, records) et ses scores de tournois en cours
-create or replace function admin_score_reset(p_user uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+-- Efface les scores d'un joueur : un seul jeu (p_game) ou tous (p_game null)
+drop function if exists admin_score_reset(uuid);
+create or replace function admin_score_reset(p_user uuid, p_game text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare a uuid := _admin();
 begin
   if not exists (select 1 from profiles where id = p_user) then perform _err('Joueur introuvable.'); end if;
-  update profiles set scores = '{}' where id = p_user;
-  delete from event_scores s using events e where s.event_id = e.id and s.user_id = p_user and not e.settled;
-  insert into admin_log (admin_id, target_id, action) values (a, p_user, 'scores effacés');
-  perform _notify(p_user, 'admin', 'L’équipe a effacé tes scores de jeux.', '#/classements');
+  if p_game is not null and not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
+  update profiles set scores = case when p_game is null then '{}' else scores - p_game end where id = p_user;
+  delete from event_scores s using events e where s.event_id = e.id and s.user_id = p_user and not e.settled and (p_game is null or e.game = p_game);
+  insert into admin_log (admin_id, target_id, action, detail) values (a, p_user, 'scores effacés', coalesce((select name from games where id = p_game), 'tous les jeux'));
+  perform _notify(p_user, 'admin', case when p_game is null then 'L’équipe a effacé tes scores de jeux.' else 'L’équipe a effacé ton score à ' || (select name from games where id = p_game) || '.' end, '#/classements');
   return jsonb_build_object('ok', true);
 end $$;
 create or replace function admin_flag_resolve(p_id bigint, p_ok boolean) returns jsonb language plpgsql security definer set search_path = public as $$

@@ -339,11 +339,13 @@ const H = {
   admin_ban: (ctx, { user, on }) => { adminOnly(ctx.me); const t = userById(user); ensure(t && t.id !== ctx.me.id, 'Pas sur toi-même.'); ensure(!on || !senior(t, ctx.me), 'C’est un admin plus ancien que toi : tu ne peux pas le suspendre.'); t.banned = !!on; adminLog(ctx.me, t, on ? 'suspension' : 'levée de suspension'); return { banned: !!on }; },
   admin_set_admin: (ctx, { user, on }) => { adminOnly(ctx.me); const t = userById(user); ensure(t && t.id !== ctx.me.id, 'Pas sur toi-même.'); ensure(on || !senior(t, ctx.me), 'C’est un admin plus ancien que toi : tu ne peux pas lui retirer le rôle.'); t.is_admin = !!on; adminLog(ctx.me, t, on ? 'admin donné' : 'admin retiré'); return { is_admin: !!on }; },
   // Tricheur repéré : efface ses scores de jeux et ses scores de tournois en cours
-  admin_score_reset: (ctx, { user }) => {
+  admin_score_reset: (ctx, { user, game = null }) => {
     adminOnly(ctx.me); const t = userById(user); ensure(t, 'Joueur introuvable.');
-    t.scores = {};
-    (DB.events || []).filter((e) => !e.settled && e.scores).forEach((e) => delete e.scores[t.id]);
-    adminLog(ctx.me, t, 'scores effacés'); notify(t.id, 'admin', 'L’équipe a effacé tes scores de jeux.', '#/classements');
+    ensure(!game || GAMES[game], 'Jeu inconnu.');
+    if (game) delete t.scores[game]; else t.scores = {};
+    (DB.events || []).filter((e) => !e.settled && e.scores && (!game || e.game === game)).forEach((e) => delete e.scores[t.id]);
+    adminLog(ctx.me, t, 'scores effacés', game ? GAMES[game].name : 'tous les jeux');
+    notify(t.id, 'admin', game ? `L’équipe a effacé ton score à ${GAMES[game].name}.` : 'L’équipe a effacé tes scores de jeux.', '#/classements');
     return { ok: true };
   },
   admin_chat: (ctx, { channel = null }) => { adminOnly(ctx.me); return DB.chat.filter((m) => !channel || m.channel === channel).slice(-80).reverse().map((m) => ({ id: m.id, channel: m.channel, text: m.text, at: m.at, deleted: !!m.deleted, author: pub(userById(m.user_id)) })); },

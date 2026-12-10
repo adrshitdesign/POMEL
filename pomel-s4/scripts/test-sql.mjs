@@ -558,6 +558,10 @@ ok(!(await inLb()), 'classement : compte suspendu caché');
 ok(!((await as('Adr', 'lb_general', {})) || []).some((p) => p.id === ids.Triche), 'classement général : compte suspendu caché');
 await as('Adr', 'admin_ban', { user: ids.Triche, on: false });
 await as('Zeste', 'admin_score_reset', { user: ids.Triche }, 'Réservé aux admins');
+await play('Triche', 'tetris', 20);
+await as('Adr', 'admin_score_reset', { user: ids.Triche, game: 'snake' }).then((r) => ok(r?.ok === true, 'admin : score Serpent du tricheur effacé'));
+{ const sc = (await db.query(`select scores from profiles where id = $1`, [ids.Triche])).rows[0].scores; ok(!sc.snake && sc.tetris, 'effacement par jeu : les autres jeux restent'); }
+await as('Adr', 'admin_score_reset', { user: ids.Triche, game: 'pasunjeu' }, 'Jeu inconnu');
 await as('Adr', 'admin_score_reset', { user: ids.Triche }).then((r) => ok(r?.ok === true, 'admin : scores du tricheur effacés'));
 ok(!(await inLb()), 'classement : plus de place après effacement');
 // Tournoi : un compte suspendu ne touche pas le prix, le suivant le reçoit

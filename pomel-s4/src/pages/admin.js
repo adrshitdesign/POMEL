@@ -102,7 +102,7 @@ export default {
           box.innerHTML = `<form class="row" data-search style="margin-bottom:16px"><input class="input" name="q" placeholder="Chercher un pseudo" value="${esc(q)}"><button class="btn btn-ghost">${icon('search')}Chercher</button></form>
             <div class="admin-users">${users.map((u) => `<div class="card admin-user ${u.banned ? 'banned' : ''}">
               <div class="row" style="gap:12px">${avatarHtml(u, 40)}<div class="stack" style="--gap:2px"><b>${esc(u.pseudo)}${u.is_admin ? ' <span class="tag zest">admin</span>' : ''}${u.banned ? ' <span class="tag flesh">suspendu</span>' : ''}${u.bot ? ' <span class="tag">démo</span>' : ''}</b><span class="mono xsmall muted">${nf(u.balance)} POMELS · ${u.last_seen ? 'VU ' + timeAgo(u.last_seen).toUpperCase() : 'JAMAIS VU'}${u.flags ? ` · <span style="color:var(--flesh)">${u.flags} ALERTE${u.flags > 1 ? 'S' : ''}</span>` : ''}</span></div></div>
-              <div class="row admin-actions"><button class="btn btn-quiet btn-sm" data-adjust="${u.id}" data-name="${esc(u.pseudo)}">${icon('coin')}Solde</button><button class="btn btn-quiet btn-sm" data-ban="${u.id}" data-on="${u.banned ? 0 : 1}">${icon(u.banned ? 'check' : 'lock')}${u.banned ? 'Lever la suspension' : 'Suspendre'}</button><button class="btn btn-quiet btn-sm" data-admin="${u.id}" data-on="${u.is_admin ? 0 : 1}">${icon('gear')}${u.is_admin ? 'Retirer admin' : 'Rendre admin'}</button>${u.s3 ? `<span class="tag">${icon('star')}S3 : ${esc(u.s3)}</span>` : `<button class="btn btn-quiet btn-sm" data-s3link="${u.id}" data-name="${esc(u.pseudo)}">${icon('star')}Relier S3</button>`}${u.is_admin ? '' : `<button class="btn btn-quiet btn-sm" data-setpw="${u.id}" data-name="${esc(u.pseudo)}">${icon('lock')}Mot de passe</button>`}<button class="btn btn-quiet btn-sm" data-scorereset="${u.id}" data-name="${esc(u.pseudo)}">${icon('trash')}Effacer ses scores</button></div>
+              <div class="row admin-actions"><button class="btn btn-quiet btn-sm" data-adjust="${u.id}" data-name="${esc(u.pseudo)}">${icon('coin')}Solde</button><button class="btn btn-quiet btn-sm" data-ban="${u.id}" data-on="${u.banned ? 0 : 1}">${icon(u.banned ? 'check' : 'lock')}${u.banned ? 'Lever la suspension' : 'Suspendre'}</button><button class="btn btn-quiet btn-sm" data-admin="${u.id}" data-on="${u.is_admin ? 0 : 1}">${icon('gear')}${u.is_admin ? 'Retirer admin' : 'Rendre admin'}</button>${u.s3 ? `<span class="tag">${icon('star')}S3 : ${esc(u.s3)}</span>` : `<button class="btn btn-quiet btn-sm" data-s3link="${u.id}" data-name="${esc(u.pseudo)}">${icon('star')}Relier S3</button>`}${u.is_admin ? '' : `<button class="btn btn-quiet btn-sm" data-setpw="${u.id}" data-name="${esc(u.pseudo)}">${icon('lock')}Mot de passe</button>`}<button class="btn btn-quiet btn-sm" data-scorereset="${u.id}" data-name="${esc(u.pseudo)}">${icon('trash')}Effacer un score</button></div>
             </div>`).join('') || '<p class="muted">Personne.</p>'}</div>`;
         } else if (tab === 'moderation') {
           const msgs = await api.call('admin_chat', {});
@@ -113,7 +113,11 @@ export default {
           box.innerHTML = `<div class="admin-two"><section class="card pad-lg stack" style="--gap:10px"><span class="label">Alertes anti-triche</span><p class="muted small">Scores envoyés sans partie, trop vite, deux fois, ou carrières incohérentes : ils sont refusés et le joueur est prévenu. Les scores anormalement hauts sont gelés : ils ne rapportent rien tant que tu ne les as pas validés. « Comment » montre la trace de la partie (durée, pauses, onglet quitté, touches…).</p>
             ${r.flags.map((f) => `<div class="admin-flag"><b>${esc(f.player?.pseudo || '?')}</b><span>${esc(f.game)} · ${nf(f.score || 0)}${f.secs != null ? ` en ${f.secs} s` : ''}</span><span class="tag ${f.status === 'validé' ? 'leaf' : 'flesh'}">${esc(f.status ? `${f.reason} · ${f.status}` : f.reason)}</span><span class="mono xsmall muted">${timeAgo(f.at)}</span>
               ${f.status === 'gelé' ? `<div class="row flag-act" style="gap:6px"><button class="btn btn-quiet btn-sm" data-flagok="${f.id}">${icon('check')}Valider</button><button class="btn btn-quiet btn-sm" data-flagno="${f.id}">${icon('close')}Rejeter</button></div>` : ''}
-              ${f.details ? `<details class="flag-trace"><summary class="xsmall">Comment</summary><p class="xsmall">${esc(traceText(f.details))}</p><pre class="mono xsmall muted" style="white-space:pre-wrap;word-break:break-all;max-height:180px;overflow:auto">${esc(JSON.stringify(f.details, null, 1))}</pre></details>` : ''}</div>`).join('') || '<p class="muted small">Rien à signaler.</p>'}</section>
+              <details class="flag-trace"><summary class="xsmall">Comment · agir</summary>
+                <p class="xsmall">${f.details ? esc(traceText(f.details)) : 'Aucune trace : le score a été envoyé sans passer par le jeu (script, console du navigateur) ou depuis une ancienne version de la page.'}</p>
+                ${f.details ? `<pre class="mono xsmall muted" style="white-space:pre-wrap;word-break:break-all;max-height:180px;overflow:auto">${esc(JSON.stringify(f.details, null, 1))}</pre>` : ''}
+                ${f.player?.id ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px"><button class="btn btn-quiet btn-sm" data-scorereset="${f.player.id}" data-name="${esc(f.player.pseudo)}" data-game="${esc(f.game)}">${icon('trash')}Effacer son score ${esc((GAMES[f.game]?.name || f.game))}</button><button class="btn btn-quiet btn-sm" data-scorereset="${f.player.id}" data-name="${esc(f.player.pseudo)}">${icon('trash')}Choisir un autre jeu</button><button class="btn btn-quiet btn-sm" data-adjust="${f.player.id}" data-name="${esc(f.player.pseudo)}">${icon('coin')}Solde</button><button class="btn btn-quiet btn-sm" data-ban="${f.player.id}" data-on="1">${icon('lock')}Suspendre</button></div>` : ''}
+              </details></div>`).join('') || '<p class="muted small">Rien à signaler.</p>'}</section>
             <section class="card pad-lg stack" style="--gap:10px"><span class="label">Journal de l’équipe</span>${r.log.map((l) => `<div class="admin-flag"><b>${esc(l.admin?.pseudo || '?')}</b><span>${esc(l.action)}${l.target ? ' · ' + esc(l.target.pseudo) : ''}${l.detail ? ' · ' + esc(l.detail) : ''}</span><span class="mono xsmall muted">${timeAgo(l.at)}</span></div>`).join('') || '<p class="muted small">Aucune action.</p>'}</section></div>`;
         } else if (tab === 'stats') {
           const st = await api.call('admin_stats');
@@ -179,7 +183,25 @@ export default {
         return;
       }
       const scr = e.target.closest('[data-scorereset]');
-      if (scr) { if (!(await confirmBox(`Effacer tous les scores de jeux de ${scr.dataset.name} ?Ses records et ses places dans les classements disparaissent. Ses Pomels ne changent pas.`, { ok: 'Effacer' }))) return; await act('admin_score_reset', { user: scr.dataset.scorereset }, { refresh: false }).then(() => toast('Scores effacés.', { ico: 'trash' })).catch(() => null); pane(box()); return; }
+      if (scr) {
+        // un jeu précis (bouton d'une alerte) ou au choix : un jeu ou tous
+        const game = scr.dataset.game || await new Promise((resolve) => {
+          let picked = null;
+          modal({
+            title: `Effacer un score de ${esc(scr.dataset.name)}`,
+            body: `<p class="muted small">Son record et sa place au classement de ce jeu disparaissent. Ses Pomels ne changent pas (bouton « Solde » pour en retirer).</p>
+              <div class="row" style="gap:8px;flex-wrap:wrap">${Object.entries(GAMES).map(([id, g]) => `<button class="btn btn-ghost btn-sm" data-action="pick" data-g="${id}">${icon(g.icon)}${esc(g.name)}</button>`).join('')}
+              <button class="btn btn-danger btn-sm" data-action="pick" data-g="*">${icon('trash')}Tous les jeux</button></div>`,
+            actions: { pick: (b, ev, close) => { picked = b.dataset.g; close(); } },
+            onClose: () => resolve(picked),
+          });
+        });
+        if (!game) return;
+        const label = game === '*' ? 'tous ses scores de jeux' : `son score à ${GAMES[game]?.name || game}`;
+        if (!(await confirmBox(`Effacer ${label} (${esc(scr.dataset.name)}) ? Son record et sa place au classement disparaissent. Ses Pomels ne changent pas.`, { ok: 'Effacer', danger: true }))) return;
+        await act('admin_score_reset', { user: scr.dataset.scorereset, game: game === '*' ? null : game }, { refresh: false }).then(() => toast('Score effacé.', { ico: 'trash' })).catch(() => null);
+        pane(box()); return;
+      }
       const ed = e.target.closest('[data-evdel]');
       if (ed) { if (!(await confirmBox('Supprimer cet événement ?', { ok: 'Supprimer' }))) return; await act('admin_event_delete', { id: +ed.dataset.evdel }, { refresh: false }).catch(() => null); pane(box()); return; }
       const del = e.target.closest('[data-delmsg]');
