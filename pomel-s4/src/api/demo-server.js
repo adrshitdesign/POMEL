@@ -100,6 +100,7 @@ function featureOpen(id, coll = null) {
   return (coll ?? collective()) >= f.goal;
 }
 function need(id) { if (!featureOpen(id)) err(`${FEATURE_BY_ID[id].name} n’est pas encore ouvert. Patience, ça arrive.`); }
+const PRE_OK = new Set(['game_start', 'score_submit']); // le Serpent est jouable dès la veille de l'ouverture
 const LIVE_ONLY = new Set(['gift_send', 'transfer', 'shop_buy', 'game_start', 'score_submit', 'duel_create', 'chat_send', 'chat_react', 'feed_react', 'proverbe_publish', 'proverbe_react']);
 const GATE = {
   quete_create: 'quetes', quete_respond: 'quetes', quete_done: 'quetes', quete_validate: 'quetes',
@@ -543,14 +544,15 @@ const H = {
     u.last_game = { game, score, at: nowIso() };
     duelCheck(u, game, score);
     (DB.events || []).filter((e) => e.kind === 'tournoi' && e.game === game && Date.now() >= Date.parse(e.starts_at) && Date.now() <= Date.parse(e.ends_at)).forEach((e) => { e.scores = e.scores || {}; e.scores[u.id] = Math.max(e.scores[u.id] || 0, score); });
-    const reward = earnToday(u, game, gameReward(game, score));
+    const full = Math.floor(gameReward(game, score) / (featNow() < Date.parse(meta().launch_at) ? 2 : 1)); // avant l'ouverture : gains / 2
+    const reward = earnToday(u, game, full);
     if (reward > 0) credit(u, reward, game, `${g.name} — ${scoreLabel(game, score)}`);
     const bp = featureOpen('battlepass') ? bpCheck(u, game, score) : null;
     if (record && score > 0) {
       const top = Math.max(0, ...Object.values(DB.users).filter((x) => x.id !== u.id).map((x) => x.scores[game]?.best || 0));
       if (score > top) feed('record', u, `a battu le record de ${g.name} : ${scoreLabel(game, score)}.`);
     }
-    return { reward, capped: reward < gameReward(game, score), best: s.best, week_best: s.week_best, record, bp, balance: u.balance };
+    return { reward, capped: reward < full, best: s.best, week_best: s.week_best, record, bp, balance: u.balance };
   },
   lb_game: (ctx, { game, period = 'week' }) => {
     const wk = weekKey(), dk = dayKey();
@@ -1529,7 +1531,7 @@ export const demoServer = {
     if (me.banned) err('Compte suspendu par l’équipe. Parle-en à un admin.');
     if (!me.bot) me.is_admin = true; // démo : chaque joueur pilote la feuille de route
     if (GATE[name]) need(GATE[name]);
-    if (LIVE_ONLY.has(name) && !me.is_admin && featNow() < Date.parse(meta().launch_at)) err('Pomel n’est pas encore ouvert. Encore un peu de patience !');
+    if (LIVE_ONLY.has(name) && !(PRE_OK.has(name) && args?.game === 'snake') && !me.is_admin && featNow() < Date.parse(meta().launch_at)) err('Pomel n’est pas encore ouvert. Encore un peu de patience !');
     me.last_seen = nowIso();
     tick();
     const out = fn({ me }, args || {});

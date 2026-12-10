@@ -79,7 +79,16 @@ const n = await as('Adr', 'notifs'); ok(n && 'carriere' in n, 'notifs');
 // Avant le jour J : roulette, série et profil seulement (les admins testent tout)
 await run(`update meta set value = to_jsonb(now() + interval '2 days') where key = 'launch_at'`);
 await as('Adr', 'chat_send', { channel: 'general', text: 'trop tôt' }, 'Pomel ouvre');
-await as('Adr', 'game_start', { game: 'snake' }, 'Pomel ouvre');
+await as('Adr', 'game_start', { game: 'tetris' }, 'Pomel ouvre');
+// … sauf le Serpent, jouable dès la veille avec des gains divisés par deux
+{
+  const g0 = await as('Adr', 'game_start', { game: 'snake' }); ok(!!g0?.token, 'avant J : Serpent lancé');
+  await run(`update game_sessions set started_at = now() - interval '60 seconds' where id = '${g0?.token}'`);
+  const pp = (await db.query(`select per_point from games where id = 'snake'`)).rows[0].per_point;
+  const r0 = await as('Adr', 'score_submit', { game: 'snake', score: 20, token: g0?.token });
+  ok(r0 && !r0.error && r0.reward === Math.floor(Math.floor(pp * 20) / 2), `avant J : Serpent à demi-gains (${r0?.reward} pour ${pp * 20})`);
+  await as('Adr', 'score_submit', { game: 'tetris', score: 5, token: g0?.token }, 'Pomel ouvre');
+}
 await as('Adr', 'shop_buy', { id: 't_rer' }, 'Pomel ouvre');
 await as('Adr', 'profile_update', { bio: 'Prêt pour vendredi' }).then((r) => ok(r != null, 'avant J : profil modifiable'));
 await run(`update profiles set is_admin = true where id = '${ids.Adr}'`);

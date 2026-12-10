@@ -482,7 +482,7 @@ end $$;
 create or replace function game_start(p_game text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); t uuid;
 begin
-  perform _live();
+  if p_game <> 'snake' then perform _live(); end if; -- le Serpent est jouable dès la veille de l'ouverture
   if p_game <> 'carriere' and not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
   if (select feature from games where id = p_game) is not null then perform _need((select feature from games where id = p_game)); end if;
   delete from game_sessions where user_id = u and started_at < now() - interval '1 day';
@@ -607,7 +607,7 @@ $$;
 create or replace function score_submit(p_game text, p_score bigint, p_token uuid default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); bad text; g games; s jsonb; sc jsonb; wk text := _week(); rec boolean; v_full bigint; give bigint; bpr jsonb; top bigint; b bigint;
 begin
-  perform _live();
+  if p_game <> 'snake' then perform _live(); end if; -- le Serpent est jouable dès la veille de l'ouverture
   select * into g from games where id = p_game;
   if g.id is null then perform _err('Jeu inconnu.'); end if;
   p_score := greatest(0, least(coalesce(p_score, 0), 10000000));
@@ -630,6 +630,7 @@ begin
   insert into event_scores (event_id, user_id, best) select e.id, u, p_score from events e where e.kind = 'tournoi' and e.game = p_game and now() between e.starts_at and e.ends_at
   on conflict (event_id, user_id) do update set best = greatest(event_scores.best, excluded.best);
   v_full := floor(g.per_point * p_score);
+  if now() < _launch_at() then v_full := v_full / 2; end if; -- avant l'ouverture : gains divisés par deux
   give := _earn_today(u, p_game, v_full);
   if give > 0 then perform _credit(u, give, p_game, g.name || ' — ' || _score_txt(p_game, p_score)); end if;
   bpr := case when _feature_open('battlepass') then _bp_check(u, p_game, p_score) else null end;

@@ -7,6 +7,7 @@ import { api } from '../api/index.js';
 import { toastGain, zestBurst, toast, confirmBox } from '../lib/ui.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
 import { GAMES, gameReward, WEEKLY_PRIZES, scoreText } from '../data/catalog.js';
+import { isPrelaunch } from '../lib/features.js';
 
 const ENGINES = {
   snake: () => import('../games/snake.js'),
@@ -54,7 +55,7 @@ export default {
           ${E.dpad ? `<div class="dpad" data-dpad>${E.dpad}</div>` : ''}
         </div>
         <aside class="game-side">
-          <div class="card pad-sm"><span class="label">Gains</span><p class="small muted">${esc(E.rewardText || '')} Plafond : ${nf(G.cap)} Pomels par jour. Classement hebdo : ${WEEKLY_PRIZES.map(nf).join(' / ')} Pomels lundi.</p></div>
+          <div class="card pad-sm"><span class="label">Gains</span><p class="small muted">${isPrelaunch() ? '<b>Avant-première : gains divisés par deux jusqu’à l’ouverture.</b> ' : ''}${esc(E.rewardText || '')} Plafond : ${nf(G.cap)} Pomels par jour. Classement hebdo : ${WEEKLY_PRIZES.map(nf).join(' / ')} Pomels lundi.</p></div>
           <div class="row-between"><span class="eyebrow">Classement</span><div class="pills">${PERIODS.map(([k, l]) => `<button class="pill ${k === lbPeriod ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div></div>
           <ol class="list" data-lb></ol>
         </aside>

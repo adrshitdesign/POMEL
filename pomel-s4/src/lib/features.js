@@ -46,7 +46,8 @@ export function msToLaunch() {
   return Date.parse(st.launch_at) - (Date.now() + skew);
 }
 export const isPrelaunch = () => features.loaded && msToLaunch() > 0 && !seesAll();
-export const PRELAUNCH_ROUTES = ['accueil', 'roulette', 'profil', 'regles'];
+// Le Serpent est jouable dès la veille, avec des gains divisés par deux (voir score_submit)
+export const PRELAUNCH_ROUTES = ['accueil', 'roulette', 'profil', 'regles', 'serpent'];
 // Le Wrapped de la saison 3 reste visible avant l'ouverture (celui de la S4 n'a encore rien à raconter)
 export const routeAllowed = (name, arg = null) => !isPrelaunch() || PRELAUNCH_ROUTES.includes(name) || (name === 'wrapped' && arg === 's3');
 

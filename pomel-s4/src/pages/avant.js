@@ -23,7 +23,7 @@ export default {
           <span class="eyebrow">Saison 4 · Agrume · Ouverture</span>
           <h1 class="display">Pomel ouvre<br><b>${day}, ${hour}.</b></h1>
           <div class="soon-clock" data-clock aria-live="off"></div>
-          <p class="lead">Le ${day} ${date} à ${hour}, tout s’ouvre. D’ici là, trois choses à faire : lancer la roulette, tenir ta série et préparer ton profil.</p>
+          <p class="lead">Le ${day} ${date} à ${hour}, tout s’ouvre. D’ici là : lance la roulette, tiens ta série, prépare ton profil… et échauffe-toi au Serpent.</p>
         </div>
         <div class="hero-fruit" data-fruit></div>
       </section>
@@ -47,6 +47,9 @@ export default {
         card('flame', 'var(--flesh)', `SÉRIE · ${streak.days} JOUR${streak.days > 1 ? 'S' : ''}`, streak.claimed_today ? 'Série <b>validée</b>' : 'Valide <b>ta série</b>',
           'Passe chaque jour : ta série grimpe, et les bonus avec.',
           streak.claimed_today ? '<div class="tag leaf" style="height:40px;justify-content:center;font-size:12px">À demain</div>' : '<button class="btn btn-pink" data-streak-claim>Valider aujourd’hui</button>'),
+        card('snake', 'var(--leaf)', 'SERPENT · AVANT-PREMIÈRE', 'Le Serpent <b>est ouvert</b>',
+          'Joue dès maintenant : les gains sont divisés par deux jusqu’à l’ouverture.',
+          '<a class="btn btn-primary" href="#/serpent">Jouer</a>'),
         card('user', 'var(--sky)', 'TON PROFIL', 'Prépare <b>ton arrivée</b>',
           me.s3 ? 'Dessine ton avatar avant l’ouverture, et revois ta saison 3 en attendant.' : 'Dessine ton avatar, et relie ton compte de la saison 3 si tu jouais l’an dernier.',
           `<div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn btn-ghost" href="#/profil">${icon('edit')}Mon profil</a>${me.s3 ? `<a class="btn btn-ghost" href="#/wrapped/s3">${icon('wrapped')}Mon Wrapped S3</a>` : `<button class="btn btn-ghost" data-s3>${icon('star')}Relier S3</button>`}</div>`),
