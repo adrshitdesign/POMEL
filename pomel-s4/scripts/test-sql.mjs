@@ -2,6 +2,7 @@
 // Lancer : node scripts/test-sql.mjs
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
+import { createSnake, replay as snakeReplay, DIRS, N as SN } from '../src/games/snake-core.js';
 
 let ext = {};
 try { const m = await import('@electric-sql/pglite/contrib/pgcrypto'); ext = { pgcrypto: m.pgcrypto }; } catch { console.log('(pgcrypto indisponible dans PGlite, s3_link ignoré)'); }
@@ -29,11 +30,51 @@ async function signup(name) {
   ids[name] = id;
 }
 let fails = 0, passes = 0;
+// Le rejeu SQL du Serpent doit donner exactement le même résultat que les règles du jeu (snake-core.js)
+{
+  let same = 0;
+  for (let k = 0; k < 40; k++) {
+    const seed = 1 + Math.floor(Math.random() * 2147483645), g = createSnake(seed);
+    while (!g.dead && g.steps < 3000) { const r = Math.random(); g.advance(r < 0.25 ? Math.floor(Math.random() * 4) : null); }
+    const run = { s: g.steps, m: g.moves };
+    const js = snakeReplay(seed, run), sql = (await db.query(`select _snake_replay($1::bigint, $2::jsonb) r`, [seed, JSON.stringify(run)])).rows[0].r;
+    if (js.score === sql.score && js.dead === sql.dead && Math.abs(js.minT - sql.minT) < 1e-6) same++;
+    else console.log('rejeu différent', seed, JSON.stringify(js), JSON.stringify(sql));
+  }
+  { // une longue partie jouée par le robot
+    const seed = 123456789, run = snakeBot(seed, 120);
+    const sql = (await db.query(`select _snake_replay($1::bigint, $2::jsonb) r`, [seed, JSON.stringify(run)])).rows[0].r;
+    if (sql.score === 120) same++; else console.log('rejeu robot différent', JSON.stringify(sql));
+  }
+  if (same === 41) { passes++; } else { fails++; console.log(`✗ rejeu du Serpent : ${same}/41 identiques`); }
+  const bad = (await db.query(`select _snake_replay(5, '{"s": 10, "m": [7]}'::jsonb) r`)).rows[0].r; // pas 1, direction 3 (gauche) : demi-tour interdit
+  if (bad.error) passes++; else { fails++; console.log('✗ rejeu : demi-tour accepté'); }
+}
 // Une partie « jouée » : on démarre la session, puis on la vieillit pour que le score soit crédible
 async function play(name, game, score, expectErr = null) {
   const s = await as(name, 'game_start', { game });
   await run(`update game_sessions set started_at = now() - interval '30 hours' where id = '${s.token}'`);
-  return as(name, 'score_submit', { game, score, token: s.token }, expectErr);
+  // Serpent : le serveur rejoue la partie, il faut donc une vraie partie qui mange `score` fruits
+  const moves = game === 'snake' && score <= 400 ? snakeBot(s.seed, score) : undefined;
+  return as(name, 'score_submit', { game, score, token: s.token, ...(moves ? { moves } : {}) }, expectErr);
+}
+// Petit robot de Serpent pour les tests : suit un circuit qui passe par toutes les cases (il ne peut pas se mordre)
+function snakeBot(seed, target) {
+  const g = createSnake(seed);
+  const nextCell = (x, y) => {
+    if (x === 0) return y > 0 ? [0, y - 1] : [1, 0];
+    if (y % 2 === 0) return x < SN - 1 ? [x + 1, y] : [x, y + 1];
+    if (x > 1) return [x - 1, y];
+    return y < SN - 1 ? [x, y + 1] : [0, y];
+  };
+  while (g.score < target) {
+    if (g.steps > 59000) throw new Error('robot du Serpent trop long');
+    const h = g.body[0], [nx, ny] = nextCell(h.x, h.y);
+    const d = DIRS.findIndex(([dx, dy]) => dx === nx - h.x && dy === ny - h.y);
+    g.advance(d === g.dir ? null : d);
+    if (g.dead) throw new Error('robot du Serpent mort');
+  }
+  return { s: g.steps, m: g.moves };
 }
 async function as(name, fn, args = {}, expectErr = null) {
   await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [ids[name] || '']);
@@ -83,9 +124,9 @@ await as('Adr', 'game_start', { game: 'tetris' }, 'Pomel ouvre');
 // … sauf le Serpent, jouable dès la veille avec des gains divisés par deux
 {
   const g0 = await as('Adr', 'game_start', { game: 'snake' }); ok(!!g0?.token, 'avant J : Serpent lancé');
-  await run(`update game_sessions set started_at = now() - interval '60 seconds' where id = '${g0?.token}'`);
+  await run(`update game_sessions set started_at = now() - interval '2 hours' where id = '${g0?.token}'`);
   const pp = (await db.query(`select per_point from games where id = 'snake'`)).rows[0].per_point;
-  const r0 = await as('Adr', 'score_submit', { game: 'snake', score: 20, token: g0?.token });
+  const r0 = await as('Adr', 'score_submit', { game: 'snake', score: 20, token: g0?.token, moves: snakeBot(g0.seed, 20) });
   ok(r0 && !r0.error && r0.reward === Math.floor(Math.floor(pp * 20) / 2), `avant J : Serpent à demi-gains (${r0?.reward} pour ${pp * 20})`);
   await as('Adr', 'score_submit', { game: 'tetris', score: 5, token: g0?.token }, 'Pomel ouvre');
 }
@@ -124,18 +165,35 @@ await play('Adr', 'g2048', 300000).then((r) => ok(r?.reward <= 5000 && r.capped,
   const { balance: bal0, snake: snake0 } = (await db.query(`select balance, scores -> 'snake' snake from profiles where id = '${ids.Zeste}'`)).rows[0];
   const s0 = await as('Zeste', 'game_start', { game: 'snake' });
   await run(`update game_sessions set started_at = now() - interval '30 minutes' where id = '${s0.token}'`);
-  const fr = await as('Zeste', 'score_submit', { game: 'snake', score: 200, token: s0.token, trace: { dur: 1800, pauses: 140, paused: 900, keys: 3000 } });
+  const fr = await as('Zeste', 'score_submit', { game: 'snake', score: 160, token: s0.token, trace: { dur: 1800, pauses: 140, paused: 900, keys: 3000 }, moves: snakeBot(s0.seed, 160) });
   ok(fr?.frozen === true && /gelé/.test(fr.error), 'score suspect gelé');
   const f0 = (await db.query(`select id, status, details from cheat_flags where user_id = '${ids.Zeste}' order by id desc limit 1`)).rows[0];
   ok(f0?.status === 'gelé' && f0.details?.pauses === 140, 'trace gardée avec l’alerte');
   const z0 = (await db.query(`select balance, scores -> 'snake' ->> 'best' best from profiles where id = '${ids.Zeste}'`)).rows[0];
-  ok(String(z0.balance) === String(bal0) && +(z0.best || 0) < 200, 'score gelé : ni payé ni classé');
+  ok(String(z0.balance) === String(bal0) && +(z0.best || 0) < 160, 'score gelé : ni payé ni classé');
   await as('Zeste', 'admin_flag_resolve', { id: f0.id, ok: true }, 'admin');
   await run(`update profiles set is_admin = true where id = '${ids.Adr}'`);
   await as('Adr', 'admin_flag_resolve', { id: f0.id, ok: true }).then((r) => ok(r?.ok, 'admin valide le score'));
   const z1 = (await db.query(`select scores -> 'snake' ->> 'best' best from profiles where id = '${ids.Zeste}'`)).rows[0];
-  ok(+z1.best === 200, 'score validé : classé');
+  ok(+z1.best === 160, 'score validé : classé');
   await as('Adr', 'admin_flag_resolve', { id: f0.id, ok: true }, 'plus en attente');
+  for (const [label, args, reason] of [
+    ['score sans relevé (console)', {}, 'sans relevé'],
+    ['score gonflé', { moves: 'bot', score: 40 }, 'différent du rejeu'],
+    ['relevé inventé', { moves: { s: 50, m: [3 * 4 + 1, 5 * 4 + 3] } }, 'impossible'],
+  ]) {
+    const st = await as('Zeste', 'game_start', { game: 'snake' });
+    await run(`update game_sessions set started_at = now() - interval '30 minutes' where id = '${st.token}'`);
+    const moves = args.moves === 'bot' ? snakeBot(st.seed, 10) : args.moves;
+    const r = await as('Zeste', 'score_submit', { game: 'snake', score: args.score ?? 10, token: st.token, ...(moves ? { moves } : {}) });
+    const fl = (await db.query(`select reason from cheat_flags where user_id = $1 order by id desc limit 1`, [ids.Zeste])).rows[0];
+    ok(r?.cheat && fl?.reason.includes(reason), `rejeu : ${label} refusé`);
+  }
+  { // partie réelle mais envoyée trop vite (plus rapide que le serpent ne peut aller)
+    const st = await as('Zeste', 'game_start', { game: 'snake' });
+    const r = await as('Zeste', 'score_submit', { game: 'snake', score: 30, token: st.token, moves: snakeBot(st.seed, 30) });
+    ok(r?.cheat && /durée|rapide/.test(r.error), 'rejeu : partie trop rapide refusée');
+  }
   const bad = await as('Zeste', 'score_submit', { game: 'snake', score: 5, token: s0.token, trace: { keys: 1 } });
   ok(bad?.cheat === true && /prévenue/.test(bad.error), 'triche : le joueur est prévenu');
   await run(`update profiles set is_admin = false where id = '${ids.Adr}'`);

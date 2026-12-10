@@ -1039,6 +1039,67 @@ begin
 end $$;
 
 -- ── Jeux à score ────────────────────────────────────────────────
+-- Graine d'une partie (place des fruits du Serpent) : tirée du jeton, le joueur ne la choisit pas
+create or replace function _seed(t uuid) returns bigint language sql immutable as $$
+  select (abs(hashtext(t::text)::bigint) % 2147483646) + 1
+$$;
+-- Rejeu d'une partie de Serpent : recopie exacte de src/games/snake-core.js (graine + virages → fruits mangés,
+-- durée minimale). ⚠ Toute modification des règles du jeu doit être reportée ici.
+create or replace function _snake_replay(p_seed bigint, p_run jsonb) returns jsonb language plpgsql immutable as $$
+declare
+  n int := 20; rnd bigint := greatest(1, abs(p_seed) % 2147483647);
+  occ boolean[] := array_fill(false, array[400], array[0]);
+  bx int[] := array_fill(0, array[400], array[0]); bya int[] := array_fill(0, array[400], array[0]);
+  h int := 0; len int := 3; dir int := 1; dxs int[] := array[0, 1, 0, -1]; dys int[] := array[-1, 0, 1, 0];
+  fx int; fy int; score int := 0; speed numeric := 0.13; mint numeric := 0; dead boolean := false;
+  steps int; mv jsonb; mcount int; mi int := 0; v bigint; d int; i int; nx int; ny int; p int; ti int; tp int;
+begin
+  if jsonb_typeof(p_run) <> 'object' or jsonb_typeof(p_run -> 's') <> 'number' or jsonb_typeof(p_run -> 'm') <> 'array' then return jsonb_build_object('error', 'relevé illisible'); end if;
+  steps := (p_run ->> 's')::numeric::int; mv := p_run -> 'm'; mcount := jsonb_array_length(mv);
+  if steps < 1 or steps > 60000 or mcount > 60000 or (p_run ->> 's')::numeric <> steps then return jsonb_build_object('error', 'relevé illisible'); end if;
+  -- départ : (8,10) (7,10) (6,10), vers la droite
+  bx[0] := 8; bya[0] := 10; bx[1] := 7; bya[1] := 10; bx[2] := 6; bya[2] := 10;
+  occ[8 + 10 * n] := true; occ[7 + 10 * n] := true; occ[6 + 10 * n] := true;
+  loop rnd := (rnd * 48271) % 2147483647; p := rnd % 400; exit when not occ[p]; end loop;
+  fx := p % n; fy := p / n;
+  for i in 0 .. steps - 1 loop
+    if dead then return jsonb_build_object('error', 'la partie continue après la fin'); end if;
+    d := null;
+    if mi < mcount then
+      if jsonb_typeof(mv -> mi) <> 'number' then return jsonb_build_object('error', 'virage illisible'); end if;
+      v := (mv ->> mi)::numeric::bigint;
+      if v < 0 or (mv ->> mi)::numeric <> v then return jsonb_build_object('error', 'virage illisible'); end if;
+      if v / 4 < i then return jsonb_build_object('error', 'virages dans le désordre'); end if;
+      if v / 4 = i then
+        d := (v % 4)::int;
+        if d = dir or (d + 2) % 4 = dir then return jsonb_build_object('error', 'virage impossible'); end if;
+        dir := d; mi := mi + 1;
+      end if;
+    end if;
+    mint := mint + speed;
+    nx := bx[h] + dxs[dir + 1]; ny := bya[h] + dys[dir + 1];
+    if nx < 0 or ny < 0 or nx >= n or ny >= n then dead := true; continue; end if;
+    ti := (h + len - 1) % 400; tp := bx[ti] + bya[ti] * n;
+    p := nx + ny * n;
+    -- la queue avance en même temps que la tête : sa dernière case ne compte pas
+    if occ[p] and p <> tp then dead := true; continue; end if;
+    h := (h + 399) % 400; bx[h] := nx; bya[h] := ny; occ[p] := true; len := len + 1;
+    if nx = fx and ny = fy then
+      score := score + 1; speed := greatest(0.055, 0.13 - score * 0.0028);
+      if len >= 400 then fx := -1; fy := -1;
+      else
+        loop rnd := (rnd * 48271) % 2147483647; p := rnd % 400; exit when not occ[p]; end loop;
+        fx := p % n; fy := p / n;
+      end if;
+    else
+      ti := (h + len - 1) % 400; tp := bx[ti] + bya[ti] * n;
+      if tp <> nx + ny * n then occ[tp] := false; end if; -- la tête vient d'entrer dans l'ancienne case de la queue
+      len := len - 1;
+    end if;
+  end loop;
+  if mi < mcount then return jsonb_build_object('error', 'virages après la fin'); end if;
+  return jsonb_build_object('score', score, 'minT', mint, 'dead', dead);
+end $$;
 create or replace function game_start(p_game text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); t uuid;
 begin
@@ -1051,7 +1112,7 @@ begin
     perform _err('Doucement : trop de parties lancées d’un coup. Réessaie dans une minute.');
   end if;
   insert into game_sessions (user_id, game) values (u, p_game) returning id into t;
-  return jsonb_build_object('token', t);
+  return jsonb_build_object('token', t, 'seed', _seed(t));
 end $$;
 -- Rythme maximum crédible par jeu (points par seconde), avec une petite marge au démarrage
 -- (Drive : score = base − chrono ; un tour prend au moins 30 s, d'où 9 000 au plus en 30 s)
@@ -1172,8 +1233,9 @@ create or replace function duels_list() returns jsonb language sql security defi
     'outgoing', coalesce((select jsonb_agg(jsonb_build_object('id', d.id, 'to', _pubid(d.to_id), 'game', d.game, 'target', d.target, 'stake', d.stake, 'status', d.status, 'best', d.best) order by d.id desc) from (select * from duels where from_id = _uid() order by id desc limit 8) d), '[]'))
 $$;
 drop function if exists score_submit(text, bigint, uuid);
-create or replace function score_submit(p_game text, p_score bigint, p_token uuid default null, p_trace jsonb default null) returns jsonb language plpgsql security definer set search_path = public as $$
-declare u uuid := _uid(); bad text; g games; fid bigint;
+drop function if exists score_submit(text, bigint, uuid, jsonb);
+create or replace function score_submit(p_game text, p_score bigint, p_token uuid default null, p_trace jsonb default null, p_moves jsonb default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); bad text; g games; fid bigint; rp jsonb; el numeric;
 begin
   if p_game <> 'snake' then perform _live(); end if; -- le Serpent est jouable dès la veille de l'ouverture
   select * into g from games where id = p_game;
@@ -1187,6 +1249,28 @@ begin
   end if;
   bad := _session_check(u, p_game, p_token, p_score, case when g.time_base is not null then 30 else 0 end); -- Drive : un tour, 30 s au moins
   if bad is not null then return jsonb_build_object('error', bad || ' L’équipe est prévenue.', 'cheat', true); end if;
+  -- Serpent : le serveur rejoue la partie (graine + virages) et compte lui-même les fruits.
+  -- Un score envoyé sans avoir joué (console, appli externe) ne correspond à aucune partie possible.
+  if p_game = 'snake' then
+    if p_moves is null then
+      perform _flag(u, p_game, p_score, null, 'score sans relevé de partie');
+      return jsonb_build_object('error', 'Score refusé : recharge la page pour avoir la dernière version du jeu. L’équipe est prévenue.', 'cheat', true);
+    end if;
+    rp := _snake_replay(_seed(p_token), p_moves);
+    if rp ? 'error' then
+      perform _flag(u, p_game, p_score, null, 'partie impossible : ' || (rp ->> 'error'));
+      return jsonb_build_object('error', 'Score refusé : cette partie est impossible. L’équipe est prévenue.', 'cheat', true);
+    end if;
+    if (rp ->> 'score')::bigint <> p_score then
+      perform _flag(u, p_game, p_score, null, 'score différent du rejeu (' || (rp ->> 'score') || ')');
+      return jsonb_build_object('error', 'Score refusé : il ne correspond pas à ta partie. L’équipe est prévenue.', 'cheat', true);
+    end if;
+    select extract(epoch from now() - started_at) into el from game_sessions where id = p_token;
+    if el < (rp ->> 'minT')::numeric * 0.9 - 2 then
+      perform _flag(u, p_game, p_score, el::int, 'plus rapide que le jeu (' || round((rp ->> 'minT')::numeric) || ' s au moins)');
+      return jsonb_build_object('error', 'Score refusé : partie plus rapide que le jeu ne le permet. L’équipe est prévenue.', 'cheat', true);
+    end if;
+  end if;
   -- Score anormalement haut : gelé, rien n'est payé ni classé tant qu'un admin ne l'a pas validé (onglet Triche)
   if p_game <> 'carriere' and g.time_base is null and p_score > _suspect_limit(p_game) then
     fid := _flag(u, p_game, p_score, null, 'score suspect gelé', 'gelé');

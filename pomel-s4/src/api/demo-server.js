@@ -9,6 +9,7 @@ import {
 import { STATIONS, EDGES, TEAMS, TEAM_IDS, ACTIONS_PER_DAY, MAX_STRENGTH, INCIDENTS, adjacency, LINES } from '../data/network.js';
 import { FEATURES, FEATURE_BY_ID, COLLECTIVE_EXCLUDED } from '../data/roadmap.js';
 import { rouletteOpenNow, rollPrize, dayKey, weekKey, daysBetween, seeded, bpGameFor } from './rules.js';
+import { replay as snakeReplay } from '../games/snake-core.js';
 
 const KEY = 'pomel-s4-demo-v2';
 const uid = (p = '') => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -527,9 +528,9 @@ const H = {
     ensure(DB.sessions.filter((x) => x.user_id === ctx.me.id && Date.now() - Date.parse(x.started_at) < 6e4).length < 60, 'Doucement : trop de parties lancées d’un coup. Réessaie dans une minute.');
     const t = { id: uid('gs'), user_id: ctx.me.id, game, started_at: nowIso(), used: false };
     DB.sessions.push(t);
-    return { token: t.id };
+    return { token: t.id, seed: seedOf(t.id) };
   },
-  score_submit: (ctx, { game, score, token, trace = null }) => {
+  score_submit: (ctx, { game, score, token, trace = null, moves = null }) => {
     const u = ctx.me, g = GAMES[game];
     ensure(g, 'Jeu inconnu.');
     score = clampInt(score, 0, 1e7);
@@ -538,6 +539,15 @@ const H = {
     if (g.max && score > g.max) { flag(u, game, score, 0, 'au-delà du maximum'); return { error: 'Score refusé : impossible sur ce circuit. L’équipe est prévenue.', cheat: true }; }
     const bad = sessionCheck(u, game, token, score, g.timeBase ? 30 : 0); // Drive : un tour, 30 s au moins
     if (bad) return { error: bad + ' L’équipe est prévenue.', cheat: true };
+    // Serpent : on rejoue la partie (graine + virages) pour compter nous-mêmes les fruits
+    if (game === 'snake') {
+      if (!moves) { flag(u, game, score, null, 'score sans relevé de partie'); return { error: 'Score refusé : recharge la page pour avoir la dernière version du jeu. L’équipe est prévenue.', cheat: true }; }
+      const rp = snakeReplay(seedOf(token), moves);
+      if (rp.error) { flag(u, game, score, null, `partie impossible : ${rp.error}`); return { error: 'Score refusé : cette partie est impossible. L’équipe est prévenue.', cheat: true }; }
+      if (rp.score !== score) { flag(u, game, score, null, `score différent du rejeu (${rp.score})`); return { error: 'Score refusé : il ne correspond pas à ta partie. L’équipe est prévenue.', cheat: true }; }
+      const el = (Date.now() - Date.parse((DB.sessions || []).find((x) => x.id === token)?.started_at || nowIso())) / 1000;
+      if (el < rp.minT * 0.9 - 2) { flag(u, game, score, Math.round(el), `plus rapide que le jeu (${Math.round(rp.minT)} s au moins)`); return { error: 'Score refusé : partie plus rapide que le jeu ne le permet. L’équipe est prévenue.', cheat: true }; }
+    }
     // Score anormalement haut : gelé, rien n'est payé ni classé tant qu'un admin ne l'a pas validé
     if (game !== 'carriere' && !g.timeBase && score > suspectLimit(game)) {
       flag(u, game, score, null, 'score suspect gelé', 'gelé');
@@ -1293,6 +1303,8 @@ function scoreApply(u, game, score) {
 }
 // Au-delà de ce score, la partie est gelée jusqu'à validation par un admin
 const suspectLimit = (game) => (game === 'snake' ? 150 : (SCORE_RATE[game] || 5) * 1200 + 400);
+// graine d'une partie (place des fruits du Serpent), tirée du jeton
+const seedOf = (tok) => { let h = 7; for (const ch of String(tok)) h = (h * 31 + ch.charCodeAt(0)) % 2147483629; return (h % 2147483646) + 1; };
 let TRACE = null; // trace de la partie en cours d'envoi (voir score_submit)
 function sessionCheck(u, game, token, score, min = 0) {
   const t = (DB.sessions || []).find((x) => x.id === token && x.user_id === u.id);

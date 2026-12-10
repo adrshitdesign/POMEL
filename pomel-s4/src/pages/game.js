@@ -103,7 +103,7 @@ export default {
         $('[data-os]').textContent = 'Envoi du score…';
         $('[data-start]').innerHTML = `${icon('refresh')}Rejouer`;
         if (score <= 0) { $('[data-os]').textContent = 'Pas de score cette fois. Retente.'; return; }
-        const r = await act('score_submit', { game, score, token, trace: traceOut() }).catch(() => null);
+        const r = await act('score_submit', { game, score, token, trace: traceOut(), ...(eng.moves ? { moves: eng.moves() } : {}) }).catch(() => null);
         tr = null;
         token = null;
         if (!r) { $('[data-os]').textContent = 'Score non enregistré.'; return; }
@@ -121,9 +121,18 @@ export default {
     });
     let token = null;
     const start = () => {
-      overlay.classList.add('hidden'); running = true; $('[data-score]').textContent = G.timeBase ? fmt(G.timeBase) : '0'; $('[data-earn]').textContent = '+0'; eng.start(); canvas.focus?.();
       // la partie est datée côté serveur : un score doit coller à sa durée
-      traceStart(); token = null; api.call('game_start', { game }).then((r) => { token = r.token; }).catch(() => {});
+      traceStart(); token = null;
+      const go = (seed) => { overlay.classList.add('hidden'); running = true; $('[data-score]').textContent = G.timeBase ? fmt(G.timeBase) : '0'; $('[data-earn]').textContent = '+0'; eng.start({ seed }); canvas.focus?.(); traceStart(); };
+      if (E.seeded) {
+        // Serpent : le serveur donne la graine (place des fruits) avant le départ, puis rejoue la partie à l'arrivée
+        $('[data-os]').textContent = 'Lancement…';
+        api.call('game_start', { game }).then((r) => { token = r.token; go(r.seed); })
+          .catch((e) => { $('[data-os]').textContent = e?.message || 'Impossible de lancer la partie. Réessaie.'; });
+        return;
+      }
+      go();
+      api.call('game_start', { game }).then((r) => { token = r.token; }).catch(() => {});
     };
     $('[data-start]').addEventListener('click', start);
     const onKey = (e) => {
