@@ -527,32 +527,33 @@ const H = {
     DB.sessions.push(t);
     return { token: t.id };
   },
-  score_submit: (ctx, { game, score, token }) => {
+  score_submit: (ctx, { game, score, token, trace = null }) => {
     const u = ctx.me, g = GAMES[game];
     ensure(g, 'Jeu inconnu.');
     score = clampInt(score, 0, 1e7);
-    if (g.max && score > g.max) { flag(u, game, score, 0, 'au-delà du maximum'); return { error: 'Score refusé : impossible sur ce circuit.' }; }
+    // trace de la partie (8 ko au plus), gardée avec les alertes pour comprendre une triche
+    TRACE = trace && typeof trace === 'object' && !Array.isArray(trace) && JSON.stringify(trace).length <= 8000 ? trace : null;
+    if (g.max && score > g.max) { flag(u, game, score, 0, 'au-delà du maximum'); return { error: 'Score refusé : impossible sur ce circuit. L’équipe est prévenue.', cheat: true }; }
     const bad = sessionCheck(u, game, token, score, g.timeBase ? 30 : 0); // Drive : un tour, 30 s au moins
-    if (bad) return { error: bad };
-    const wk = weekKey(), dk = dayKey();
-    const s = u.scores[game] || (u.scores[game] = { best: 0, week: wk, week_best: 0 });
-    if (s.week !== wk) { s.week = wk; s.week_best = 0; }
-    if (s.day !== dk) { s.day = dk; s.day_best = 0; }
-    const record = score > s.best;
-    s.best = Math.max(s.best, score); s.week_best = Math.max(s.week_best, score); s.day_best = Math.max(s.day_best, score);
-    u.stats.games++;
-    u.last_game = { game, score, at: nowIso() };
-    duelCheck(u, game, score);
-    (DB.events || []).filter((e) => e.kind === 'tournoi' && e.game === game && Date.now() >= Date.parse(e.starts_at) && Date.now() <= Date.parse(e.ends_at)).forEach((e) => { e.scores = e.scores || {}; e.scores[u.id] = Math.max(e.scores[u.id] || 0, score); });
-    const full = Math.floor(gameReward(game, score) / (featNow() < Date.parse(meta().launch_at) ? 2 : 1)); // avant l'ouverture : gains / 2
-    const reward = earnToday(u, game, full);
-    if (reward > 0) credit(u, reward, game, `${g.name} — ${scoreLabel(game, score)}`);
-    const bp = featureOpen('battlepass') ? bpCheck(u, game, score) : null;
-    if (record && score > 0) {
-      const top = Math.max(0, ...Object.values(DB.users).filter((x) => x.id !== u.id).map((x) => x.scores[game]?.best || 0));
-      if (score > top) feed('record', u, `a battu le record de ${g.name} : ${scoreLabel(game, score)}.`);
+    if (bad) return { error: bad + ' L’équipe est prévenue.', cheat: true };
+    // Score anormalement haut : gelé, rien n'est payé ni classé tant qu'un admin ne l'a pas validé
+    if (game !== 'carriere' && !g.timeBase && score > suspectLimit(game)) {
+      flag(u, game, score, null, 'score suspect gelé', 'gelé');
+      return { frozen: true, error: 'Score très élevé : il est gelé le temps qu’un admin le vérifie. Tu seras prévenu.' };
     }
-    return { reward, capped: reward < full, best: s.best, week_best: s.week_best, record, bp, balance: u.balance };
+    return scoreApply(u, game, score);
+  },
+  admin_flag_resolve: (ctx, { id, ok }) => {
+    adminOnly(ctx.me);
+    const f = (DB.flags || []).find((x) => String(x.id) === String(id));
+    ensure(f && f.status === 'gelé', 'Ce score n’est plus en attente.');
+    f.status = ok ? 'validé' : 'rejeté';
+    const t = userById(f.user_id);
+    adminLog(ctx.me, t, ok ? 'score validé' : 'score rejeté', `${f.game} · ${f.score}`);
+    let r = null;
+    if (ok) { r = scoreApply(t, f.game, f.score); notify(t.id, 'admin', `L’équipe a validé ton score de ${scoreLabel(f.game, f.score)} à ${GAMES[f.game].name}${r.reward ? ` : +${r.reward.toLocaleString('fr-FR')} Pomels` : ''}.`, '#/classements'); }
+    else notify(t.id, 'admin', `L’équipe a refusé ton score de ${scoreLabel(f.game, f.score)} à ${GAMES[f.game].name}.`);
+    return { ok: true, reward: r?.reward || 0 };
   },
   lb_game: (ctx, { game, period = 'week' }) => {
     const wk = weekKey(), dk = dayKey();
@@ -1263,8 +1264,34 @@ function p2p(from, to, amount) {
   from.earn_day.p2p_out = o + amount; to.earn_day.p2p_in = i + amount;
 }
 function adminLog(me, target, action, detail = null) { DB.adminLog = DB.adminLog || []; DB.adminLog.unshift({ action, detail, at: nowIso(), admin_id: me.id, target_id: target?.id || null }); DB.adminLog.length = Math.min(DB.adminLog.length, 300); }
-function flag(u, game, score, secs, reason) { DB.flags = DB.flags || []; DB.flags.unshift({ id: (DB.flags[0]?.id || 0) + 1, user_id: u.id, game, score, secs, reason, at: nowIso() }); DB.flags.length = Math.min(DB.flags.length, 300); }
+function flag(u, game, score, secs, reason, status = null) { DB.flags = DB.flags || []; DB.flags.unshift({ id: (DB.flags[0]?.id || 0) + 1, user_id: u.id, game, score, secs, reason, details: TRACE, status, at: nowIso() }); DB.flags.length = Math.min(DB.flags.length, 300); }
 const SCORE_RATE = { snake: 2.5, rer: 1.6, flappy: 1.2, tetris: 1.2, g2048: 260, drive: 300, drivedefi: 300 };
+// Applique un score accepté (ou validé par un admin) : records, classements, défis, tournois, Pomels
+function scoreApply(u, game, score) {
+  const g = GAMES[game];
+    const wk = weekKey(), dk = dayKey();
+    const s = u.scores[game] || (u.scores[game] = { best: 0, week: wk, week_best: 0 });
+    if (s.week !== wk) { s.week = wk; s.week_best = 0; }
+    if (s.day !== dk) { s.day = dk; s.day_best = 0; }
+    const record = score > s.best;
+    s.best = Math.max(s.best, score); s.week_best = Math.max(s.week_best, score); s.day_best = Math.max(s.day_best, score);
+    u.stats.games++;
+    u.last_game = { game, score, at: nowIso() };
+    duelCheck(u, game, score);
+    (DB.events || []).filter((e) => e.kind === 'tournoi' && e.game === game && Date.now() >= Date.parse(e.starts_at) && Date.now() <= Date.parse(e.ends_at)).forEach((e) => { e.scores = e.scores || {}; e.scores[u.id] = Math.max(e.scores[u.id] || 0, score); });
+    const full = Math.floor(gameReward(game, score) / (featNow() < Date.parse(meta().launch_at) ? 2 : 1)); // avant l'ouverture : gains / 2
+    const reward = earnToday(u, game, full);
+    if (reward > 0) credit(u, reward, game, `${g.name} — ${scoreLabel(game, score)}`);
+    const bp = featureOpen('battlepass') ? bpCheck(u, game, score) : null;
+    if (record && score > 0) {
+      const top = Math.max(0, ...Object.values(DB.users).filter((x) => x.id !== u.id).map((x) => x.scores[game]?.best || 0));
+      if (score > top) feed('record', u, `a battu le record de ${g.name} : ${scoreLabel(game, score)}.`);
+    }
+    return { reward, capped: reward < full, best: s.best, week_best: s.week_best, record, bp, balance: u.balance };
+}
+// Au-delà de ce score, la partie est gelée jusqu'à validation par un admin
+const suspectLimit = (game) => (game === 'snake' ? 150 : (SCORE_RATE[game] || 5) * 1200 + 400);
+let TRACE = null; // trace de la partie en cours d'envoi (voir score_submit)
 function sessionCheck(u, game, token, score, min = 0) {
   const t = (DB.sessions || []).find((x) => x.id === token && x.user_id === u.id);
   if (!t || t.game !== game) { flag(u, game, score, null, 'partie inconnue'); return 'Partie inconnue : relance le jeu.'; }
@@ -1275,8 +1302,6 @@ function sessionCheck(u, game, token, score, min = 0) {
   if (game === 'snake' && score > 400) { flag(u, game, score, secs, 'au-delà du maximum'); return 'Score refusé : impossible sur cette grille.'; }
   // Une partie compte au plus 2 heures
   if (secs < min || (game !== 'carriere' && score > (SCORE_RATE[game] || 5) * Math.min(secs, 7200) + (game === 'g2048' ? 400 : 4))) { flag(u, game, score, secs, 'trop rapide'); return 'Score refusé : il ne colle pas à la durée de la partie.'; }
-  // Accepté mais très élevé (plus de 20 minutes sans faute au rythme maximum) : signalé aux admins
-  if (game !== 'carriere' && score > (SCORE_RATE[game] || 5) * 1200 + 400) flag(u, game, score, secs, 'à vérifier : score très élevé');
   return null;
 }
 function notify(userId, kind, text, link = null) {
@@ -1524,6 +1549,7 @@ export const demoServer = {
   },
   async call(userId, name, args = {}) {
     load();
+    TRACE = null;
     const fn = H[name];
     if (!fn) err(`Fonction inconnue : ${name}`);
     const me = userId ? userById(userId) : null;

@@ -79,9 +79,23 @@ export default {
       else slot.innerHTML = '';
     };
 
+    // Trace de la partie, envoyée avec le score : si le serveur repère une triche, l'équipe voit comment elle a été faite
+    let tr = null;
+    const now = () => performance.now();
+    const traceStart = () => { tr = { t0: now(), pauses: 0, pausedMs: 0, pausedAt: 0, hides: 0, hiddenMs: 0, hiddenAt: 0, keys: 0, taps: 0, pts: [] }; };
+    const traceOut = () => {
+      if (!tr) return null;
+      const t = now(), sec = (ms) => Math.round(ms / 100) / 10;
+      return {
+        dur: sec(t - tr.t0), pauses: tr.pauses, paused: sec(tr.pausedMs + (tr.pausedAt ? t - tr.pausedAt : 0)), hides: tr.hides, hidden: sec(tr.hiddenMs + (tr.hiddenAt ? t - tr.hiddenAt : 0)),
+        keys: tr.keys, taps: tr.taps, pts: tr.pts.slice(0, 400), game: eng.trace?.() || null,
+        ua: navigator.userAgent.slice(0, 140), screen: `${innerWidth}x${innerHeight}`, touch: matchMedia('(pointer: coarse)').matches,
+      };
+    };
+    const tracePause = (on) => { if (!tr || !!tr.pausedAt === on) return; if (on) { tr.pauses++; tr.pausedAt = now(); } else { tr.pausedMs += now() - tr.pausedAt; tr.pausedAt = 0; } };
     const eng = E.create(canvas, {
       owned: () => store.me?.owned || [],
-      score: (n) => { $('[data-score]').textContent = G.timeBase ? fmt(n) : nf(n); $('[data-earn]').textContent = '+' + nf(Math.floor(gameReward(game, n) / (msToLaunch() > 0 ? 2 : 1))); }, // avant l'ouverture : gains / 2 (comme le serveur)
+      score: (n) => { if (tr && !G.timeBase && tr.pts.length < 400) tr.pts.push(Math.round((now() - tr.t0) / 100) / 10); $('[data-score]').textContent = G.timeBase ? fmt(n) : nf(n); $('[data-earn]').textContent = '+' + nf(Math.floor(gameReward(game, n) / (msToLaunch() > 0 ? 2 : 1))); }, // avant l'ouverture : gains / 2 (comme le serveur)
       over: async (score) => {
         running = false;
         overlay.classList.remove('hidden');
@@ -89,10 +103,11 @@ export default {
         $('[data-os]').textContent = 'Envoi du score…';
         $('[data-start]').innerHTML = `${icon('refresh')}Rejouer`;
         if (score <= 0) { $('[data-os]').textContent = 'Pas de score cette fois. Retente.'; return; }
-        const r = await act('score_submit', { game, score, token }).catch(() => null);
+        const r = await act('score_submit', { game, score, token, trace: traceOut() }).catch(() => null);
+        tr = null;
         token = null;
         if (!r) { $('[data-os]').textContent = 'Score non enregistré.'; return; }
-        if (r.error) { $('[data-os]').textContent = r.error; return; }
+        if (r.error) { $('[data-os]').textContent = r.error; if (r.cheat || r.frozen) toast(esc(r.error), { ico: 'lock' }); return; }
         const parts = [];
         if (r.reward) parts.push(`+${nf(r.reward)} Pomels`);
         if (r.capped) parts.push('plafond du jour atteint');
@@ -108,7 +123,7 @@ export default {
     const start = () => {
       overlay.classList.add('hidden'); running = true; $('[data-score]').textContent = G.timeBase ? fmt(G.timeBase) : '0'; $('[data-earn]').textContent = '+0'; eng.start(); canvas.focus?.();
       // la partie est datée côté serveur : un score doit coller à sa durée
-      token = null; api.call('game_start', { game }).then((r) => { token = r.token; }).catch(() => {});
+      traceStart(); token = null; api.call('game_start', { game }).then((r) => { token = r.token; }).catch(() => {});
     };
     $('[data-start]').addEventListener('click', start);
     const onKey = (e) => {
@@ -116,15 +131,20 @@ export default {
       if (!running) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
       // pause : seulement à l'appui (sinon le relâchement la remettait aussitôt, et la partie avançait image par image)
-      if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { if (e.type === 'keydown' && !e.repeat) eng.togglePause?.(); return; }
+      if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { if (e.type === 'keydown' && !e.repeat) { eng.togglePause?.(); tracePause(!tr?.pausedAt); } return; }
+      if (tr && e.type === 'keydown' && !e.repeat) tr.keys++;
       eng.key?.(e, e.type === 'keydown');
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKey);
-    $('[data-dpad]')?.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-k]'); if (b && running) { e.preventDefault(); eng.key?.({ key: b.dataset.k, preventDefault() {} }, true); } });
+    $('[data-dpad]')?.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-k]'); if (b && running) { e.preventDefault(); if (tr) tr.taps++; eng.key?.({ key: b.dataset.k, preventDefault() {} }, true); } });
     $('[data-dpad]')?.addEventListener('pointerup', (e) => { const b = e.target.closest('[data-k]'); if (b && running) eng.key?.({ key: b.dataset.k, preventDefault() {} }, false); });
     el.querySelectorAll('[data-period]').forEach((b) => b.addEventListener('click', () => { lbPeriod = b.dataset.period; el.querySelectorAll('[data-period]').forEach((x) => x.classList.toggle('on', x === b)); loadLb(); }));
-    const vis = () => { if (document.hidden && running) eng.pause?.(); };
+    const vis = () => {
+      if (document.hidden && running) { eng.pause?.(); tracePause(true); }
+      if (!tr) return;
+      if (document.hidden) { tr.hides++; tr.hiddenAt = now(); } else if (tr.hiddenAt) { tr.hiddenMs += now() - tr.hiddenAt; tr.hiddenAt = 0; }
+    };
     document.addEventListener('visibilitychange', vis);
     loadLb(); loadBp(); eng.idle?.();
     // Garage (Pomel Drive) : salle d'exposition dans l'image du jeu, ouverte depuis l'écran de départ

@@ -412,6 +412,9 @@
 .admin-msg { display: grid; grid-template-columns: 160px 1fr auto; gap: 14px; align-items: center; padding: 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); font-size: 14px; }
 .admin-msg.deleted { opacity: .55; }
 .admin-two { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.admin-flag > .flag-trace, .admin-flag > .flag-act { grid-column: 1 / -1; }
+.flag-trace summary { cursor: pointer; color: var(--muted); }
+.flag-trace p { margin: 6px 0; }
 .admin-flag { display: grid; grid-template-columns: 110px 1fr auto auto; gap: 10px; align-items: center; font-size: 14px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .admin-kpis { grid-template-columns: repeat(4, 1fr); }
 .admin-bar { display: grid; grid-template-columns: 120px 1fr 90px; gap: 12px; align-items: center; font-size: 14px; }

@@ -14,7 +14,7 @@ export default {
     const board = new Path2D();
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if ((x + y) % 2) board.rect(x * S, y * S, S, S);
     const reset = () => {
-      st = { body: [{ x: 8, y: 10 }, { x: 7, y: 10 }, { x: 6, y: 10 }], dir: { x: 1, y: 0 }, queue: [], fruit: null, score: 0, speed: 0.13, dead: false, t: 0, prev: null };
+      st = { body: [{ x: 8, y: 10 }, { x: 7, y: 10 }, { x: 6, y: 10 }], dir: { x: 1, y: 0 }, queue: [], fruit: null, score: 0, speed: 0.13, dead: false, t: 0, prev: null, steps: 0, turns: 0, why: null };
       place();
     };
     const place = () => {
@@ -28,13 +28,14 @@ export default {
       const last = st.queue.length ? st.queue[st.queue.length - 1] : st.dir;
       if (last.x === -d[0] && last.y === -d[1]) return;
       if (last.x === d[0] && last.y === d[1]) return;
-      if (st.queue.length < 3) st.queue.push({ x: d[0], y: d[1] });
+      if (st.queue.length < 3) { st.queue.push({ x: d[0], y: d[1] }); st.turns++; }
     };
     const advance = () => {
       if (st.queue.length) st.dir = st.queue.shift();
       st.prev = st.body.map((b) => ({ x: b.x, y: b.y })); // positions d'avant, pour un déplacement fluide
+      st.steps++;
       const h = st.body[0], n = { x: h.x + st.dir.x, y: h.y + st.dir.y };
-      if (n.x < 0 || n.y < 0 || n.x >= N || n.y >= N || st.body.slice(0, -1).some((b) => b.x === n.x && b.y === n.y)) { die(); return; }
+      if (n.x < 0 || n.y < 0 || n.x >= N || n.y >= N || st.body.slice(0, -1).some((b) => b.x === n.x && b.y === n.y)) { st.why = n.x < 0 || n.y < 0 || n.x >= N || n.y >= N ? 'mur' : 'queue'; die(); return; }
       st.body.unshift(n);
       if (n.x === st.fruit.x && n.y === st.fruit.y) {
         st.score++; api.score(st.score); fx.burst(n.x * S + S / 2, n.y * S + S / 2, 16);
@@ -79,6 +80,8 @@ export default {
       start() { reset(); paused = false; timer = 0; fx.clear(); L.running = true; },
       key(e, down) { if (down && !paused) turn(e.key.length === 1 ? e.key.toLowerCase() : e.key); },
       pause() { paused = true; }, togglePause() { paused = !paused; },
+      // pour la trace envoyée avec le score : temps de jeu réel (hors pause), cases parcourues, virages, cause de la fin
+      trace() { return { played: Math.round(st.t * 10) / 10, steps: st.steps, turns: st.turns, length: st.body.length, why: st.why }; },
       dispose() { L.stop(); off(); },
     };
   },

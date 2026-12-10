@@ -515,34 +515,41 @@ begin
 end $$;
 drop trigger if exists cheat_flags_limit on cheat_flags;
 create trigger cheat_flags_limit before insert on cheat_flags for each row execute function _flag_limit();
+-- Alerte anti-triche, avec la trace de la partie si le jeu l'a envoyée (score_submit la range dans pomel.trace)
+create or replace function _flag(u uuid, p_game text, p_score bigint, p_secs int, p_reason text, p_status text default null) returns bigint language plpgsql security definer set search_path = public as $$
+declare tr text := nullif(current_setting('pomel.trace', true), ''); fid bigint;
+begin
+  insert into cheat_flags (user_id, game, score, secs, reason, details, status)
+  values (u, p_game, p_score, p_secs, p_reason, case when tr is null then null else tr::jsonb end, p_status) returning id into fid;
+  return fid;
+end $$;
+-- Au-delà de ce score, la partie est gelée : rien n'est payé ni classé tant qu'un admin n'a pas validé
+create or replace function _suspect_limit(p_game text) returns bigint language sql immutable as $$
+  select case p_game when 'snake' then 150 else (_score_rate(p_game) * 1200 + 400)::bigint end
+$$;
 create or replace function _session_check(u uuid, p_game text, p_token uuid, p_score bigint, p_min int default 0) returns text language plpgsql security definer set search_path = public as $$
 declare gs game_sessions; secs int;
 begin
   select * into gs from game_sessions where id = p_token and user_id = u for update;
   if gs.id is null or gs.game <> p_game then
-    insert into cheat_flags (user_id, game, score, reason) values (u, p_game, p_score, 'partie inconnue');
+    perform _flag(u, p_game, p_score, null, 'partie inconnue');
     return 'Partie inconnue : relance le jeu.';
   end if;
   if gs.used then
-    insert into cheat_flags (user_id, game, score, reason) values (u, p_game, p_score, 'partie déjà envoyée');
+    perform _flag(u, p_game, p_score, null, 'partie déjà envoyée');
     return 'Ce score a déjà été envoyé.';
   end if;
   secs := greatest(0, extract(epoch from now() - gs.started_at)::int);
   update game_sessions set used = true where id = gs.id;
   -- Snake : la grille fait 20 × 20, on ne peut pas manger plus de 400 fruits
   if p_game = 'snake' and p_score > 400 then
-    insert into cheat_flags (user_id, game, score, secs, reason) values (u, p_game, p_score, secs, 'au-delà du maximum');
+    perform _flag(u, p_game, p_score, secs, 'au-delà du maximum');
     return 'Score refusé : impossible sur cette grille.';
   end if;
   -- Une partie compte au plus 2 heures : lancer une partie, attendre une nuit puis envoyer un score énorme ne marche plus
   if secs < p_min or (p_game <> 'carriere' and p_score > _score_rate(p_game) * least(secs, 7200) + case when p_game = 'g2048' then 400 else 4 end) then
-    insert into cheat_flags (user_id, game, score, secs, reason) values (u, p_game, p_score, secs, 'trop rapide');
+    perform _flag(u, p_game, p_score, secs, 'trop rapide');
     return 'Score refusé : il ne colle pas à la durée de la partie.';
-  end if;
-  -- Score accepté, mais il faut plus de 20 minutes de jeu sans faute au rythme maximum pour l'atteindre :
-  -- signalé dans l'onglet Triche pour qu'un admin vérifie (et efface les scores si besoin)
-  if p_game <> 'carriere' and p_score > _score_rate(p_game) * 1200 + 400 then
-    insert into cheat_flags (user_id, game, score, secs, reason) values (u, p_game, p_score, secs, 'à vérifier : score très élevé');
   end if;
   return null;
 end $$;
@@ -604,19 +611,33 @@ create or replace function duels_list() returns jsonb language sql security defi
     'incoming', coalesce((select jsonb_agg(jsonb_build_object('id', d.id, 'from', _pubid(d.from_id), 'game', d.game, 'target', d.target, 'stake', d.stake, 'ends_at', d.created_at + interval '1 day') order by d.id desc) from duels d where d.to_id = _uid() and d.status = 'open' and d.created_at > now() - interval '1 day'), '[]'),
     'outgoing', coalesce((select jsonb_agg(jsonb_build_object('id', d.id, 'to', _pubid(d.to_id), 'game', d.game, 'target', d.target, 'stake', d.stake, 'status', d.status, 'best', d.best) order by d.id desc) from (select * from duels where from_id = _uid() order by id desc limit 8) d), '[]'))
 $$;
-create or replace function score_submit(p_game text, p_score bigint, p_token uuid default null) returns jsonb language plpgsql security definer set search_path = public as $$
-declare u uuid := _uid(); bad text; g games; s jsonb; sc jsonb; wk text := _week(); rec boolean; v_full bigint; give bigint; bpr jsonb; top bigint; b bigint;
+drop function if exists score_submit(text, bigint, uuid);
+create or replace function score_submit(p_game text, p_score bigint, p_token uuid default null, p_trace jsonb default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); bad text; g games; fid bigint;
 begin
   if p_game <> 'snake' then perform _live(); end if; -- le Serpent est jouable dès la veille de l'ouverture
   select * into g from games where id = p_game;
   if g.id is null then perform _err('Jeu inconnu.'); end if;
   p_score := greatest(0, least(coalesce(p_score, 0), 10000000));
+  -- trace de la partie (8 ko au plus), gardée avec les alertes pour comprendre une triche
+  perform set_config('pomel.trace', case when p_trace is not null and jsonb_typeof(p_trace) = 'object' and length(p_trace::text) <= 8000 then p_trace::text else '' end, true);
   if g.max_score is not null and p_score > g.max_score then
-    insert into cheat_flags (user_id, game, score, reason) values (u, p_game, p_score, 'au-delà du maximum');
-    return jsonb_build_object('error', 'Score refusé : impossible sur ce circuit.');
+    perform _flag(u, p_game, p_score, null, 'au-delà du maximum');
+    return jsonb_build_object('error', 'Score refusé : impossible sur ce circuit. L’équipe est prévenue.', 'cheat', true);
   end if;
   bad := _session_check(u, p_game, p_token, p_score, case when g.time_base is not null then 30 else 0 end); -- Drive : un tour, 30 s au moins
-  if bad is not null then return jsonb_build_object('error', bad); end if;
+  if bad is not null then return jsonb_build_object('error', bad || ' L’équipe est prévenue.', 'cheat', true); end if;
+  -- Score anormalement haut : gelé, rien n'est payé ni classé tant qu'un admin ne l'a pas validé (onglet Triche)
+  if p_game <> 'carriere' and g.time_base is null and p_score > _suspect_limit(p_game) then
+    fid := _flag(u, p_game, p_score, null, 'score suspect gelé', 'gelé');
+    return jsonb_build_object('frozen', true, 'error', 'Score très élevé : il est gelé le temps qu’un admin le vérifie. Tu seras prévenu.');
+  end if;
+  return _score_apply(u, p_game, p_score);
+end $$;
+create or replace function _score_apply(u uuid, p_game text, p_score bigint) returns jsonb language plpgsql security definer set search_path = public as $$
+declare g games; s jsonb; sc jsonb; wk text := _week(); rec boolean; v_full bigint; give bigint; bpr jsonb; top bigint; b bigint;
+begin
+  select * into g from games where id = p_game;
   select scores into s from profiles where id = u for update;
   sc := coalesce(s -> p_game, jsonb_build_object('best', 0, 'week', wk, 'week_best', 0));
   if sc ->> 'week' <> wk then sc := jsonb_build_object('best', sc -> 'best', 'week', wk, 'week_best', 0, 'day', sc -> 'day', 'day_best', sc -> 'day_best'); end if;
@@ -2074,6 +2095,21 @@ begin
   perform _notify(p_user, 'admin', 'L’équipe a effacé tes scores de jeux.', '#/classements');
   return jsonb_build_object('ok', true);
 end $$;
+create or replace function admin_flag_resolve(p_id bigint, p_ok boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare a uuid := _admin(); f cheat_flags; r jsonb;
+begin
+  select * into f from cheat_flags where id = p_id for update;
+  if f.id is null or f.status is distinct from 'gelé' then perform _err('Ce score n’est plus en attente.'); end if;
+  update cheat_flags set status = case when p_ok then 'validé' else 'rejeté' end where id = f.id;
+  insert into admin_log (admin_id, target_id, action, detail) values (a, f.user_id, case when p_ok then 'score validé' else 'score rejeté' end, f.game || ' · ' || f.score);
+  if p_ok then
+    r := _score_apply(f.user_id, f.game, f.score);
+    perform _notify(f.user_id, 'admin', 'L’équipe a validé ton score de ' || _score_txt(f.game, f.score) || ' à ' || (select name from games where id = f.game) || coalesce(' : +' || _nf(nullif((r ->> 'reward')::bigint, 0)) || ' Pomels.', '.'), '#/classements');
+  else
+    perform _notify(f.user_id, 'admin', 'L’équipe a refusé ton score de ' || _score_txt(f.game, f.score) || ' à ' || (select name from games where id = f.game) || '.', null);
+  end if;
+  return jsonb_build_object('ok', true, 'reward', coalesce((r ->> 'reward')::bigint, 0));
+end $$;
 create or replace function admin_ban(p_user uuid, p_on boolean) returns jsonb language plpgsql security definer set search_path = public as $$
 declare a uuid := _admin();
 begin
@@ -2113,7 +2149,7 @@ create or replace function admin_flags() returns jsonb language plpgsql security
 begin
   perform _admin();
   return jsonb_build_object(
-    'flags', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'game', c.game, 'score', c.score, 'secs', c.secs, 'reason', c.reason, 'at', c.at, 'player', _pubid(c.user_id)) order by c.id desc) from (select * from cheat_flags order by id desc limit 60) c), '[]'),
+    'flags', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'game', c.game, 'score', c.score, 'secs', c.secs, 'reason', c.reason, 'at', c.at, 'player', _pubid(c.user_id), 'details', c.details, 'status', c.status) order by c.id desc) from (select * from cheat_flags order by id desc limit 60) c), '[]'),
     'log', coalesce((select jsonb_agg(jsonb_build_object('action', l.action, 'detail', l.detail, 'at', l.at, 'admin', _pubid(l.admin_id), 'target', _pubid(l.target_id)) order by l.id desc) from (select * from admin_log order by id desc limit 40) l), '[]'));
 end $$;
 

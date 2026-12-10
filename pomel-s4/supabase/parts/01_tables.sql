@@ -117,6 +117,10 @@ create table if not exists game_sessions (id uuid primary key default gen_random
 create index if not exists game_sessions_user on game_sessions (user_id, started_at desc);
 create table if not exists cheat_flags (id bigserial primary key, user_id uuid not null references profiles(id) on delete cascade, game text not null, score bigint, secs int, reason text not null, at timestamptz not null default now());
 create index if not exists cheat_flags_user on cheat_flags (user_id, at);
+-- trace de la partie envoyée avec le score (durée, pauses, onglet quitté, touches…) pour comprendre comment le joueur a fait
+alter table cheat_flags add column if not exists details jsonb;
+-- score suspect gelé : 'gelé' en attente d'un admin, puis 'validé' ou 'rejeté'
+alter table cheat_flags add column if not exists status text;
 -- Administration : journal des actions
 create table if not exists admin_log (id bigserial primary key, admin_id uuid references profiles(id) on delete set null, target_id uuid references profiles(id) on delete set null, action text not null, detail text, at timestamptz not null default now());
 alter table profiles add column if not exists banned boolean not null default false;

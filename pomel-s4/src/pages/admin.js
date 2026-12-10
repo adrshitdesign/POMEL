@@ -110,8 +110,10 @@ export default {
             <div class="admin-msgs">${msgs.map((m) => `<div class="admin-msg ${m.deleted ? 'deleted' : ''}"><span class="mono xsmall muted">#${esc(m.channel)} · ${timeAgo(m.at)}</span><div><b>${esc(m.author?.pseudo || '?')}</b> ${m.deleted ? '<i class="muted">supprimé</i>' : esc(m.text || '(dessin)')}</div>${m.deleted ? '' : `<button class="btn btn-quiet btn-sm" data-delmsg="${m.id}">${icon('close')}Supprimer</button>`}</div>`).join('') || '<p class="muted">Aucun message.</p>'}</div>`;
         } else if (tab === 'triche') {
           const r = await api.call('admin_flags');
-          box.innerHTML = `<div class="admin-two"><section class="card pad-lg stack" style="--gap:10px"><span class="label">Alertes anti-triche</span><p class="muted small">Scores envoyés sans partie, trop vite, deux fois, ou carrières incohérentes. Ils sont refusés ; cette liste sert à repérer les habitués.</p>
-            ${r.flags.map((f) => `<div class="admin-flag"><b>${esc(f.player?.pseudo || '?')}</b><span>${esc(f.game)} · ${nf(f.score || 0)}${f.secs != null ? ` en ${f.secs} s` : ''}</span><span class="tag flesh">${esc(f.reason)}</span><span class="mono xsmall muted">${timeAgo(f.at)}</span></div>`).join('') || '<p class="muted small">Rien à signaler.</p>'}</section>
+          box.innerHTML = `<div class="admin-two"><section class="card pad-lg stack" style="--gap:10px"><span class="label">Alertes anti-triche</span><p class="muted small">Scores envoyés sans partie, trop vite, deux fois, ou carrières incohérentes : ils sont refusés et le joueur est prévenu. Les scores anormalement hauts sont gelés : ils ne rapportent rien tant que tu ne les as pas validés. « Comment » montre la trace de la partie (durée, pauses, onglet quitté, touches…).</p>
+            ${r.flags.map((f) => `<div class="admin-flag"><b>${esc(f.player?.pseudo || '?')}</b><span>${esc(f.game)} · ${nf(f.score || 0)}${f.secs != null ? ` en ${f.secs} s` : ''}</span><span class="tag ${f.status === 'validé' ? 'leaf' : 'flesh'}">${esc(f.status ? `${f.reason} · ${f.status}` : f.reason)}</span><span class="mono xsmall muted">${timeAgo(f.at)}</span>
+              ${f.status === 'gelé' ? `<div class="row flag-act" style="gap:6px"><button class="btn btn-quiet btn-sm" data-flagok="${f.id}">${icon('check')}Valider</button><button class="btn btn-quiet btn-sm" data-flagno="${f.id}">${icon('close')}Rejeter</button></div>` : ''}
+              ${f.details ? `<details class="flag-trace"><summary class="xsmall">Comment</summary><p class="xsmall">${esc(traceText(f.details))}</p><pre class="mono xsmall muted" style="white-space:pre-wrap;word-break:break-all;max-height:180px;overflow:auto">${esc(JSON.stringify(f.details, null, 1))}</pre></details>` : ''}</div>`).join('') || '<p class="muted small">Rien à signaler.</p>'}</section>
             <section class="card pad-lg stack" style="--gap:10px"><span class="label">Journal de l’équipe</span>${r.log.map((l) => `<div class="admin-flag"><b>${esc(l.admin?.pseudo || '?')}</b><span>${esc(l.action)}${l.target ? ' · ' + esc(l.target.pseudo) : ''}${l.detail ? ' · ' + esc(l.detail) : ''}</span><span class="mono xsmall muted">${timeAgo(l.at)}</span></div>`).join('') || '<p class="muted small">Aucune action.</p>'}</section></div>`;
         } else if (tab === 'stats') {
           const st = await api.call('admin_stats');
@@ -168,6 +170,14 @@ export default {
       const adm = e.target.closest('[data-admin]');
       if (adm) { await act('admin_set_admin', { user: adm.dataset.admin, on: adm.dataset.on === '1' }, { refresh: false }).catch(() => null); pane(box()); return; }
       // Tricheur : efface ses scores de jeux (classements, records, tournoi en cours). Pense aussi à le suspendre : un compte suspendu ne touche aucune prime.
+      const fo = e.target.closest('[data-flagok], [data-flagno]');
+      if (fo) {
+        const ok = !!fo.dataset.flagok;
+        if (!(await confirmBox(ok ? 'Valider ce score ? Il entre au classement et le joueur touche ses Pomels.' : 'Rejeter ce score ? Le joueur est prévenu.', { ok: ok ? 'Valider' : 'Rejeter' }))) return;
+        const r = await act('admin_flag_resolve', { id: +(fo.dataset.flagok || fo.dataset.flagno), ok }, { refresh: false }).catch(() => null);
+        if (r) { toast(ok ? `Score validé${r.reward ? ` : +${nf(r.reward)} Pomels pour le joueur` : ''}.` : 'Score rejeté.'); pane(box()); }
+        return;
+      }
       const scr = e.target.closest('[data-scorereset]');
       if (scr) { if (!(await confirmBox(`Effacer tous les scores de jeux de ${scr.dataset.name} ?Ses records et ses places dans les classements disparaissent. Ses Pomels ne changent pas.`, { ok: 'Effacer' }))) return; await act('admin_score_reset', { user: scr.dataset.scorereset }, { refresh: false }).then(() => toast('Scores effacés.', { ico: 'trash' })).catch(() => null); pane(box()); return; }
       const ed = e.target.closest('[data-evdel]');
@@ -211,3 +221,18 @@ export default {
   },
 };
 void MODE;
+
+// Résumé lisible de la trace d'une partie (onglet Triche)
+function traceText(d) {
+  const p = [];
+  if (d.dur != null) p.push(`partie de ${d.dur} s`);
+  if (d.game?.played != null) p.push(`${d.game.played} s de jeu réel`);
+  if (d.pauses) p.push(`${d.pauses} pause${d.pauses > 1 ? 's' : ''} (${d.paused} s)`);
+  if (d.hides) p.push(`onglet quitté ${d.hides} fois (${d.hidden} s)`);
+  if (d.keys != null) p.push(`${d.keys} touches`);
+  if (d.taps) p.push(`${d.taps} appuis`);
+  if (d.game?.turns != null) p.push(`${d.game.turns} virages`);
+  if (d.pts?.length > 1) { const gaps = d.pts.slice(1).map((t, i) => t - d.pts[i]); p.push(`écart mini entre deux points : ${Math.min(...gaps).toFixed(1)} s`); }
+  if (d.touch != null) p.push(d.touch ? 'au doigt' : 'clavier/souris');
+  return p.join(' · ') || 'Pas de détail.';
+}

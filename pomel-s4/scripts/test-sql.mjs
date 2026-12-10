@@ -118,7 +118,30 @@ const bp = await as('Adr', 'bp_state'); ok(bp?.today?.game, 'bp_state');
 // (un score réaliste : depuis la 2e passe sécurité, une partie compte 2 h au plus et Snake plafonne à 400)
 await play('Adr', bp.today.game, bp.today.threshold).then((r) => ok(r?.bp?.palier === 1, 'palier battle pass'));
 const sc = await play('Adr', 'snake', 30); ok(sc && (sc.reward === 150 || bp.today.game === 'snake'), 'score serpent');
-await play('Adr', 'g2048', 1000000).then((r) => ok(r?.reward <= 5000 && r.capped, 'plafond journalier'));
+await play('Adr', 'g2048', 300000).then((r) => ok(r?.reward <= 5000 && r.capped, 'plafond journalier'));
+// Score suspect : gelé (rien payé, rien classé) avec la trace de la partie, puis validé ou rejeté par un admin
+{
+  const { balance: bal0, snake: snake0 } = (await db.query(`select balance, scores -> 'snake' snake from profiles where id = '${ids.Zeste}'`)).rows[0];
+  const s0 = await as('Zeste', 'game_start', { game: 'snake' });
+  await run(`update game_sessions set started_at = now() - interval '30 minutes' where id = '${s0.token}'`);
+  const fr = await as('Zeste', 'score_submit', { game: 'snake', score: 200, token: s0.token, trace: { dur: 1800, pauses: 140, paused: 900, keys: 3000 } });
+  ok(fr?.frozen === true && /gelé/.test(fr.error), 'score suspect gelé');
+  const f0 = (await db.query(`select id, status, details from cheat_flags where user_id = '${ids.Zeste}' order by id desc limit 1`)).rows[0];
+  ok(f0?.status === 'gelé' && f0.details?.pauses === 140, 'trace gardée avec l’alerte');
+  const z0 = (await db.query(`select balance, scores -> 'snake' ->> 'best' best from profiles where id = '${ids.Zeste}'`)).rows[0];
+  ok(String(z0.balance) === String(bal0) && +(z0.best || 0) < 200, 'score gelé : ni payé ni classé');
+  await as('Zeste', 'admin_flag_resolve', { id: f0.id, ok: true }, 'admin');
+  await run(`update profiles set is_admin = true where id = '${ids.Adr}'`);
+  await as('Adr', 'admin_flag_resolve', { id: f0.id, ok: true }).then((r) => ok(r?.ok, 'admin valide le score'));
+  const z1 = (await db.query(`select scores -> 'snake' ->> 'best' best from profiles where id = '${ids.Zeste}'`)).rows[0];
+  ok(+z1.best === 200, 'score validé : classé');
+  await as('Adr', 'admin_flag_resolve', { id: f0.id, ok: true }, 'plus en attente');
+  const bad = await as('Zeste', 'score_submit', { game: 'snake', score: 5, token: s0.token, trace: { keys: 1 } });
+  ok(bad?.cheat === true && /prévenue/.test(bad.error), 'triche : le joueur est prévenu');
+  await run(`update profiles set is_admin = false where id = '${ids.Adr}'`);
+  // on remet le Serpent de Zeste comme avant (les tests de primes hebdo comptent sur le classement d'origine)
+  await db.query(`update profiles set scores = case when $1::jsonb is null then scores - 'snake' else jsonb_set(scores, '{snake}', $1::jsonb) end where id = $2`, [snake0 ? JSON.stringify(snake0) : null, ids.Zeste]);
+}
 await play('Zeste', 'snake', 12);
 await as('Adr', 'lb_game', { game: 'snake', period: 'week' }).then((r) => ok(r?.length === 2 && r[0].score >= 30, 'classement jeu'));
 await as('Adr', 'lb_general', { by: 'total_earned' }).then((r) => ok(r?.length === 3, 'classement général'));
@@ -522,11 +545,12 @@ ok(await bal('Principal') === 2500 + 20000, 'virements : 20 000 reçus par jour 
 await signup('Patient');
 await play('Patient', 'snake', 401).then((r) => ok(r?.error?.includes('grille'), 'snake : 401 refusé'));
 await play('Patient', 'flappy', 9000).then((r) => ok(r?.error?.includes('durée'), 'partie ouverte depuis 30 h : compte 2 h au plus'));
-await play('Patient', 'flappy', 2000).then((r) => ok(r && !r.error, 'flappy 2 000 : accepté'));
-ok((await db.query(`select count(*)::int n from cheat_flags where user_id = $1 and reason like 'à vérifier%'`, [ids.Patient])).rows[0].n === 1, 'score très élevé : signalé aux admins');
+await play('Patient', 'flappy', 1500).then((r) => ok(r && !r.error, 'flappy 1 500 : accepté'));
+await play('Patient', 'flappy', 2000).then((r) => ok(r?.frozen, 'flappy 2 000 : gelé'));
+ok((await db.query(`select count(*)::int n from cheat_flags where user_id = $1 and status = 'gelé'`, [ids.Patient])).rows[0].n === 1, 'score très élevé : gelé pour les admins');
 // Classements : un compte suspendu disparaît des classements ; un admin peut effacer les scores d'un tricheur
 await signup('Triche');
-await play('Triche', 'snake', 350);
+await play('Triche', 'snake', 120);
 const inLb = async () => ((await as('Adr', 'lb_game', { game: 'snake', period: 'week' })) || []).some((p) => p.id === ids.Triche);
 ok(await inLb(), 'classement : score du joueur présent');
 await as('Adr', 'admin_ban', { user: ids.Triche, on: true });
