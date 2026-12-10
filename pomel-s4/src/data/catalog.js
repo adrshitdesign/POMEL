@@ -81,7 +81,7 @@ export const SHOP = [
   { id: 't_rerc', type: 'title', name: 'Usager du RER C', price: 2000 },
   { id: 't_pepin', type: 'title', name: 'Petit pépin', price: 2000 },
   { id: 't_suppr', type: 'title', name: 'Train supprimé', price: 3000 },
-  { id: 't_pausedej', type: 'title', name: 'Pause déj à 11 h 30', price: 3000 },
+  { id: 't_pausedej', type: 'title', name: 'Pause déj à 12 h 29', price: 3000 },
   { id: 't_mug', type: 'title', name: 'Mug à son nom', price: 4000 },
   { id: 't_trafic', type: 'title', name: 'Trafic perturbé', price: 5000 },
   { id: 't_fondperdu', type: 'title', name: 'Fond perdu', price: 6000 },

@@ -186,7 +186,7 @@ const EVENEMENTS = [
   {
     id: "rer_interrompu", uniq: false,
     titre: "Trafic interrompu",
-    texte: "Panneau d'affichage : « Trafic interrompu entre Invalides et Versailles-Château. Reprise estimée à 10h30. » Il est 8h05. La réunion est à 9h.",
+    texte: "Panneau d'affichage : « Trafic interrompu entre Invalides et Versailles-Château. Reprise estimée à 10h30. » Il est 8h20. La réunion est à 9h30.",
     choix: [
       { label: "Tu préviens et tu attends", eff: { assiduite: -1, credibilite: 1, mental: -1 },
         retour: "Tu arrives à 10h55. Le message avait été lu par tout le monde. Il est quand même noté quelque part que tu es arrivé à 10h55." },

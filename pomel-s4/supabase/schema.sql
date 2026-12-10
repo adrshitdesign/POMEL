@@ -257,7 +257,7 @@ insert into catalog (id, type, name, price, hidden, bp, req, req_game, req_score
   ('t_rerc', 'title', 'Usager du RER C', 2000, false, null, null, null, null),
   ('t_pepin', 'title', 'Petit pépin', 2000, false, null, null, null, null),
   ('t_suppr', 'title', 'Train supprimé', 3000, false, null, null, null, null),
-  ('t_pausedej', 'title', 'Pause déj à 11 h 30', 3000, false, null, null, null, null),
+  ('t_pausedej', 'title', 'Pause déj à 12 h 29', 3000, false, null, null, null, null),
   ('t_mug', 'title', 'Mug à son nom', 4000, false, null, null, null, null),
   ('t_trafic', 'title', 'Trafic perturbé', 5000, false, null, null, null, null),
   ('t_fondperdu', 'title', 'Fond perdu', 6000, false, null, null, null, null),
