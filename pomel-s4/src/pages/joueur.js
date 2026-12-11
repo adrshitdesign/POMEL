@@ -1,5 +1,5 @@
 import { icon } from '../lib/icons.js';
-import { isOpen, shownGames } from '../lib/features.js';
+import { isOpen, releasedGames } from '../lib/features.js';
 import { esc } from '../lib/dom.js';
 import { nf, dateShort } from '../lib/fmt.js';
 import { act, store } from '../lib/store.js';
@@ -46,18 +46,18 @@ export default {
       </section>
       <section class="split">
         <div class="main section"><span class="eyebrow">Records</span>
-          <ul class="list">${shownGames().map(([g, d]) => `<li>${icon(d.icon)}<span class="li-main">${d.name}</span><b class="tnum">${p.best[g] ? (d.timeBase ? scoreText(g, p.best[g]) : nf(p.best[g]) + ' <span class="muted small" style="font-weight:400">' + d.unit + '</span>') : '<span class="faint">—</span>'}</b></li>`).join('')}</ul></div>
+          <ul class="list">${releasedGames().map(([g, d]) => `<li>${icon(d.icon)}<span class="li-main">${d.name}</span><b class="tnum">${p.best[g] ? (d.timeBase ? scoreText(g, p.best[g]) : nf(p.best[g]) + ' <span class="muted small" style="font-weight:400">' + d.unit + '</span>') : '<span class="faint">—</span>'}</b></li>`).join('')}</ul></div>
         <div class="side section"><span class="eyebrow">Activité récente</span>
           <ul class="list feed">${p.feed.length ? p.feed.map((f) => feedItemHtml(f, { relative: true })).join('') : '<li class="muted">Rien de récent.</li>'}</ul></div>
       </section>
     </div>`;
     el.querySelector('[data-duel]')?.addEventListener('click', () => {
       const mine = store.me.best || {};
-      const playable = shownGames().filter(([g]) => (store.me.scores?.[g]?.best || mine[g] || 0) > 0);
+      const playable = releasedGames().filter(([g]) => (store.me.scores?.[g]?.best || mine[g] || 0) > 0);
       modal({
         title: `Défier <b>${esc(p.pseudo)}</b>`,
         body: `<form class="stack" data-action="submit:send"><p class="muted small">Ton meilleur score devient la cible. ${esc(p.pseudo)} a 24 h pour le battre : s’il y arrive, il empoche 150 Pomels et le double de ta mise. Sinon, ta mise te revient.</p>
-          <label class="field"><span>Jeu</span><select class="input" name="game">${shownGames().map(([g, d]) => `<option value="${g}">${d.name}</option>`).join('')}</select></label>
+          <label class="field"><span>Jeu</span><select class="input" name="game">${releasedGames().map(([g, d]) => `<option value="${g}">${d.name}</option>`).join('')}</select></label>
           <label class="field"><span>Mise (facultatif, 2 000 max)</span><input class="input" type="number" name="stake" min="0" max="2000" step="50" value="0"></label>
           <div class="row" style="justify-content:flex-end"><button class="btn btn-primary">${icon('trophy')}Lancer le défi</button></div></form>`,
         actions: { send: async (f, e, close) => { const r = await act('duel_create', { to: p.id, game: f.game.value, stake: +f.stake.value || 0 }).catch(() => null); if (r) { toast(`Défi lancé : ${scoreLabel(f.game.value, r.target)} à battre.`, { ico: 'trophy' }); close(); } } },

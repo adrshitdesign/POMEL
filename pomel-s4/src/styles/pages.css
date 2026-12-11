@@ -534,3 +534,46 @@ input[type=range] { width: 100%; accent-color: var(--zest); }
   .prelaunch-page .hero-text > .lead { order: 4; }
   .prelaunch-page .soon-clock { gap: 6px; flex-wrap: nowrap; }
 }
+
+/* ── Jouer : tuiles compactes en trois rayons ── */
+.jouer-page { gap: 28px; }
+.jouer-page .page-head { gap: 8px; }
+.jouer-sec { gap: 12px; }
+.jouer-grid { display: grid; gap: 12px; }
+.jouer-grid.grands { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.jouer-grid.arcade { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.jouer-grid.quotidien { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.jt { position: relative; overflow: hidden; display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px; color: var(--text); min-height: 0; }
+.jt:hover { color: var(--text); }
+.jt-ico { flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: color-mix(in srgb, var(--jc, var(--zest)) 14%, var(--surface-2)); color: var(--jc, var(--zest)); }
+.jt-ico svg { width: 22px; height: 22px; }
+.jt-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; position: relative; z-index: 1; }
+.jt-title { font-size: 19px; font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; }
+.jt-title b { font-weight: 800; }
+.jt.grands .jt-title { font-size: 22px; }
+.jt-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.jt-best { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jt-best b { color: var(--text); font-weight: 600; }
+.jt-deco { position: absolute; right: -26px; bottom: -26px; width: 104px; height: 104px; opacity: .07; color: var(--jc, var(--zest)); pointer-events: none; }
+.jt.mystery { border-style: dashed; border-color: var(--line-3); }
+.jt.mystery .gt-q { font-size: 22px; font-weight: 800; color: var(--zest); }
+@media (max-width: 640px) {
+  .jouer-grid.arcade, .jouer-grid.quotidien { grid-template-columns: 1fr 1fr; }
+  .jt { flex-direction: column; gap: 10px; padding: 14px; }
+  .jt.grands { flex-direction: row; }
+  .jt-title { font-size: 17px; }
+  .jt-ico { width: 38px; height: 38px; border-radius: 12px; }
+}
+
+/* ── Jauge des gains du jour ── */
+.earn-meter { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.earn-meter.compact { margin-top: 4px; gap: 4px; }
+.em-bar { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.earn-meter.compact .em-bar { height: 4px; }
+.em-bar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--leaf), var(--zest)); transition: width .5s var(--ease); }
+.earn-meter.full .em-bar i { background: var(--faint); }
+.em-txt { font-size: 12.5px; color: var(--muted); line-height: 1.35; }
+.earn-meter.compact .em-txt { font-size: 11.5px; }
+.em-txt b { color: var(--text); }
+.em-num { font-size: 11px; color: var(--faint); letter-spacing: .04em; }
+@media (max-width: 640px) { .jouer-grid.arcade .jt .label { display: none; } .jouer-grid.arcade .jt { gap: 8px; } }

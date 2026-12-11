@@ -83,7 +83,21 @@ export function renderShell(root) {
   document.addEventListener('click', (e) => { if (!e.target.closest('.usermenu')) root.querySelector('.usermenu-pop')?.classList.add('hidden'); });
 
   bus.on('me', updateChrome);
-  bus.on('notifs', (n) => { notifs = n || {}; updateBadges(); });
+  bus.on('notifs', (n) => { notifs = { ...(n || {}), chat: current.name === 'chat' ? 0 : (n?.chat || 0) }; updateBadges(); });
+  // Chat : pastille dès qu'un collègue écrit, sauf si on est déjà sur le chat
+  bus.on('rt:chat', (m) => {
+    if (!m || m.user_id === store.me?.id || current.name === 'chat') return;
+    notifs.chat = Math.min(99, (notifs.chat || 0) + 1);
+    updateBadges();
+    sfx('notif');
+    try {
+      if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
+        const nt = new Notification('Pomel · chat', { body: m.text ? String(m.text).replace(/:sticker:[a-z_]+:/g, '(sticker)').slice(0, 120) : 'Nouveau message', icon: './icons/icon-192.png', tag: 'pomel-chat' });
+        nt.onclick = () => { window.focus(); location.hash = '#/chat'; nt.close(); };
+      }
+    } catch {}
+  });
+  bus.on('chat:seen', () => { notifs.chat = 0; updateBadges(); });
   let nt; bus.on('acted', () => { clearTimeout(nt); nt = setTimeout(pollNotifs, 400); });
   window.addEventListener('hashchange', () => route());
   const sub = root.querySelector('[data-subnav]');
@@ -135,9 +149,13 @@ async function pollNotifs() {
 const NB_FEATURE = { quetes: 'quetes', missions: 'quetes', pfc: 'pfc', bp: 'battlepass', carriere: 'carriere', marche: 'marche_noir' };
 function updateBadges() {
   notifs = Object.fromEntries(Object.entries(notifs).map(([k, v]) => [k, NB_FEATURE[k] && !isOpen(NB_FEATURE[k]) ? 0 : v]));
-  const per = { social: (notifs.quetes || 0) + (notifs.missions || 0) + (notifs.proverbe || 0), jouer: (notifs.pfc || 0) + (notifs.bp || 0) + (notifs.roulette || 0) + (notifs.carriere || 0), marche: notifs.marche || 0 };
+  const per = { social: (notifs.quetes || 0) + (notifs.missions || 0) + (notifs.proverbe || 0) + (notifs.chat || 0), jouer: (notifs.pfc || 0) + (notifs.bp || 0) + (notifs.roulette || 0) + (notifs.carriere || 0), marche: notifs.marche || 0 };
   document.querySelectorAll('[data-nb]').forEach((el) => { const n = per[el.dataset.nb] || 0; el.textContent = n ? String(n) : ''; el.classList.toggle('on', n > 0); });
   document.querySelectorAll('[data-sub-nb]').forEach((el) => { const n = notifs[el.dataset.subNb] || 0; el.textContent = n ? String(n) : ''; el.classList.toggle('on', n > 0); });
+  // Messages et notifications non lus : sur l'onglet du navigateur et sur l'icône de l'appli installée
+  const unread = (notifs.chat || 0) + (notifs.inbox || 0);
+  document.title = (unread ? `(${unread}) ` : '') + document.title.replace(/^\(\d+\) /, '');
+  try { if (unread) navigator.setAppBadge?.(unread)?.catch?.(() => {}); else navigator.clearAppBadge?.()?.catch?.(() => {}); } catch {}
 }
 
 function updateChrome(me) {
@@ -169,7 +187,7 @@ function renderSubnav(name) {
   if (!r || r.u === 'accueil') { nav.classList.add('hidden'); el.innerHTML = ''; return; }
   nav.classList.remove('hidden');
   const pages = Object.entries(ROUTES).filter(([k, x]) => x.u === r.u && !x.hidden && routeAllowed(k) && (!lockedFeatureForRoute(k) || (seesAll() && k === name)));
-  const nbKey = { quetes: 'quetes', missions: 'missions', proverbe: 'proverbe', pfc: 'pfc', 'battle-pass': 'bp', roulette: 'roulette', carriere: 'carriere', 'marche-noir': 'marche' };
+  const nbKey = { chat: 'chat', quetes: 'quetes', missions: 'missions', proverbe: 'proverbe', pfc: 'pfc', 'battle-pass': 'bp', roulette: 'roulette', carriere: 'carriere', 'marche-noir': 'marche' };
   el.innerHTML = pages.map(([k, x]) => { const lock = lockedFeatureForRoute(k); return `<a class="subnav-link ${k === name ? 'on' : ''} ${lock ? 'locked' : ''}" href="#/${k}" ${k === name ? 'aria-current="page"' : ''}>${icon(lock ? 'lock' : x.icon)}<span>${lock ? 'Bientôt' : esc(x.label)}</span>${nbKey[k] && !lock ? `<span class="nbadge" data-sub-nb="${nbKey[k]}"></span>` : ''}</a>`; }).join('');
   const on = el.querySelector('.on');
   if (on) el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2;
@@ -210,6 +228,7 @@ async function route() {
     if (seq !== routeSeq) return;
     clearTimeout(slow);
     document.title = lock ? 'Bientôt — Pomel' : `${r.label} — Pomel`;
+    updateBadges();
     view.innerHTML = '';
     window.scrollTo({ top: 0 });
     const host = document.createElement('div');

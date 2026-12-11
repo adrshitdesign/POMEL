@@ -6,7 +6,7 @@ import { api } from '../api/index.js';
 import { avatarHtml, nameHtml, titleHtml } from '../lib/people.js';
 import { GAMES, WEEKLY_PRIZES, WEEKLY_CONSOLATION, scoreText } from '../data/catalog.js';
 
-import { isOpen, shownGames } from '../lib/features.js';
+import { isOpen, releasedGames } from '../lib/features.js';
 const ALL_TABS = [['general', 'Général'], ['groupes', 'Groupes'], ['jeux', 'Jeux'], ['carriere', 'Carrière']];
 const TAB_FEATURE = { groupes: 'groupes', carriere: 'carriere' };
 
@@ -34,7 +34,7 @@ export default {
         const rows = await api.call('lb_groups');
         list.innerHTML = rows.length ? rows.map((g, i) => `<li><span class="rank r${i + 1}">${i + 1}</span><span class="icon-tile" style="width:36px;height:36px">${icon('group')}</span><span class="li-main"><b>${esc(g.name)}</b><span class="muted xsmall">${g.members.length} membre${g.members.length > 1 ? 's' : ''}</span></span><b class="tnum">${nf(g.week_score)} pts</b></li>`).join('') : '<li class="muted">Aucun groupe.</li>';
       } else if (tab === 'jeux') {
-        sub.innerHTML = `<div class="row-between"><div class="pills">${shownGames().map(([k, g]) => `<button class="pill ${k === game ? 'on' : ''}" data-game="${k}">${g.name}</button>`).join('')}</div>
+        sub.innerHTML = `<div class="row-between"><div class="pills">${releasedGames().map(([k, g]) => `<button class="pill ${k === game ? 'on' : ''}" data-game="${k}">${g.name}</button>`).join('')}</div>
           <div class="pills">${[['week', 'Semaine'], ['all', 'Saison']].map(([k, l]) => `<button class="pill ${k === period ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div></div>
           ${period === 'week' ? `<p class="muted small" style="margin-top:12px">Lundi, les trois premiers de la semaine gagnent ${WEEKLY_PRIZES.map(nf).join(', ')} Pomels, les autres participants ${nf(WEEKLY_CONSOLATION)}.</p>` : ''}`;
         const rows = await api.call('lb_game', { game, period });

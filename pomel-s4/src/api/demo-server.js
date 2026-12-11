@@ -393,7 +393,14 @@ const H = {
       bp: ctx.me.bp.palier < 100 && !(ctx.me.bp.today?.day === d && ctx.me.bp.today.done) ? 1 : 0,
       carriere: DB.carriere.some((r) => r.day === d && r.ranked && r.user_id === id) ? 0 : 1,
       inbox: (DB.inbox || []).filter((n) => n.user_id === id && !n.read).length,
+      chat: Math.min(99, DB.chat.filter((m) => m.user_id !== id && !m.deleted && Date.parse(m.at) > Date.parse(ctx.me.chat_seen || ctx.me.created_at)).length),
     };
+  },
+  chat_seen: (ctx) => { ctx.me.chat_seen = nowIso(); return true; },
+  earn_status: (ctx) => {
+    const u = ctx.me, d = dayKey(), e = u.earn_day?.day === d ? u.earn_day : {};
+    const games = Object.fromEntries(Object.entries(GAMES).map(([g, x]) => [g, { cap: x.cap * (isDouble(g) ? 2 : 1), earned: e[g] || 0, double: isDouble(g) }]));
+    return { games, total: e._total || 0, total_cap: eco().daily_total || 0 };
   },
 
   profiles_list: () => Object.values(DB.users).map(pub).sort((a, b) => a.pseudo.localeCompare(b.pseudo)),

@@ -32,6 +32,8 @@ export const isAdmin = () => !!features.state?.is_admin;
 // Un jeu lié à une nouveauté (Pomel Drive) reste invisible tant qu'elle n'est pas ouverte
 export const gameShown = (g) => !GAMES[g]?.feature || (features.loaded && (seesAll() || !!row(GAMES[g].feature)?.open));
 export const shownGames = () => Object.entries(GAMES).filter(([g]) => gameShown(g));
+// Profils et classements : seulement les jeux sortis, même pour un admin (c'est ce que tout le monde voit)
+export const releasedGames = () => Object.entries(GAMES).filter(([g]) => !GAMES[g]?.feature || (features.loaded && !!row(GAMES[g].feature)?.open));
 
 // ── Avant le lancement : compte à rebours, roulette, série et profil seulement
 // (un admin voit tout, sauf s'il active « voir comme un joueur » dans l'admin)

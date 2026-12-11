@@ -242,3 +242,6 @@ exception when others then null; end $$;
 do $$ begin
   alter publication supabase_realtime add table pfc;
 exception when others then null; end $$;
+
+-- Chat : dernier passage sur le chat, pour la pastille des messages non lus
+alter table profiles add column if not exists chat_seen timestamptz;

@@ -6,6 +6,7 @@ import { GAMES, scoreText } from '../data/catalog.js';
 import { lockedFeatureForRoute, roadmap, msUntil, shownName, seesAll } from '../lib/features.js';
 import { esc } from '../lib/dom.js';
 import { countdown } from '../lib/fmt.js';
+import { earnStatus, meterHtml } from '../lib/earn.js';
 
 const TILES = [
   { to: 'carriere', icon: 'career', color: 'var(--flesh)', label: 'NOUVEAU · CLASSÉ', title: 'Carrière <b>du jour</b>', text: 'L’évaluation annuelle, même graine pour tout le monde. Tes choix, ton score.', big: true },
@@ -23,40 +24,59 @@ const TILES = [
   { to: 'pfc', icon: 'rock', color: 'var(--flesh)', label: 'DUEL', title: 'Pierre-Feuille-<b>Ciseaux</b>', text: 'Un duel par jour contre un·e collègue.' },
 ];
 
+// Trois rayons : les grands jeux, l'arcade (avec la jauge du jour), le quotidien
+const GROUPS = [
+  ['grands', 'Les grands jeux', (t) => t.big],
+  ['arcade', 'Arcade · jusqu’à 5 000 Pomels par jeu et par jour', (t) => t.game && !t.big],
+  ['quotidien', 'Chaque jour', (t) => !t.big && !t.game],
+];
+
 export default {
   async mount(el) {
-    el.innerHTML = `<div class="page">
-      <div class="page-head"><span class="eyebrow">Jouer</span><h1 class="h1">Des jeux pour<br><b>remplir le bocal.</b></h1>
-      <p class="lead">Chaque jeu à score rapporte des Pomels (plafonné à ${nf(5000)} par jeu et par jour) et compte pour les classements hebdo et le score de ton groupe.</p></div>
-      <div class="grid" style="--min:260px" data-tiles>${TILES.map(tile).join('')}</div>
+    const sections = GROUPS.map(([id, label, f]) => {
+      const tiles = TILES.filter(f).map((t) => tile(t, id)).filter(Boolean);
+      return tiles.length ? `<section class="section jouer-sec"><span class="eyebrow">${label}</span><div class="jouer-grid ${id}">${tiles.join('')}</div></section>` : '';
+    }).join('');
+    el.innerHTML = `<div class="page jouer-page">
+      <div class="page-head"><span class="eyebrow">Jouer</span><h1 class="h2">Des jeux pour <b>remplir le bocal.</b></h1>
+      <p class="muted" data-left>Chaque jeu à score rapporte des Pomels et compte pour les classements de la semaine.</p></div>
+      ${sections}
     </div>`;
+    // Records (en arrière-plan) et jauge du jour
+    earnStatus(true).then((st) => {
+      el.querySelectorAll('[data-meter]').forEach((m) => { m.innerHTML = meterHtml(st, m.dataset.meter, { compact: true }); });
+      const games = Object.keys(st?.games || {}).filter((g) => el.querySelector(`[data-meter="${g}"]`));
+      const left = games.reduce((a, g) => a + Math.max(0, st.games[g].cap - st.games[g].earned), 0);
+      if (games.length) el.querySelector('[data-left]').innerHTML = left > 0 ? `Il te reste <b style="color:var(--text)">${nf(left)} Pomels</b> à gagner aujourd’hui sur les jeux à score.` : 'Tu as atteint tous les plafonds du jour. Bravo, ça repart demain.';
+    });
     const lb = await Promise.all(Object.keys(GAMES).filter((g) => el.querySelector(`[data-best="${g}"]`)).map((g) => api.call('lb_game', { game: g, period: 'all' }).then((r) => [g, r]).catch(() => [g, []])));
     lb.forEach(([g, rows]) => {
       const slot = el.querySelector(`[data-best="${g}"]`);
       if (!slot) return;
       const mine = rows.find((r) => r.id === store.me.id);
-      slot.innerHTML = `<span class="label">RECORD</span> <b>${rows[0] ? scoreText(g, rows[0].score) : '—'}</b> <span class="muted small">${rows[0] ? 'par ' + rows[0].pseudo : ''}</span>${mine ? `<br><span class="label">TOI</span> <b>${scoreText(g, mine.score)}</b>` : ''}`;
+      slot.innerHTML = `Record <b>${rows[0] ? scoreText(g, rows[0].score) : '—'}</b>${rows[0] ? ` · ${esc(rows[0].pseudo)}` : ''}${mine ? ` · toi <b>${scoreText(g, mine.score)}</b>` : ''}`;
     });
   },
 };
 
-function tile(t) {
+function tile(t, group) {
   const lock = lockedFeatureForRoute(t.to);
   const lf = lock && roadmap().find((f) => f.id === lock.id);
   if (lock && !seesAll()) return '';
-  if (lock) return `<a class="card hover game-tile mystery ${t.big ? 'big' : ''}" href="#/saison">
-    <span class="tile-lock tag zest">${icon('lock')}${lf && msUntil(lf) > 0 ? 'Dans ' + countdown(msUntil(lf)) : 'Bientôt'}</span>
-    <span class="gt-ico"><b class="gt-q">?</b></span>
-    <span class="label">${esc(shownName(lf || lock).toUpperCase())}</span>
-    <h2 class="card-title" style="font-size:${t.big ? 34 : 26}px">???</h2>
-    <p class="muted small"><i>${esc(lock.hint)}</i></p>
-  </a>`;
-  return `<a class="card hover game-tile ${t.big ? 'big' : ''}" href="#/${t.to}">
-    <span class="gt-ico" style="color:${t.color || 'var(--zest)'}">${icon(t.icon)}</span>
-    <span class="label">${t.label}</span>
-    <h2 class="card-title" style="font-size:${t.big ? 34 : 26}px">${t.title}</h2>
-    ${t.text ? `<p class="muted small">${t.text}</p>` : ''}
-    ${t.game ? `<p class="small" data-best="${t.game}"><span class="label">RECORD</span> …</p>` : ''}
-    <svg class="gt-deco" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">${icon(t.icon).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>
+  const color = t.color || 'var(--zest)';
+  if (lock) return `<a class="card hover jt mystery" href="#/saison">
+    <span class="jt-ico"><b class="gt-q">?</b></span>
+    <span class="jt-body"><span class="label">${esc(shownName(lf || lock).toUpperCase())} · ${lf && msUntil(lf) > 0 ? 'DANS ' + countdown(msUntil(lf)).toUpperCase() : 'BIENTÔT'}</span>
+    <b class="jt-title">???</b><span class="muted xsmall"><i>${esc(lock.hint)}</i></span></span></a>`;
+  return `<a class="card hover jt ${group}" href="#/${t.to}" style="--jc:${color}">
+    <span class="jt-ico">${icon(t.icon)}</span>
+    <span class="jt-body">
+      <span class="label">${t.label}</span>
+      <b class="jt-title">${t.title}</b>
+      ${group === 'grands' && t.text ? `<span class="muted xsmall jt-text">${t.text}</span>` : ''}
+      ${group === 'quotidien' && t.text ? `<span class="muted xsmall">${t.text}</span>` : ''}
+      ${t.game ? `<span class="xsmall muted jt-best" data-best="${t.game}">Record …</span><span data-meter="${t.game}"></span>` : ''}
+    </span>
+    <svg class="jt-deco" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">${icon(t.icon).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>
   </a>`;
 }

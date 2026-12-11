@@ -328,7 +328,25 @@ begin
     'roulette', case when p.last_spin is distinct from _day() and _roulette_open() then 1 else 0 end,
     'bp', case when (p.bp ->> 'palier')::int < 100 and not ((p.bp -> 'today' ->> 'day') = _day()::text and coalesce((p.bp -> 'today' ->> 'done')::boolean, false)) then 1 else 0 end,
     'carriere', case when exists (select 1 from carriere_runs where user_id = u and day = _day() and ranked) then 0 else 1 end,
-    'inbox', (select count(*) from inbox where user_id = u and not read));
+    'inbox', (select count(*) from inbox where user_id = u and not read),
+    -- messages des autres depuis le dernier passage sur le chat (99 au plus, c'est pour une pastille)
+    'chat', (select count(*) from (select 1 from chat_messages m where m.user_id <> u and not m.deleted
+             and m.at > coalesce(p.chat_seen, p.created_at) limit 99) x));
+end $$;
+create or replace function chat_seen() returns boolean language sql security definer set search_path = public as $$
+  update profiles set chat_seen = now() where id = _uid() returning true
+$$;
+-- Ce qu'il reste à gagner aujourd'hui, jeu par jeu (le compteur des jeux)
+create or replace function earn_status() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); e jsonb; eco jsonb := _eco(); out jsonb := '{}'; g record; cap bigint;
+begin
+  select earn_day into e from profiles where id = u;
+  if coalesce(e ->> 'day', '') <> _day()::text then e := '{}'; end if;
+  for g in select id, games.cap from games loop
+    cap := g.cap * case when _double(g.id) then 2 else 1 end;
+    out := out || jsonb_build_object(g.id, jsonb_build_object('cap', cap, 'earned', coalesce((e ->> g.id)::bigint, 0), 'double', _double(g.id)));
+  end loop;
+  return jsonb_build_object('games', out, 'total', coalesce((e ->> '_total')::bigint, 0), 'total_cap', coalesce((eco ->> 'daily_total')::bigint, 0));
 end $$;
 
 create or replace function profiles_list() returns jsonb language sql security definer set search_path = public as $$

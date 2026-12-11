@@ -8,6 +8,7 @@ import { toastGain, zestBurst, toast, confirmBox } from '../lib/ui.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
 import { GAMES, gameReward, WEEKLY_PRIZES, scoreText } from '../data/catalog.js';
 import { isPrelaunch, msToLaunch } from '../lib/features.js';
+import { earnStatus, meterHtml } from '../lib/earn.js';
 
 const ENGINES = {
   snake: () => import('../games/snake.js'),
@@ -55,7 +56,7 @@ export default {
           ${E.dpad ? `<div class="dpad" data-dpad>${E.dpad}</div>` : ''}
         </div>
         <aside class="game-side">
-          <div class="card pad-sm"><span class="label">Gains</span><p class="small muted">${isPrelaunch() ? '<b>Avant-première : gains divisés par deux jusqu’à l’ouverture.</b> ' : ''}${esc(E.rewardText || '')} Plafond : ${nf(G.cap)} Pomels par jour. Classement hebdo : ${WEEKLY_PRIZES.map(nf).join(' / ')} Pomels lundi.</p></div>
+          <div class="card pad-sm"><span class="label">Gains</span><p class="small muted">${isPrelaunch() ? '<b>Avant-première : gains divisés par deux jusqu’à l’ouverture.</b> ' : ''}${esc(E.rewardText || '')} Plafond : ${nf(G.cap)} Pomels par jour. Classement hebdo : ${WEEKLY_PRIZES.map(nf).join(' / ')} Pomels lundi.</p><div data-meter></div></div>
           <div class="row-between"><span class="eyebrow">Classement</span><div class="pills">${PERIODS.map(([k, l]) => `<button class="pill ${k === lbPeriod ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div></div>
           <ol class="list" data-lb></ol>
         </aside>
@@ -72,6 +73,8 @@ export default {
       const mine = all.find((r) => r.id === store.me.id);
       $('[data-best]').textContent = mine ? fmt(mine.score) : '—';
     };
+    const loadMeter = async (force = false) => { const st = await earnStatus(force); const box = $('[data-meter]'); if (box) box.innerHTML = meterHtml(st, game); };
+    loadMeter(true);
     const loadBp = async () => {
       bp = await api.call('bp_state').catch(() => null);
       const slot = $('[data-bpslot]');
@@ -116,7 +119,7 @@ export default {
         if (r.reward) toastGain(r.reward, G.name);
         if (r.bp) { toast(`<b>Battle Pass</b> : palier ${r.bp.palier} validé.`, { ico: 'star' }); zestBurst(); loadBp(); }
         else if (r.record) zestBurst();
-        loadLb();
+        loadLb(); loadMeter(true);
       },
     });
     let token = null;

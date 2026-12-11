@@ -135,13 +135,18 @@ export default {
       }
     });
     await load();
+    // Le chat est lu : la pastille disparaît (et reste à zéro tant qu'on est ici)
+    let seenT = null;
+    const seen = () => { clearTimeout(seenT); seenT = setTimeout(() => api.call('chat_seen').catch(() => {}), 1500); bus.emit('chat:seen'); };
+    api.call('chat_seen').catch(() => {}); bus.emit('chat:seen');
+    const offSeen = bus.on('rt:chat', seen);
     const off1 = bus.on('rt:chat', async (m) => {
       if (m.channel !== channel || msgs.some((x) => x.id === m.id)) return;
       if (!m.author) { load(); return; }
       msgs.push(m); draw(false);
     });
     const off2 = bus.on('rt:chat_update', (m) => { const i = msgs.findIndex((x) => x.id === m.id); if (i >= 0) { msgs[i] = { ...msgs[i], ...m, author: msgs[i].author }; draw(false); } });
-    return () => { off1(); off2(); };
+    return () => { off1(); off2(); offSeen(); clearTimeout(seenT); api.call('chat_seen').catch(() => {}); };
   },
 };
 
