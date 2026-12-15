@@ -258,7 +258,7 @@ export const GROUP_SHOP_BY_ID = Object.fromEntries(GROUP_SHOP.map((i) => [i.id, 
 // reward(score) = Pomels gagnés pour une partie. cap = plafond Pomels/jour par jeu.
 export const GAMES = {
   snake: { name: 'Serpent', icon: 'snake', unit: 'fruits', perPoint: 5, cap: 5000 },
-  rer: { name: 'RER Runner', icon: 'train', unit: 'points', perPoint: 3, cap: 5000 },
+  rer: { name: 'RER Runner', icon: 'train', unit: 'points', perPoint: 1, cap: 5000 },
   flappy: { name: 'Flappy Pomel', icon: 'bird', unit: 'quais', perPoint: 3, cap: 5000 },
   tetris: { name: 'Tetris', icon: 'blocks', unit: 'lignes', perPoint: 12, cap: 5000 },
   g2048: { name: '2048', icon: 'grid2048', unit: 'points', perPoint: 0.05, cap: 5000 },

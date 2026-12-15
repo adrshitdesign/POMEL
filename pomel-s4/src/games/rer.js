@@ -104,9 +104,9 @@ function lightsStrip() {
 
 export default {
   title: 'RER <b>Runner</b>', kicker: 'Arcade · de Versailles à Paris', width: 720, height: H, mobileWidth: 480,
-  intro: 'Tu cours le long du RER C, de Versailles à Paris. Le score, c’est la distance parcourue (1 point tous les quelques mètres), comme le jeu du dinosaure : 300, c’est bien, 600, c’est un record. Rose : saute par-dessus (appui court = petit saut). Bleu : glisse dessous. Violet (pigeon) : reste au sol. Ça accélère vite au début, puis de moins en moins — mais les obstacles se resserrent. Tranche de pomelo = +1. C = café (3 s invincible), N = pass Navigo (bouclier).',
+  intro: 'Tu cours le long du RER C, de Versailles à Paris. Le score, c’est la distance parcourue (1 point tous les quelques mètres), comme le jeu du dinosaure : 250, c’est bien, 450, c’est un record. Rose : saute par-dessus (appui court = petit saut). Bleu : glisse dessous. Violet (pigeon) : reste au sol. Ça part vite et les obstacles se resserrent : une partie dure une minute ou deux. Tranche de pomelo = +1. C = café (3 s invincible), N = pass Navigo (bouclier).',
   controls: 'ESPACE / ↑ : SAUTER (APPUI COURT = PETIT SAUT, MAINTENIR = PLUS HAUT) · ↓ : GLISSER · TACTILE : TOUCHER = SAUTER, GLISSER VERS LE BAS',
-  rewardText: '3 Pomels par point (1 point par distance parcourue, +1 par tranche attrapée).',
+  rewardText: '1 Pomel par point (la distance parcourue, +1 par tranche attrapée).',
   dpad: `<button data-k="ArrowDown" aria-label="Glisser" style="grid-column:1">${icon('chevron').replace('<svg', '<svg style="transform:rotate(90deg)"')}</button><span></span><button data-k="ArrowUp" aria-label="Sauter" style="grid-column:3">${icon('chevron').replace('<svg', '<svg style="transform:rotate(-90deg)"')}</button>`,
   overTitle: (s) => `<b>${s}</b> point${s > 1 ? 's' : ''}`,
 
@@ -303,7 +303,7 @@ export default {
       }
 
       // traînées de vitesse : apparaissent au-delà de ~55 km/h et s'allongent avec la vitesse
-      const sp = Math.max(0, (st.speed - 520) / 380);
+      const sp = Math.min(1, Math.max(0, (st.speed - 600) / 450));
       if (sp > 0 && !st.dead) {
         c.fillStyle = `rgba(244,239,230,${(0.05 + sp * 0.1).toFixed(3)})`;
         for (let i = 0; i < 9; i++) {
@@ -328,8 +328,8 @@ export default {
       c.fillStyle = '#A3B4A8'; c.font = '500 9px "IBM Plex Mono", monospace'; c.fillText('PROCHAIN ARRÊT', 46, 25);
       c.fillStyle = '#F4EFE6'; c.font = '700 12px "Bricolage Grotesque", sans-serif'; c.fillText(STATIONS[Math.min(STATIONS.length - 1, st.station + 1)], 46, 39);
       for (let i = 0; i < EVERY; i++) { c.fillStyle = i < st.sinceStation ? '#F5CF4A' : 'rgba(244,239,230,.2)'; c.fillRect(46 + i * 16, 44, 12, 2); }
-      // compteur de vitesse sous le prochain arrêt (300 px/s ≈ 30 km/h)
-      const kmh = Math.round(st.speed / 10), fill = Math.min(1, (st.speed - 300) / 600);
+      // compteur de vitesse sous le prochain arrêt (580 px/s ≈ 58 km/h)
+      const kmh = Math.round(st.speed / 10), fill = Math.min(1, Math.max(0, (st.speed - 580) / 520));
       rr(c, 12, 52, 138, 18, 7); c.fillStyle = 'rgba(5,9,10,.6)'; c.fill();
       c.fillStyle = '#F4EFE6'; c.font = '700 9px "IBM Plex Mono", monospace'; c.fillText(`${kmh} KM/H`, 20, 64);
       rr(c, 82, 59, 60, 4, 2); c.fillStyle = 'rgba(244,239,230,.15)'; c.fill();

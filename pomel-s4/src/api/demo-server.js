@@ -1294,7 +1294,7 @@ function p2p(from, to, amount) {
 }
 function adminLog(me, target, action, detail = null) { DB.adminLog = DB.adminLog || []; DB.adminLog.unshift({ action, detail, at: nowIso(), admin_id: me.id, target_id: target?.id || null }); DB.adminLog.length = Math.min(DB.adminLog.length, 300); }
 function flag(u, game, score, secs, reason, status = null) { DB.flags = DB.flags || []; DB.flags.unshift({ id: (DB.flags[0]?.id || 0) + 1, user_id: u.id, game, score, secs, reason, details: TRACE, status, at: nowIso() }); DB.flags.length = Math.min(DB.flags.length, 300); }
-const SCORE_RATE = { snake: 2.5, rer: 4, flappy: 1.2, tetris: 1.2, g2048: 260, drive: 300, drivedefi: 300 };
+const SCORE_RATE = { snake: 2.5, rer: 5, flappy: 1.2, tetris: 1.2, g2048: 260, drive: 300, drivedefi: 300 };
 // Applique un score accepté (ou validé par un admin) : records, classements, défis, tournois, Pomels
 function scoreApply(u, game, score) {
   const g = GAMES[game];

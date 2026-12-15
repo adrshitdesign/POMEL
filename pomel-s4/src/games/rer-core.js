@@ -2,13 +2,13 @@
 // RER RUNNER — règles du jeu, sans dessin (testable en Node : voir scripts/test-rer.mjs).
 //
 // Équilibrage (déc. 2026, 2e version) — inspiré du jeu du dinosaure :
-//  · Le score, c'est la DISTANCE : 1 point tous les 240 px (≈ « 1 mètre »), plus 3 points par tranche de pomelo.
-//    Une bonne partie fait 200 à 400, un record 500 à 800 (l'ancienne version montait à 3 000 et plus).
-//  · La vitesse monte vite au début puis de moins en moins : 300 px/s au départ, 630 à 1 min, 780 à 2 min,
-//    jamais plus de 900. Pas de « mur » brutal : c'est l'écart entre les obstacles qui se resserre.
+//  · Le score, c'est la DISTANCE : 1 point tous les 360 px, plus 1 point par tranche de pomelo.
+//  · C'est un mini-jeu : la partie doit démarrer tout de suite et finir vite (3e réglage, déc. 2026).
+//    580 px/s au départ, 900 à 20 s, 1 060 à 1 min, jamais plus de 1 100. Tous les obstacles sont là dès 10 s.
+//    Une bonne partie dure 1 min à 1 min 30 (250 à 300 points), un record 450 à 550.
 //  · Chaque obstacle est placé avec un écart MINIMUM qui dépend de ce qu'il faut faire
 //    (on ne demande jamais deux sauts plus rapprochés que la durée d'un saut, ni de glisser en pleine retombée),
-//    plus une marge qui fond avec le temps de jeu (1,1 s au début, 0,18 s après 2 min 30).
+//    plus une marge qui fond en 50 s ; de 25 s à 1 min 40, les écarts minimums eux-mêmes fondent.
 //  · Trois familles d'obstacles, trois réponses : rose = SAUTE, bleu = GLISSE, violet (pigeon) = RESTE AU SOL.
 // ═══════════════════════════════════════════════════════════
 
@@ -16,7 +16,7 @@ export const H = 300, GROUND = 250, PX = 96;
 export const EVERY = 12; // obstacles entre deux gares
 export const PX_PER_POINT = 360;
 export const SLICE_POINTS = 1;
-export const MAX_SPEED = 900;
+export const MAX_SPEED = 1100;
 export const MSGS = ['RETARD 10 MIN', 'TRAFIC PERTURBÉ', 'TRAIN SUPPRIMÉ', 'VOIE CHANGÉE', 'À L’APPROCHE', 'COLIS SUSPECT'];
 export const ZONE = (st) => (st < 5 ? 0 : st < 9 ? 1 : 2);
 export const STATION_COUNT = 15;
@@ -35,16 +35,16 @@ const DEF = {
   pigeon:   { w: 30, h: 16, y: -56, hb: [-72, -54], act: 'stay' },   // vole à hauteur de saut : rester au sol
 };
 // vitesse : monte vite puis se tasse (jamais plus de MAX_SPEED)
-export const speedAt = (t) => 300 + (MAX_SPEED - 300) * (1 - Math.exp(-t / 75));
+export const speedAt = (t) => TUNE.v0 + ((TUNE.vmax || MAX_SPEED) - TUNE.v0) * (1 - Math.exp(-t / TUNE.tau));
 // difficulté 0 → 1 en 2 min 30
-export const levelAt = (t) => Math.min(1, t / 150);
+export const levelAt = (t) => Math.min(1, t / TUNE.lvT);
 
 // Écart minimum (en secondes, d'un début d'obstacle au suivant) pour que l'enchaînement reste faisable.
 // w = largeur de l'obstacle précédent, v = vitesse
 // k (1 → TIGHT_END) : la marge de sécurité fond avec la difficulté, sans jamais rendre l'enchaînement impossible.
-export let TUNE = { k1: 0.9, kEnd: 0.5, lateT: 150, tight0: 0.04, tight1: 0.35, slack0: 1.1, slack1: 0.25 };
+export let TUNE = { v0: 580, tau: 25, lvT: 50, intro: 10, k1: 0.9, kEnd: 0.5, late0: 25, lateT: 75, tight0: 0.04, tight1: 0.35, slack0: 0.6, slack1: 0.25 };
 // « fin de partie » : après 2 min 30, les marges continuent de fondre doucement (personne ne tient indéfiniment)
-export const lateAt = (t) => Math.max(0, Math.min(1, (t - 150) / TUNE.lateT));
+export const lateAt = (t) => Math.max(0, Math.min(1, (t - TUNE.late0) / TUNE.lateT));
 function minGap(prev, next, v, k) {
   const across = prev.w / v; // temps pour passer l'obstacle précédent
   const a = prev.act, b = next.act;
@@ -60,7 +60,7 @@ function minGap(prev, next, v, k) {
 
 export function createRun({ rnd = Math.random, W = 720, on = () => {} } = {}) {
   const st = {
-    t: 0, dist: 0, speed: 300, score: 0, y: 0, vy: 0, grounded: true, coyote: 0, buffer: 0, hold: false, air: 0, slide: 0, duck: false,
+    t: 0, dist: 0, speed: TUNE.v0, score: 0, y: 0, vy: 0, grounded: true, coyote: 0, buffer: 0, hold: false, air: 0, slide: 0, duck: false,
     obs: [], items: [], nextX: 700, station: 0, stationAt: null, banner: 0, sinceStation: 0, cleared: 0, slices: 0,
     cafe: 0, shield: false, inv: 0, dead: false, deadT: 0, shake: 0, zoneFade: 1, zone: 0, prevZone: 0, last: null, streak: 0, metres: 0,
   };
@@ -70,10 +70,10 @@ export function createRun({ rnd = Math.random, W = 720, on = () => {} } = {}) {
   function pickType(lv) {
     const w = [
       ['valise', 3], ['colis', 2.5],
-      ['panneau', st.t > 5 ? 2 : 0],
-      ['barriere', st.t > 12 ? 1.4 : 0],
-      ['pigeon', st.t > 18 ? 1.3 + lv : 0],
-      ['rangee', st.t > 30 ? 0.8 : 0],
+      ['panneau', st.t > TUNE.intro * 0.15 ? 2 : 0],
+      ['barriere', st.t > TUNE.intro * 0.4 ? 1.4 : 0],
+      ['pigeon', st.t > TUNE.intro * 0.6 ? 1.3 + lv : 0],
+      ['rangee', st.t > TUNE.intro ? 0.8 : 0],
     ];
     // pas trois fois la même réponse d'affilée (sinon on joue en rythme sans regarder)
     if (st.last && st.streak >= 2) for (const e of w) if (DEF[e[0]].act === st.last.act) e[1] *= 0.15;

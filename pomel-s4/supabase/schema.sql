@@ -452,7 +452,7 @@ insert into roulette_prizes (idx, amount, weight) values
   (8, 5000, 2);
 insert into games (id, name, unit, per_point, cap, time_base, max_score, feature) values
   ('snake', 'Serpent', 'fruits', 5, 5000, null, null, null),
-  ('rer', 'RER Runner', 'points', 3, 5000, null, null, null),
+  ('rer', 'RER Runner', 'points', 1, 5000, null, null, null),
   ('flappy', 'Flappy Pomel', 'quais', 3, 5000, null, null, null),
   ('tetris', 'Tetris', 'lignes', 12, 5000, null, null, null),
   ('g2048', '2048', 'points', 0.05, 5000, null, null, null),
@@ -1156,7 +1156,7 @@ end $$;
 -- Rythme maximum crédible par jeu (points par seconde), avec une petite marge au démarrage
 -- (Drive : score = base − chrono ; un tour prend au moins 30 s, d'où 9 000 au plus en 30 s)
 create or replace function _score_rate(p_game text) returns numeric language sql immutable as $$
-  select case p_game when 'snake' then 2.5 when 'rer' then 4 when 'flappy' then 1.2 when 'tetris' then 1.2 when 'g2048' then 260 when 'drive' then 300 when 'drivedefi' then 300 else 5 end
+  select case p_game when 'snake' then 2.5 when 'rer' then 5 when 'flappy' then 1.2 when 'tetris' then 1.2 when 'g2048' then 260 when 'drive' then 300 when 'drivedefi' then 300 else 5 end
 $$;
 -- Score lisible : chrono « 2:58,40 » pour les contre-la-montre, « 1 234 fruits » sinon
 create or replace function _score_txt(p_game text, p_score bigint) returns text language plpgsql stable as $$
