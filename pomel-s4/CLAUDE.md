@@ -154,14 +154,61 @@ Pas de variables `vars.*` sur GitHub : l'URL et la clé sont écrites directemen
     - Prix par paliers : 1–5 k, 8–30 k, 40–90 k, puis 120 k à 1 M. Les anciens identifiants sont conservés.
     - Bug corrigé : les bannières n'apparaissaient pas en boutique, parce que `.shop-preview` écrasait le fond `.banner-*`.
 12. Le Wrapped S3 est accessible avant l'ouverture. Dans l'appli iPhone installée, la barre du haut passait sous la barre d'état : corrigé avec `--safe-top`.
-13. **RER fermé temporairement** (déc. 2026) via l'interrupteur ci-dessus. Le rythme anti-triche du RER est passé de 1,6 à 8 pts/s (`_score_rate`), après des vrais scores bloqués.
+13. **RER fermé temporairement** (déc. 2026) via l'interrupteur ci-dessus. Le rythme anti-triche du RER était passé de 1,6 à 8 pts/s ; voir le point 19 pour la refonte.
 14. **PokePom en « fausse 3D » façon DS** (`legacy/pommon-hd.js`) :
     - `PMHD.tilt(canvas)` redessine l'image finie par bandes horizontales : le haut est tassé (au loin), le bas agrandi (tout près). Appelé dans `pmRenderMap` (pommon-s4) après le décor et les lumières, avant la météo et `PMHD.grade`. `PMHD.P3.TILT = 0` coupe l'effet.
     - `PMHD.untilt()` fait le calcul inverse : `tapMove` (toucher pour avancer) l'utilise. Tout nouveau calcul « écran → case » doit passer par lui.
     - Bâtiments : ombre portée vers le bas à droite et mur de côté qui apparaît selon la place à l'écran (parallaxe). Personnages 15 % plus grands (`PS`). Brume de profondeur en haut, lumière chaude en haut à gauche.
     - Bug corrigé : 3 × 0,4 ne fait pas exactement 1,2 en flottant, les sprites faisaient 49 px au lieu de 48 et laissaient une ligne vide sous chaque case (la grille visible).
+    - Rendu « façon DS » (2e passe) : chaque élément est un sprite en cache (`sprite3`) avec un contour sombre (`outline`) et des ombres au sol dessous. Hautes herbes en 4 rangs de lames sur une masse sombre ; arbres en étages de feuillage dentelés (`clump`, `scallop`) ; persos chibi ombrés, plus grands (`PS` = 1,25), mis en cache par tenue et pose ; bâtiments en volume (`building` : mur de face, fenêtres en renfoncement, porte avec marche, toit à quatre pans pour les maisons, toit-terrasse avec volume central et emblème pour les bâtiments publics). Blé (`PMHD.wheat`), champs (`crop`), lave et glace refaits.
+    - Les petits décors de zone restés en 16 px (rochers, souches, colonnes…) passent par `PMHD.deco` : agrandis, éclairés, contourés. Liste dans `PROP3D` (pommon-s4).
     - Les chemins se raccordent aux PNJ et aux portes. Les lampadaires ne sont plus dessinés comme des arbres (`window.pmDecoAt`).
     - `vite.config.js` : `pommon-hd.js` doit figurer dans `LEGACY`, sinon PokePom ne se charge pas après le build.
+15. **PokePom, 3e passe (retours d'Adr après le site de test)** :
+    - **Déplacements fluides** : `pmPlayerPos()` (pommon.js) donne la position interpolée du joueur pendant un pas (`PM_STEP_COOLDOWN` = 165 ms) ; la caméra suit cette position au pixel près (`window.PM_CAM` = décalage de la caméra, à ajouter dans tout calcul écran → case, voir `tapMove`). Touche maintenue = marche continue (`walkHeld` dans pommon-s4). Canevas en K = 4 sur écran Retina.
+    - **Bâtiments** : boîtes vues de 3/4 dessus (`building` dans pommon-hd) : la façade a une hauteur fixe (`ROOFH`) en bas de l'emprise, le toit est l'emprise remontée d'autant. Plus de murs de côté ni d'angles de fuite. Maisons : toit à deux pans ; bâtiments publics : toit métal + bloc central avec l'emblème.
+    - **Dresseurs** : ils te repèrent (4 cases dans l'axe), « ! », marchent jusqu'à toi, parlent, puis transition de combat (`battleIntro`, classe `.pm-vs`). `window.PM_LOCK` bloque le joueur pendant ce temps. 6 / 8 / 7 dresseurs par région.
+    - **Intérieurs** (`legacy/pommon-int.js`, nouveau fichier chargé après pommon-s4, listé dans `LEGACY` de vite.config.js) : pièce dessinée + hôte + bulle de dialogue + menu façon DS pour Centre, Boutique, Dojo, Arènes, Ligue, Pension, Tour de combat, Salle des échanges. La boîte de dialogue des PNJ passe au style DS (texte qui s'écrit).
+    - **Cartes agrandies** : R1 66 × 50, R2 92 × 64, R3 84 × 58 (zones proportionnelles). Lieux spéciaux : portes 27 Pension, 28 Tour de combat, 29 Salle des échanges (`addPlace`), parc à fontaine en R1 et marché en R2 (`addPlaza`, décors `plaza`, `fountain`, `bench`, `bed`, `stall`). Les cases d'obstacle décorées ne reçoivent plus un chêne par-dessus.
+    - **Cache** : les fichiers `legacy/` portent `?v=<empreinte>` (`__LEGACY_V__`, calculé dans vite.config.js) et le service worker passe à `pomel-s4-v2`. Avant, le service worker gardait l'ancien PokePom en cache, même après une mise à jour.
+    - **Version de test** : `npx vite build --mode test --outDir dist-test` (fichier `.env.test`, `VITE_TEST_ALL=1`, seulement en mode démo). Tout est ouvert, `window.PM_TEST_ALL` lève les verrous de régions et de passages, barre « Version de test » sur la carte (aller en Région 1/2/3, rencontres oui/non). Le site de test est le dépôt GitHub `POMEL-test`.
+16. **PokePom, 4e passe** :
+    - **On entre dans toutes les maisons** (porte = case 30, posée par `decorateCountryside`, avec un bout de chemin devant). Intérieurs `house` (salon) et `flat` (bureaux, Région 3) dans pommon-int.js (`pmEnterHouse`). Chaque maison a 1 ou 2 habitants, tirés d'après sa position : bavard (phrases et indices), quête (type de PokePom, taille du PomeDex, dresseurs battus, niveau : récompense payée une fois, état dans `p.s4.quests`), ou dresseur (combat comme ceux de la carte, id `house:…` dans `beaten`).
+    - **Sol sous les PNJ** : les dresseurs (case 26) ont de l'herbe, ou du chemin s'ils ont marché dessus ; les panneaux (13) et PNJ (14) dans une zone ont le sol de la zone.
+    - **Zones organiques** : `organicZones` arrondit les coins et fait onduler les bords (bruit lissé) des zones des 3 régions, avant le décor.
+    - `PM_S4` exporte aussi `trainerTeam`, `beaten`, `reward`, `s4`, `battleIntro`, `sfx` (utilisés par pommon-int.js).
+17. **PokePom, 5e passe** :
+    - **Profondeur** : arbres, façades, PNJ, dresseurs, passants et joueur passent tous par `PMHD.later(y, fn)` et sont dessinés par `PMHD.flush` du fond vers l'avant (appelé dans `pmRenderMap` de pommon-s4, après la boucle des PNJ). Plus de perso dessiné par-dessus un toit ou un arbre placé devant lui.
+    - **Sol des PNJ** : en Région 3, le sol sous un PNJ ou un panneau vient de `r3Tile` (pavé ou rue), via `groundUnder`. Les panneaux restés dans une zone rognée par `organicZones` prennent l'herbe de la campagne.
+    - **Passants** : ils ne piétinent plus sur place quand ils sont bloqués, ne traversent plus le joueur, et le joueur ne leur passe plus dessus. Les PNJ d'histoire ne sont plus collés à un autre PNJ (2 cases d'écart).
+    - **Portes** : `clearDoors` dégage 2 cases devant chaque porte (1 case de chaque côté pour les passages), sur les 3 régions, après tout le décor.
+    - **Sprites des PokePoms** (pommon-int.js, `cleanSprite`) : à l'affichage, retrait des fonds (aura translucide ou cadre plein), contour sombre d'un pixel, léger éclairage des bords. Fulgurion et Sentinhelm gardent leur cadre lumineux (c'est leur corps).
+    - **Nouveaux lieux** (pommon-s4, `findSpot` + `linkToRoad`, posés avant le décor des zones) : Plage du Lac (zone `plage`, R1), Moulin (R1), Grand lac avec l'Île du Phare et un pont (zone `ile_phare`, R2), Grande Roue (R3), et une clairière cachée par région (`lucioles`, `source`, `toit_secret`) dont l'entrée est un fourré qu'on traverse (`thicket`). `carvePocket` cherche maintenant dans toute la zone (les coins arrondis faisaient disparaître les poches secrètes).
+
+18. **PokePom, 6e passe (les 6 améliorations proposées)** :
+    - **Cartes figées** : `legacy/pommon-maps.js` (window.PM_MAPS, version `v`) contient la photo de toutes les cartes (R1 à R4 et les 2 donjons), chargée à la place du générateur. Pour changer une carte : modifier le générateur, lancer le site, puis `node scripts/freeze-maps.cjs http://localhost:4173/ --bump` (demande Playwright, outil hors du site). À chaque nouvelle version, `checkMapVersion` remet une fois à zéro les progrès liés aux positions (dresseurs battus, objets, passages, quêtes des habitants), avec un message.
+    - **Combat façon DS** (pommon-int.js) : décor selon la zone (`ARENA`, `ZONE_ARENA`), socles, adversaire en haut à droite, ton PokePom en bas à gauche, cadres d'info clairs, journal en bulle. Mêmes boutons et mêmes animations qu'avant.
+    - **Journal des quêtes** : section « Quêtes des habitants » dans le Journal (`pmQuestJournal`).
+    - **Donjons** : `DUNGEONS` (pommon-s4) : Profondeurs du Crépuscule (entrée dans la Grotte, R1) et Galeries d'Orichal (Mines, R2). 3 salles, 3 dresseurs, un coffre (case 37), dans le noir avec une lanterne. Entrée et sortie : case 36. `window.PM_DG` garde le point de retour.
+    - **Graphismes légers** : bouton dans la barre PokePom (`localStorage['pm-gfx-lite']`), recharge la page : K = 3, pas d'inclinaison ni de voile.
+    - **Région 4, l'Archipel des Agrumes** : île principale (Centre, village, ponton) et 4 îles (Île Citron, Jungle Bergamote, Récif, Volcan du Cédrat) reliées par des ponts. Chapitre 4 de l'histoire (5 étapes, la Capitaine Clémentine sur l'Île du Phare débloque le ferry : case 34 en R2, case 35 au retour). Rencontres niveau 24 à 50.
+
+19. **RER Runner refait (déc. 2026, 2e version)** — des joueurs dépassaient 3 000 :
+    - `src/games/rer-core.js` : score = **distance** (1 point / 360 px, `PX_PER_POINT`) + 1 par tranche. Vitesse `300 + 600 × (1 − e^(−t/75))`, jamais plus de 900. Chaque obstacle est posé avec un écart minimum selon l'enchaînement (`minGap` : saut→saut, saut→glisse, etc.) + une marge qui fond avec la difficulté (`TUNE`). Après 2 min 30, les marges continuent de fondre (`lateAt`) : personne ne tient indéfiniment.
+    - Calibrage avec `node scripts/test-rer.mjs` (bot « humain ») : parfait ≈ 800 (max ≈ 1 000), réflexes moyens ≈ 450, maladroit ≈ 30-90. Un `TUNE` JSON en variable d'env permet d'essayer d'autres réglages.
+    - Graphismes : obstacles dessinés (valise, carton, sièges, barrière Vauban, écran d'info qui défile, pigeon), voie au premier plan, traînées de vitesse, compteur km/h. En mode test (`VITE_TEST_ALL`), `window.__rer` donne la partie pour les captures.
+    - Serveur : `_score_rate` rer 4, `_suspect_limit` rer 1 500, `_bp_threshold` rer `60 + 3 × palier`, 3 Pomels par point. Fichier à coller : `rer-reequilibrage.sql` (fonctions + remise à zéro des scores RER). Le jeu reste fermé tant qu'Adr ne le rouvre pas.
+20. **PokePom, 7e passe** :
+    - **12 PokePoms de l'Archipel + Cédralis** (`ART4`, `NEW4`, région 4) : Citronin/Citroluxe, Lianou/Lianodor, Bergamouk/Bergamandrill, Oursinelle/Oursiroi, Sorbétoile/Sorbestral, Cédraton/Cédragon. On ne les croise que dans l'Archipel (2 rencontres sur 3) et chez ses dresseurs. Onglet « Archipel » dans le PokéDex.
+    - **Histoire étoffée** : 8 étapes de plus dans les chapitres 1 à 4 (`1b2`, `1d2`, `2b2`, `2d2`, `3b2`, `3c2`, `4b2`, `4c2`) et un **chapitre 5 « Le Cœur du Cédrat »** (`5a` à `5f`) : Héritière, Kiwi, Conseil d'administration, Présidente Grisaille (niv. 46-48), puis Cédralis offert (`gift`).
+    - Qui avait fini l'histoire reprend à l'étape suivante (`story()`). Les étapes insérées plus tôt comptent comme passées.
+    - Les nouveaux personnages sont posés par `lateStory` sur les cartes figées (sol libre, jamais sur un passage d'une case, près du centre de la zone), puis la photo `pommon-maps.js` a été réécrite **sans changer de version** : aucune remise à zéro chez les joueurs. Script : `scripts/rebake-maps.cjs` (site de test sur le port 4192), qui exporte les cartes chargées au lieu de les regénérer.
+
+## Prochaines améliorations possibles
+
+1. Une vraie ouverture de l'Archipel sur le site : texte dans le guide et l'écran d'accueil PokePom.
+2. Des animations d'entrée de porte (fondu) et des sons dans les pièces.
+3. RER : suivre les premiers scores après la réouverture et ajuster `TUNE` si les records dépassent 1 000.
 
 ## Pomel Drive (`src/games/drive/`)
 

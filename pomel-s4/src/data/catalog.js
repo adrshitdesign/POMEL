@@ -258,7 +258,7 @@ export const GROUP_SHOP_BY_ID = Object.fromEntries(GROUP_SHOP.map((i) => [i.id, 
 // reward(score) = Pomels gagnés pour une partie. cap = plafond Pomels/jour par jeu.
 export const GAMES = {
   snake: { name: 'Serpent', icon: 'snake', unit: 'fruits', perPoint: 5, cap: 5000 },
-  rer: { name: 'RER Runner', icon: 'train', unit: 'points', perPoint: 2, cap: 5000 },
+  rer: { name: 'RER Runner', icon: 'train', unit: 'points', perPoint: 3, cap: 5000 },
   flappy: { name: 'Flappy Pomel', icon: 'bird', unit: 'quais', perPoint: 3, cap: 5000 },
   tetris: { name: 'Tetris', icon: 'blocks', unit: 'lignes', perPoint: 12, cap: 5000 },
   g2048: { name: '2048', icon: 'grid2048', unit: 'points', perPoint: 0.05, cap: 5000 },
@@ -293,7 +293,7 @@ export function bpThreshold(game, palier) {
     case 'tetris': return 3 + Math.round(p * 0.35);
     case 'g2048': return 800 + p * 160;
     case 'flappy': return 4 + Math.round(p * 0.4);
-    case 'rer': return 15 + Math.round(p * 0.8);
+    case 'rer': return 60 + Math.round(p * 3);
     default: return 10;
   }
 }

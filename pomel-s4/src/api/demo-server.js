@@ -82,8 +82,11 @@ function credit(u, amount, type, label, meta) {
 }
 // ── Feuille de route (mêmes règles que _feature_open en SQL) ──
 const DAY_MS = 86400000;
+// Version de test (build --mode test) : tout est ouvert dès le premier jour
+const TEST_ALL = import.meta.env.VITE_TEST_ALL === '1';
 function meta() {
   if (!DB.meta) DB.meta = { launch_at: nowIso(), forced: {}, announced: [], shift_days: 0 };
+  if (TEST_ALL && Date.parse(DB.meta.launch_at) > Date.now() - 60 * DAY_MS) DB.meta.launch_at = new Date(Date.now() - 60 * DAY_MS).toISOString();
   return DB.meta;
 }
 const featNow = () => Date.now() + (meta().shift_days || 0) * DAY_MS;
@@ -1291,7 +1294,7 @@ function p2p(from, to, amount) {
 }
 function adminLog(me, target, action, detail = null) { DB.adminLog = DB.adminLog || []; DB.adminLog.unshift({ action, detail, at: nowIso(), admin_id: me.id, target_id: target?.id || null }); DB.adminLog.length = Math.min(DB.adminLog.length, 300); }
 function flag(u, game, score, secs, reason, status = null) { DB.flags = DB.flags || []; DB.flags.unshift({ id: (DB.flags[0]?.id || 0) + 1, user_id: u.id, game, score, secs, reason, details: TRACE, status, at: nowIso() }); DB.flags.length = Math.min(DB.flags.length, 300); }
-const SCORE_RATE = { snake: 2.5, rer: 5, flappy: 1.2, tetris: 1.2, g2048: 260, drive: 300, drivedefi: 300 };
+const SCORE_RATE = { snake: 2.5, rer: 4, flappy: 1.2, tetris: 1.2, g2048: 260, drive: 300, drivedefi: 300 };
 // Applique un score accepté (ou validé par un admin) : records, classements, défis, tournois, Pomels
 function scoreApply(u, game, score) {
   const g = GAMES[game];
@@ -1316,7 +1319,7 @@ function scoreApply(u, game, score) {
     return { reward, capped: reward < full, best: s.best, week_best: s.week_best, record, bp, balance: u.balance };
 }
 // Au-delà de ce score, la partie est gelée jusqu'à validation par un admin
-const suspectLimit = (game) => (game === 'snake' ? 150 : game === 'rer' ? 600 : (SCORE_RATE[game] || 5) * 1200 + 400);
+const suspectLimit = (game) => (game === 'snake' ? 150 : game === 'rer' ? 1500 : (SCORE_RATE[game] || 5) * 1200 + 400);
 // graine d'une partie (place des fruits du Serpent), tirée du jeton
 const seedOf = (tok) => { let h = 7; for (const ch of String(tok)) h = (h * 31 + ch.charCodeAt(0)) % 2147483629; return (h % 2147483646) + 1; };
 let TRACE = null; // trace de la partie en cours d'envoi (voir score_submit)
@@ -1462,7 +1465,7 @@ function seed() {
     const t = titles[Math.floor(r() * titles.length)]; u.owned.push(t.id); u.equip.title = t.id;
     if (i % 3 === 0) { const n2 = ['n_zest', 'n_flesh', 'n_leaf', 'n_peel'][i % 4]; u.owned.push(n2); u.equip.name = n2; }
     if (i % 4 === 1) { u.owned.push('b_segments'); u.equip.banner = 'b_segments'; }
-    for (const g of Object.keys(GAMES)) if (r() > 0.3) { const best = GAMES[g].timeBase ? Math.floor(4000 + r() * 2600) : Math.floor(({ snake: 40, rer: 60, flappy: 25, tetris: 30, g2048: 9000 })[g] * (0.2 + r())); u.scores[g] = { best, week: db.week, week_best: Math.floor(best * (0.4 + r() * 0.6)) }; }
+    for (const g of Object.keys(GAMES)) if (r() > 0.3) { const best = GAMES[g].timeBase ? Math.floor(4000 + r() * 2600) : Math.floor(({ snake: 40, rer: 300, flappy: 25, tetris: 30, g2048: 9000 })[g] * (0.2 + r())); u.scores[g] = { best, week: db.week, week_best: Math.floor(best * (0.4 + r() * 0.6)) }; }
     u.team = TEAM_IDS[i % 4];
     u.conquete.captures = Math.floor(r() * 6);
     db.users[u.id] = u;

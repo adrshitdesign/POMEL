@@ -281,12 +281,139 @@
   });
   Object.assign(PM_EVOLUTIONS, { railopin: 'railopique', catenelle: 'catenaure', canardisse: 'canarmiral', fougerel: 'fougeraine', cranelot: 'ossuarion', pigeonaille: 'pigeonarque' });
 
+  /* ── PokePoms de l'Archipel des Agrumes (Région 4, déc. 2026) : 6 lignées + Cédralis, cadeau du chapitre 5 ──
+     On ne les croise QUE dans l'Archipel (et chez ses dresseurs). */
+  const spikes = (cx, cy, r0, r1, n, a0, a1, col, tip) => Array.from({ length: n }, (_, i) => { const a = a0 + (a1 - a0) * (n === 1 ? 0.5 : i / (n - 1)), x = cx + Math.cos(a) * r1, y = cy + Math.sin(a) * r1; return [['l', cx + Math.cos(a) * r0, cy + Math.sin(a) * r0, x, y, col, 1], ['p', [x, y], tip]]; }).flat();
+  const star = (cx, cy, r, w, col, rot = -Math.PI / 2) => Array.from({ length: 5 }, (_, i) => { const a = rot + (i * Math.PI * 2) / 5; return ['t', cx + Math.cos(a) * r, cy + Math.sin(a) * r, cx + Math.cos(a + Math.PI / 2) * w, cy + Math.sin(a + Math.PI / 2) * w, cx - Math.cos(a + Math.PI / 2) * w, cy - Math.sin(a + Math.PI / 2) * w, col]; });
+  const ART4 = {
+    citronin: [
+      ['e', 11, 11, 5, 3.5, '#DFF4FF'], ['e', 20, 10, 5, 3.5, '#EAF8FF'], ['l', 11, 9, 14, 13, '#B8D8E8', 1, 1], ['l', 20, 8, 17, 13, '#B8D8E8', 1, 1],
+      ['e', 15, 19, 8, 6.5, '#F5E04A'], ['t', 5, 19, 8, 15, 8, 23, '#F5E04A'], ['t', 26, 19, 22, 15, 22, 23, '#F5E04A'], ['e', 12, 17, 4, 2.5, '#FFF3A0', 1],
+      ['l', 13, 13, 10, 6, '#5A5A2A', 1], ['l', 18, 13, 21, 6, '#5A5A2A', 1], ['p', [10, 5, 21, 5], '#FFF6A0'],
+      ['eye', 11, 18], ['eye', 17, 18], ['r', 14, 22, 3, 1, '#8A6A1A', 1],
+      ['r', 11, 25, 2, 3, '#C9A52A'], ['r', 18, 25, 2, 3, '#C9A52A'], ['p', [3, 9, 28, 8, 4, 27, 28, 26, 26, 3], '#FFF6A0'],
+    ],
+    citroluxe: [
+      ['e', 8, 12, 7.5, 6.5, '#FFF3B0'], ['e', 24, 12, 7.5, 6.5, '#FFF3B0'], ['e', 8, 12, 3.5, 3, '#F5CF4A', 1], ['e', 24, 12, 3.5, 3, '#F5CF4A', 1], ['e', 8, 12, 1.5, 1.5, '#FF7C86', 1], ['e', 24, 12, 1.5, 1.5, '#FF7C86', 1],
+      ['e', 9, 22, 5.5, 4.5, '#FFE27A'], ['e', 23, 22, 5.5, 4.5, '#FFE27A'],
+      ['e', 16, 18, 4, 9, '#F5D23A'], ['l', 13, 18, 19, 18, '#C9952A', 1, 1], ['l', 13, 21, 19, 21, '#C9952A', 1, 1], ['l', 14, 24, 18, 24, '#C9952A', 1, 1],
+      ['e', 16, 8, 4.5, 3.5, '#F5D23A'], ['eye', 13, 7], ['eye', 17, 7], ['p', [15, 10, 16, 10], '#8A6A1A'],
+      ['l', 14, 5, 10, 0, '#6A5A2A', 1], ['l', 18, 5, 22, 0, '#6A5A2A', 1], ['p', [10, 0, 22, 0], '#FFF6A0'],
+      ['p', [1, 3, 30, 4, 0, 28, 31, 27, 3, 18, 29, 18], '#FFF6A0'],
+    ],
+    lianou: [
+      ['l', 6, 20, 3, 24, '#4E9A3E', 2], ['l', 3, 24, 5, 27, '#4E9A3E', 2], ['e', 7, 27, 2, 1.6, '#4E9A3E'], ['e', 4, 17, 2.5, 1.5, '#A8E47A'],
+      ['e', 14, 21, 9, 5.5, '#5FB04E'], ['e', 14, 24, 6, 2, '#A8E47A'], ['p', [10, 18, 13, 17, 16, 18, 19, 17], '#F5E04A'],
+      ['e', 23, 17, 5.5, 5, '#6CC05A'], ['t', 19, 13, 22, 8, 25, 13, '#4E9A3E'],
+      ['e', 24, 16, 2.6, 2.6, '#9ADF7A'], ['eye', 24, 15], ['r', 25, 20, 4, 1, '#2E5A2A', 1],
+      ['r', 9, 25, 2, 4, '#3E8A2E'], ['r', 18, 25, 2, 4, '#3E8A2E'],
+    ],
+    lianodor: [
+      ['l', 4, 19, 2, 24, '#3E8A2E', 2], ['l', 2, 24, 4, 28, '#3E8A2E', 2], ['l', 4, 28, 7, 26, '#3E8A2E', 2], ['e', 3, 16, 2.2, 2.2, '#FF9BB0'], ['p', [3, 16], '#F5CF4A'],
+      ['t', 6, 15, 9, 7, 12, 15, '#86D19A'], ['t', 11, 14, 14, 5, 17, 14, '#86D19A'], ['t', 16, 14, 19, 7, 21, 15, '#86D19A'], ['l', 9, 9, 9, 14, '#4E9A3E', 1, 1], ['l', 14, 7, 14, 13, '#4E9A3E', 1, 1],
+      ['e', 14, 20, 11, 7, '#4E9A3E'], ['e', 14, 24, 7, 2.5, '#A8E47A'], ['p', [8, 18, 11, 17, 14, 18, 17, 17, 20, 18], '#F5E04A'],
+      ['e', 25, 15, 6, 5.5, '#5FB04E'], ['t', 25, 10, 30, 5, 29, 11, '#F5E04A'],
+      ['e', 25, 14, 3, 3, '#9ADF7A'], ['eye', 25, 13], ['r', 27, 19, 4, 1, '#2E5A2A', 1],
+      ['r', 7, 25, 3, 5, '#2E6A2E'], ['r', 19, 25, 3, 5, '#2E6A2E'],
+    ],
+    bergamouk: [
+      ['e', 26, 24, 4, 3, '#E0A86A'], ['e', 28, 21, 2.5, 2.5, '#E0A86A'],
+      ['t', 3, 15, 10, 15, 8, 25, '#E0A86A'], ['t', 28, 15, 21, 15, 23, 25, '#E0A86A'],
+      ['e', 15, 20, 7, 6, '#C98A4A'], ['e', 15, 22, 4, 3, '#F6EBD3'],
+      ['t', 9, 11, 9, 5, 13, 8, '#C98A4A'], ['t', 22, 11, 22, 5, 18, 8, '#C98A4A'],
+      ['e', 15.5, 12, 6, 5, '#C98A4A'], ['e', 15.5, 14, 3.5, 2.2, '#F6EBD3'],
+      ['e', 15.5, 7, 5, 2.5, '#B8D84A'], ['l', 16, 3, 16, 5, '#3E7A4A', 1], ['e', 18, 3.5, 2, 1, '#5FA86A'],
+      ['eye', 12, 11, true], ['eye', 17, 11, true], ['p', [15, 14, 16, 14], '#5A3A2A'],
+      ['r', 11, 26, 2, 2, '#8A5A2A'], ['r', 18, 26, 2, 2, '#8A5A2A'],
+    ],
+    bergamandrill: [
+      ['t', 1, 9, 10, 13, 8, 26, '#86C84A'], ['t', 31, 9, 22, 13, 24, 26, '#86C84A'], ['l', 3, 11, 8, 22, '#4E8A2E', 1, 1], ['l', 29, 11, 24, 22, '#4E8A2E', 1, 1],
+      ['l', 9, 18, 5, 25, '#8A5030', 2], ['l', 23, 18, 27, 25, '#8A5030', 2],
+      ['e', 16, 20, 8, 8, '#A8683A'], ['e', 16, 22, 5, 5, '#F6EBD3'],
+      ['e', 16, 10, 6.5, 5.5, '#A8683A'], ['e', 16, 11.5, 4, 3.8, '#FF7C86'], ['l', 16, 9, 16, 13, '#5AA8E8', 1, 1],
+      ['eye', 12, 9], ['eye', 18, 9], ['p', [15, 14, 17, 14], '#5A2A2A'],
+      ['e', 16, 4.5, 5.5, 2.2, '#B8D84A'], ['p', [16, 2, 17, 2], '#3E7A4A'],
+      ['r', 11, 27, 3, 4, '#8A5030'], ['r', 18, 27, 3, 4, '#8A5030'],
+    ],
+    oursinelle: [
+      ...spikes(16, 21, 6, 12, 9, Math.PI * 1.02, Math.PI * 1.98, '#1E4A88', '#F5A03A'),
+      ['e', 16, 21, 8.5, 6.5, '#3A7EC8'], ['e', 16, 24, 5.5, 2.2, '#9AD4F0'],
+      ['e', 16, 13.5, 4.5, 2.5, '#F5A03A'], ['e', 16, 13.5, 3.2, 1.6, '#FFD08A', 1], ['p', [14, 13, 16, 13, 18, 13], '#FF9A3A'],
+      ['eye', 12, 19], ['eye', 18, 19], ['r', 15, 23, 3, 1, '#1A3A6A', 1],
+      ['r', 9, 27, 2, 2, '#2E5FA0'], ['r', 14, 28, 2, 2, '#2E5FA0'], ['r', 20, 27, 2, 2, '#2E5FA0'],
+    ],
+    oursiroi: [
+      ...spikes(16, 20, 7, 15, 11, Math.PI * 1.0, Math.PI * 2.0, '#163A70', '#F5A03A'),
+      ['e', 16, 20, 11, 8, '#2E6AB8'], ['e', 16, 24, 7, 3, '#9AD4F0'],
+      ['e', 16, 10, 6, 3.6, '#F5A03A'], ['e', 16, 10, 4.8, 2.6, '#FFE0A8', 1], ...slicePetals(16, 10, 4, 7, '#FF9A3A'), ['p', [16, 10], '#FFE0A8'],
+      ['t', 11, 8, 12, 3, 14, 7, '#F5CF4A'], ['t', 15, 7, 16, 2, 17, 7, '#F5CF4A'], ['t', 18, 7, 20, 3, 21, 8, '#F5CF4A'],
+      ['eye', 11, 18], ['eye', 19, 18], ['r', 13, 22, 6, 1, '#102A5A', 1],
+      ['r', 7, 27, 3, 3, '#1E4A88'], ['r', 14, 28, 4, 2, '#1E4A88'], ['r', 22, 27, 3, 3, '#1E4A88'],
+    ],
+    sorbetoile: [
+      ...star(16, 20, 12, 4.2, '#9FD6F0'), ['e', 16, 20, 5.5, 5.5, '#9FD6F0'], ...star(16, 20, 7, 2, '#C8ECFA'),
+      ['e', 16, 15, 4.5, 3.6, '#FFB7C8'], ['e', 15, 14, 2, 1.2, '#FFD8E2', 1], ['p', [14, 14, 17, 13, 18, 16], '#F5CF4A'],
+      ['eye', 12, 20], ['eye', 18, 20], ['r', 15, 23, 3, 1, '#3A6A8A', 1],
+      ['p', [3, 6, 28, 5, 5, 29, 28, 29], '#FFFFFF'],
+    ],
+    sorbestral: [
+      ...star(16, 20, 15, 5.2, '#7FC8EE'), ['e', 16, 20, 7, 7, '#7FC8EE'], ...star(16, 20, 9, 2.6, '#BFE8FF'),
+      ['t', 13, 14, 19, 14, 16, 19, '#E0B070'], ['l', 14, 15, 17, 17, '#B88A4A', 1, 1],
+      ['e', 16, 12, 5, 3.6, '#FFB7C8'], ['e', 16, 8.5, 4, 3, '#FFE7A3'], ['e', 16, 5, 1.7, 1.7, '#FF5A6A'], ['p', [15, 11, 18, 12, 14, 8, 17, 9], '#FFFFFF'],
+      ['eye', 11, 20], ['eye', 19, 20], ['r', 14, 24, 4, 1, '#2E5A7A', 1],
+      ['p', [2, 4, 29, 3, 1, 25, 30, 26, 6, 1], '#FFFFFF'],
+    ],
+    cedraton: [
+      ['t', 0, 18, 7, 20, 6, 24, '#E8702A'], ['t', 0, 13, 3, 19, 1, 20, '#F5CF4A'],
+      ['e', 14, 22, 9, 5, '#E8702A'], ['e', 14, 24.5, 6, 1.8, '#FFD3A8'], ['e', 10, 19, 2, 1.4, '#F5CF4A', 1], ['e', 15, 18.5, 2, 1.4, '#F5CF4A', 1],
+      ['e', 23, 19, 5, 4.5, '#F08A3A'], ['eye', 24, 17], ['r', 26, 21, 3, 1, '#6A2A1A', 1],
+      ['e', 22, 13.5, 3.6, 2.6, '#E8E04A'], ['p', [20, 13, 22, 12, 24, 13], '#C9C02A'], ['p', [22, 10], '#5FA86A'],
+      ['r', 8, 26, 2, 3, '#B8521A'], ['r', 13, 26, 2, 3, '#B8521A'], ['r', 19, 25, 2, 4, '#B8521A'],
+    ],
+    cedragon: [
+      ['t', 0, 23, 6, 19, 6, 25, '#D85A1A'], ['t', 0, 17, 3, 22, 1, 24, '#F5CF4A'],
+      ['t', 8, 16, 3, 3, 14, 13, '#F5A03A'], ['t', 13, 14, 14, 2, 20, 13, '#F5A03A'], ['l', 5, 6, 10, 14, '#C9752A', 1, 1],
+      ['e', 14, 21, 10, 6.5, '#D85A1A'], ['e', 14, 24.5, 7, 2.2, '#FFD3A8'], ['p', [8, 18, 11, 17, 14, 18, 17, 17], '#F5CF4A'],
+      ['e', 25, 14, 5.5, 5, '#E8702A'], ['t', 22, 10, 21, 4, 25, 9, '#E8E04A'], ['t', 27, 9, 29, 3, 30, 10, '#E8E04A'],
+      ['eye', 26, 12], ['r', 27, 17, 4, 1, '#5A1A0A', 1], ['p', [31, 15, 31, 17], '#F5CF4A'],
+      ['r', 7, 25, 3, 5, '#9A3A10'], ['r', 18, 25, 3, 5, '#9A3A10'],
+    ],
+    cedralis: [
+      ['t', 7, 14, 0, 6, 3, 23, '#FF7C40'], ['t', 25, 14, 32, 6, 29, 23, '#FF7C40'], ['t', 7, 16, 2, 10, 4, 20, '#F5CF4A'], ['t', 25, 16, 30, 10, 28, 20, '#F5CF4A'],
+      ['t', 10, 11, 12, 1, 16, 9, '#FF5A2A'], ['t', 13, 9, 16, 0, 19, 9, '#F5CF4A'], ['t', 16, 9, 20, 1, 22, 11, '#FF5A2A'],
+      ['e', 16, 19, 9.5, 9.5, '#E8801A'], ['e', 16, 19, 8, 8, '#FFF0C8'], ...slicePetals(16, 19, 7, 8, '#FF5A1E'), ['e', 16, 19, 1.6, 1.6, '#FFE0A8', 1],
+      ['r', 11, 15, 3, 3, '#16141c', 1], ['r', 18, 15, 3, 3, '#16141c', 1], ['p', [11, 15, 18, 15], '#FFFFFF'],
+      ['e', 16, 30, 7, 1.4, '#7A2A10', 1], ['p', [2, 28, 29, 29, 5, 3, 27, 2, 31, 16], '#F5CF4A'],
+    ],
+  };
+  const NEW4 = {
+    citronin:      { name: 'Citronin',      type: 'lumiere', hp: 60, atk: 72, def: 55, vit: 82, talent: 'coeurFestif', lore: 'Luciole-citron de l’Île Citron. Elle s’allume quand quelqu’un épluche un agrume, même à l’autre bout de l’île.' },
+    citroluxe:     { name: 'Citroluxe',     type: 'lumiere', hp: 88, atk: 100, def: 78, vit: 110, talent: 'tinte', isEvolution: true, lore: 'Ses ailes gardent le soleil de midi. Les pêcheurs s’en servent de phare quand la brume tombe.' },
+    lianou:        { name: 'Lianou',        type: 'plante',  hp: 74, atk: 64, def: 72, vit: 56, talent: 'phototropisme', lore: 'Caméléon de la Jungle Bergamote. Il prend la couleur de ce qu’il mange : surtout jaune citron, donc.' },
+    lianodor:      { name: 'Lianodor',      type: 'plante',  hp: 104, atk: 92, def: 100, vit: 76, talent: 'regeForce', isEvolution: true, lore: 'Une fleur pousse au bout de sa queue chaque printemps. Il la garde pour la personne qui le battra.' },
+    bergamouk:     { name: 'Bergamouk',     type: 'air',     hp: 64, atk: 66, def: 54, vit: 88, talent: 'vitessePlus', lore: 'Écureuil volant coiffé d’une bergamote. Il plane d’arbre en arbre et ne paie jamais le ferry.' },
+    bergamandrill: { name: 'Bergamandrill', type: 'air',     hp: 92, atk: 100, def: 74, vit: 112, talent: 'intimidation', isEvolution: true, lore: 'Chef de bande de la jungle. Ses ailes-feuilles font un bruit d’averse quand il atterrit.' },
+    oursinelle:    { name: 'Oursinelle',    type: 'eau',     hp: 70, atk: 58, def: 84, vit: 44, talent: 'carapace', lore: 'Oursin du Récif qui porte une tranche d’orange comme un chapeau. Il ne pique que les gens pressés.' },
+    oursiroi:      { name: 'Oursiroi',      type: 'eau',     hp: 106, atk: 84, def: 114, vit: 56, talent: 'pression', isEvolution: true, lore: 'Roi du Récif des Agrumes. Sa couronne est une orange entière, qu’il refuse de partager.' },
+    sorbetoile:    { name: 'Sorbétoile',    type: 'glace',   hp: 62, atk: 70, def: 64, vit: 72, talent: 'frisson', lore: 'Étoile de mer glacée qui vit dans les trous d’eau froide du Récif. Elle sent la framboise.' },
+    sorbestral:    { name: 'Sorbestral',    type: 'glace',   hp: 90, atk: 98, def: 88, vit: 94, talent: 'multiscale', isEvolution: true, lore: 'Trois boules, une cerise, aucune pitié. Elle ne fond jamais, même au pied du volcan.' },
+    cedraton:      { name: 'Cédraton',      type: 'feu',     hp: 64, atk: 80, def: 56, vit: 74, talent: 'secheresse', lore: 'Salamandre du Volcan du Cédrat. Elle fait mûrir un cédrat sur sa tête, au chaud, pendant des mois.' },
+    cedragon:      { name: 'Cédragon',      type: 'feu',     hp: 94, atk: 112, def: 80, vit: 98, talent: 'brulure', isEvolution: true, lore: 'Ses cornes sont des zestes durcis par la lave. Quand il rugit, toute l’île sent le citron grillé.' },
+    cedralis:      { name: 'Cédralis',      type: 'feu',     hp: 108, atk: 110, def: 96, vit: 100, talent: 'sangFroid', legendary: true, storyGift: true, lore: 'L’esprit du Volcan du Cédrat. Il dort sous la lave et ne se réveille que pour protéger les couleurs de l’Archipel.' },
+  };
+  Object.entries(NEW4).forEach(([id, d]) => {
+    PM_DEX[id] = { id, region: 4, ...d };
+    if (!PM_DEX_IDS.includes(id)) PM_DEX_IDS.push(id);
+    PM_SPRITES[id] = sprite(ART4[id]);
+  });
+  Object.assign(PM_EVOLUTIONS, { citronin: 'citroluxe', lianou: 'lianodor', bergamouk: 'bergamandrill', oursinelle: 'oursiroi', sorbetoile: 'sorbestral', cedraton: 'cedragon' });
+
   /* ─────────────────────────────────────────────────────────────────────────
      3. RÉGION 3 — LA GRANDE CEINTURE
      Tuiles ajoutées : 16 = passage R2 → R3, 17 = retour R3 → R2,
      18 = porte de la Tour Grisaille, 20 = personnage de l'histoire
      ───────────────────────────────────────────────────────────────────────── */
-  const R3_W = 64, R3_H = 44;
+  const R3_W = 84, R3_H = 58; // cartes agrandies (déc. 2026)
   const R3_ZONES = {
     faubourg:   { label: 'Faubourg des Rails',        grass1: '#5B5852', grass2: '#66625B', ground: '#4F4C47', types: ['metal', 'electrique'], water: 0.02 },
     serres:     { label: 'Serres d’Auteuil',          grass1: '#4C7B52', grass2: '#5A8A5E', ground: '#3F6B45', types: ['plante', 'lumiere'], water: 0 },
@@ -353,6 +480,7 @@
         zones[r][c] = z.id;
       }
     }
+    organicZones(grid, zones, W, H, 33);
     for (let r = 1; r < H - 1; r++) for (let c = 1; c < W - 1; c++) if (grid[r][c] === 0 && !zones[r][c] && Math.random() < 0.05) grid[r][c] = Math.random() < 0.6 ? 8 : 9;
     const { deco, tracks } = decorateR3(grid, zones, defs);
     const lore = {};
@@ -461,10 +589,14 @@
     return { deco, tracks };
   }
   function r3Data() {
+    if (!R3 && frozen('r3')) { const F = frozen('r3'), U = unpack(F); R3 = { grid: U.grid, zones: U.zones, deco: U.deco, lore: clone(F.lore), story: clone(F.story), tower: clone(F.tower), tracks: clone(F.tracks) }; MAPX.r3 = mapxFrom(F, U.deco); lateStory('r3', U.grid, U.zones, R3.story, U.deco); }
     if (!R3) seeded(3303, () => {
       buildR3();
       carvePocket(R3.grid, R3.zones, R3.deco, R3_W, R3_H, 'canal', 'quai_fantome', 24, 'fence', 'ghostgrass');
+      addWheel(R3.grid, R3.zones, R3.deco, R3.lore, R3_W, R3_H);
+      addHiddenGlade(R3.grid, R3.zones, R3.deco, R3_W, R3_H, 'toit_secret', 'platane');
       const houses = decorateCountryside('r3', R3.grid, R3.zones, R3_W, R3_H, R3.deco);
+      clearDoors(R3.grid, R3.deco, R3_W, R3_H);
       MAPX.r3 = { deco: R3.deco, houses, buildings: findBuildings(R3.grid, R3_W, R3_H), life: placeLife('r3', R3.grid, R3.zones, R3.deco, R3_W, R3_H) };
     });
     return { grid: R3.grid, zones: R3.zones, W: R3_W, H: R3_H, mapId: 'r3', zoneDefs: R3_ZONES, encounter: r3Encounter };
@@ -497,6 +629,8 @@
     admin: { body: '#3E4048', hair: '#16171B', accent: '#9AA0AC' },
     ranger: { body: '#5A7A3A', hair: '#6A4A2A', accent: '#C9A57A' },
     rail: { body: '#1F3F8F', hair: '#3A2A1A', accent: '#F5CF4A' },
+    sailor: { body: '#2E6FA0', hair: '#8A5A2A', accent: '#F6EBD3' },
+    boss: { body: '#24262E', hair: '#D8DCE1', accent: '#F5CF4A' },
   };
   const NPCS = {
     prof_r1: { map: 'r1', at: 'hub', name: 'Professeure Pamplemousse', look: 'prof' },
@@ -511,6 +645,19 @@
     mireille_r3: { map: 'r3', zone: 'faubourg', name: 'Mireille, cheffe de gare', look: 'rail' },
     duo_r3: { map: 'r3', zone: 'toits', name: 'Duo de consultants', look: 'grunt' },
     kiwi_r3: { map: 'r3', zone: 'canal', name: 'Kiwi, ton rival', look: 'rival' },
+    capitaine_r2: { map: 'r2', zone: 'ile_phare', name: 'Capitaine Clémentine', look: 'prof' },
+    pirate_r4: { map: 'r4', zone: 'recif', name: 'Pirate Satsuma', look: 'admin' },
+    heritiere_r4: { map: 'r4', zone: 'volcan', name: 'Héritière Grisaille', look: 'grunt' },
+    prof_r4: { map: 'r4', at: 'hub', name: 'Professeure Pamplemousse', look: 'prof' },
+    // Histoire étoffée (déc. 2026) : posés « tard » sur les cartes figées, voir lateStory
+    stagiaire_r1: { map: 'r1', zone: 'montagne', name: 'Stagiaire Grisaille', look: 'grunt' },
+    astronome_r2: { map: 'r2', zone: 'hauteurs_solenne', name: 'Astronome Véga', look: 'prof' },
+    contremaitresse_r2: { map: 'r2', zone: 'cendrelande', name: 'Contremaîtresse Grisaille', look: 'grunt' },
+    cataphile_r3: { map: 'r3', zone: 'catacombes', name: 'Lou, cataphile', look: 'ranger' },
+    pecheuse_r4: { map: 'r4', zone: 'ile_citron', name: 'Pêcheuse Mandarine', look: 'sailor' },
+    kiwi_r4: { map: 'r4', zone: 'jungle', name: 'Kiwi, ton rival', look: 'rival' },
+    conseil_r4: { map: 'r4', zone: 'recif', name: 'Conseil d’administration', look: 'admin' },
+    presidente_r4: { map: 'r4', zone: 'volcan', name: 'Présidente Grisaille', look: 'boss' },
   };
   const CHAPTERS = [
     { id: 1, title: 'Des couleurs qui pâlissent', region: 'Région 1', steps: [
@@ -519,10 +666,13 @@
       { id: '1b', kind: 'battle', npc: 'grunt_r1a', goal: 'Un consultant en gris rôde dans la Prairie Élémentaire. Va lui parler.', reward: 400,
         pre: ['Bonjour. Je suis consultant chez Grisaille. Ces PokePoms sont beaucoup trop colorés pour être productifs.', 'Nous allons les harmoniser. Gris clair, gris moyen, gris foncé. Tu veux un devis ?'],
         team: [['thornet', 5], ['goutapom', 6]], win: ['Inacceptable. Je vais devoir faire remonter ça à mon associée.', 'Note pour plus tard : le petit dresseur n’est pas « aligné ».'] },
+      { id: '1b2', kind: 'capture', map: 'r1', type: 'plante', count: 1, goal: 'La Professeure veut comparer : capture un PokePom Plante encore bien vert dans la Région 1.', reward: 250 },
       { id: '1c', kind: 'badges', map: 'r1', count: 3, goal: 'Gagne 3 badges d’arène : la Professeure veut être sûre que tu tiens la route.', reward: 300 },
       { id: '1d', kind: 'battle', npc: 'grunt_r1b', goal: 'Des PokePoms ternes sortent de la Grotte du Crépuscule. Trouve qui les vide de leurs couleurs.', reward: 500,
         pre: ['Tu n’as rien à faire ici. Cette grotte est en cours de « restructuration ».', 'Les ombres, c’est pratique : personne ne voit qu’on a tout repeint en gris.'],
         team: [['spectrelis', 9], ['carapulse', 9], ['volture', 10]], win: ['Bon. Je vais classer cet incident sans suite.', 'Le Directeur ne sera pas content. Il n’est jamais content, remarque.'] },
+      { id: '1d2', kind: 'talk', npc: 'stagiaire_r1', goal: 'Un stagiaire Grisaille fait les cent pas au Mont des Vents. Il a l’air de vouloir parler.', reward: 400,
+        pages: ['Psst. Je suis stagiaire chez Grisaille. Six mois, non payé, mais on a des tickets resto.', 'Je voulais te dire : les PokePoms ne perdent pas leurs couleurs tout seuls. On les « collecte ».', 'Il y a une machine. Le Directeur l’appelle le Grisailleur. Elle aspire les couleurs et les met en bocaux.', 'Je n’ai rien dit, hein. Moi, je finis mon stage et je deviens fleuriste.'] },
       { id: '1e', kind: 'battle', npc: 'kiwi_r1', goal: 'Kiwi t’attend dans la Plaine Lumineuse. Il veut voir ce que vaut ton équipe.', reward: 600,
         pre: ['Te voilà enfin ! Tout l’étage parle de toi et de tes histoires de consultants.', 'Avant de sauver le monde, montre-moi si tu sais te battre.'],
         team: [['zephibri', 11], ['flameche', 11], ['fulguron', 12]], win: ['Pas mal. Vraiment pas mal.', 'Si les Grisaille repassent par ici, tu peux compter sur moi. Enfin, un peu.'] },
@@ -536,10 +686,15 @@
       { id: '2b', kind: 'battle', npc: 'taupe_r2', goal: 'Affronte l’Associée Taupe dans les Mines d’Orichal.', reward: 800,
         pre: ['Taupe, Associée. Enchantée, même si je ne le suis pas.', 'Le gris est la couleur de la sérénité. Pas de couleur, pas de débat, pas de retard.'],
         team: [['forgemin', 16], ['acierus', 17], ['voltaigle', 18]], win: ['Ma présentation était pourtant parfaite.', 'Anthracite prendra le relais. Il ne fait pas de présentation, lui.'] },
+      { id: '2b2', kind: 'talk', npc: 'astronome_r2', goal: 'Une astronome observe les camions depuis les Hauteurs de Solenne. Va la voir.', reward: 400,
+        pages: ['Je regarde les étoiles depuis quarante ans. Depuis un mois, je regarde surtout des camions.', 'Ils roulent la nuit, phares éteints, vers l’est. Leurs bâches brillent : des bocaux de couleur, par centaines.', 'J’ai noté un nom sur une caisse : « Propriété du Conseil d’administration ». Ça ne me dit rien qui vaille.', 'Tiens, prends cette lunette. Non, je rigole, j’en ai besoin. Mais bonne chance.'] },
       { id: '2c', kind: 'capture', type: 'glace', count: 1, goal: 'La garde a besoin d’un PokePom Glace pour suivre la piste dans le froid. Capture-en un.', reward: 500 },
       { id: '2d', kind: 'battle', npc: 'kiwi_r2', goal: 'Kiwi t’a suivi jusqu’aux Glaciers de Vorh.', reward: 900,
         pre: ['Tu croyais partir sans moi ? J’ai capturé des trucs incroyables ici.', 'Revanche. Tout de suite.'],
         team: [['brumelope', 20], ['braslune', 20], ['goutaragon', 21]], win: ['D’accord, d’accord. T’es fort.', 'Anthracite est dans le Marais d’Oblivion. Je te couvre.'] },
+      { id: '2d2', kind: 'battle', npc: 'contremaitresse_r2', goal: 'Une contremaîtresse Grisaille éteint les braises de la Cendrelande. Arrête le chantier.', reward: 900,
+        pre: ['Contremaîtresse Grisaille, chantier n° 47 : extinction des braises.', 'Le rouge, ça énerve les gens. Le gris, ça les calme. On a fait une étude.', 'Recule, le chantier n’est pas sécurisé. Enfin, pour toi.'],
+        team: [['braslune', 21], ['pyrecate', 22], ['magmaturne', 23]], win: ['Le chantier prend du retard. Je vais devoir remplir un formulaire.', 'Les bocaux partent au Marais, chez Anthracite. Et après, je ne sais pas. Je ne pose pas de questions, moi.'] },
       { id: '2e', kind: 'battle', npc: 'anthracite_r2', goal: 'Mets fin au chantier de l’Associé Anthracite dans le Marais d’Oblivion.', reward: 1000,
         pre: ['...', 'Le Directeur m’a demandé de ne pas parler aux dresseurs.', 'Il ne m’a pas interdit de les battre.'],
         team: [['voilombre', 22], ['frimadon', 23], ['spectreval', 24]], win: ['...', 'Le siège est dans la Grande Ceinture. La Tour. Tu n’y arriveras pas.'] },
@@ -551,9 +706,12 @@
       { id: '3a', kind: 'talk', npc: 'mireille_r3', goal: 'Présente-toi à Mireille, la cheffe de gare du Faubourg des Rails.', reward: 300,
         pages: ['Bienvenue dans la Grande Ceinture. Ici, tout tourne autour des voies.', 'Depuis que la Tour Grisaille a poussé au sud, les trains sont gris, les pigeons sont gris, même les retards sont gris.', 'Rapporte-moi des preuves : des PokePoms d’ici, en couleur. Trois, ça suffira.'] },
       { id: '3b', kind: 'capture', region: 3, count: 3, goal: 'Capture 3 PokePoms de la Grande Ceinture pour Mireille.', reward: 700 },
+      { id: '3b2', kind: 'talk', npc: 'cataphile_r3', goal: 'Mireille dit qu’une cataphile connaît les galeries sous la Tour. Trouve-la dans les Catacombes.', reward: 500,
+        pages: ['Chut. Ici, on parle bas. Les Crânelots ont l’ouïe fine.', 'Sous la Tour Grisaille, il y a une salle pleine de bocaux de couleur. Des milliers. Tout ce qu’ils ont volé depuis la Région 1.', 'Le Grisailleur est branché dessus. S’il tombe, les couleurs rentrent à la maison.', 'Mais il faut d’abord rallumer les aiguillages, sinon les trains bloquent l’entrée. Va voir Mireille.'] },
       { id: '3c', kind: 'battle', npc: 'duo_r3', goal: 'Deux consultants installent des capteurs sur les Toits de Pomelopolis. Arrête-les.', reward: 1000,
         pre: ['On mesure le taux de couleur des toits. Il est beaucoup trop élevé.', 'À deux, on est plus efficaces. C’est dans le rapport.'],
         team: [['cheminard', 25], ['pigeonaille', 25], ['neonard', 26]], win: ['Le rapport ne prévoyait pas ça.', 'Le Directeur a promis une prime. On peut dire adieu à la prime.'] },
+      { id: '3c2', kind: 'capture', region: 3, type: 'electrique', count: 2, goal: 'Les aiguillages sont éteints : capture 2 PokePoms Électrique de la Grande Ceinture pour les rallumer.', reward: 800 },
       { id: '3d', kind: 'battle', npc: 'kiwi_r3', goal: 'Kiwi veut un dernier duel au bord du Canal Saint-Pépin.', reward: 1200,
         pre: ['Le dernier combat avant la Tour. Je veux savoir si tu es prêt.', 'Et si tu perds, c’est moi qui y vais.'],
         team: [['canarmiral', 27], ['zephirion', 27], ['brasileon', 28]], win: ['Tu es prêt. Vas-y.', 'Rends-leur leurs couleurs. À tous.'] },
@@ -563,6 +721,38 @@
       { id: '3f', kind: 'epilogue', goal: 'Monte au sommet de la Tour Grisaille.', reward: 1500,
         pages: ['Au sommet, un fruit énorme flotte au-dessus d’une machine à gris débranchée.', 'Il brille. Les couleurs reviennent sur toute la Grande Ceinture, puis au-delà.', 'Pomélor, l’esprit du grand pomelo, rejoint ton équipe.'] },
     ] },
+    { id: 4, title: 'L’Archipel des Agrumes', region: 'Région 4', steps: [
+      { id: '4a', kind: 'talk', npc: 'capitaine_r2', goal: 'Une capitaine attend sur l’Île du Phare, dans les Terres de PomStud.', reward: 500,
+        pages: ['C’est toi, le dresseur qui a fait tomber la Tour Grisaille ? On n’entend parler que de toi au port.', 'Au large, il y a l’Archipel des Agrumes. Des îles où les PokePoms deviennent très forts.', 'Depuis une semaine, des bateaux gris y débarquent. Une certaine « Héritière » a racheté le volcan.', 'Mon ferry part du ponton, juste à côté du phare. Monte quand tu veux.'] },
+      { id: '4b', kind: 'capture', map: 'r4', count: 3, goal: 'Capture 3 PokePoms dans l’Archipel pour montrer à la capitaine que tu tiens le large.', reward: 700 },
+      { id: '4b2', kind: 'talk', npc: 'pecheuse_r4', goal: 'Une pêcheuse raccommode ses filets sur l’Île Citron. Elle sait ce qui se passe au Récif.', reward: 500,
+        pages: ['Salut, terrien. Tu viens pour les citrons ou pour les ennuis ?', 'Depuis que le pirate Satsuma s’est installé au Récif, on n’a plus le droit de pêcher. Il dit que le poisson est « en cours d’audit ».', 'Et la nuit, je vois des bocaux qui remontent du volcan par bateau. Des bocaux pleins de couleurs.', 'Débarrasse-nous de Satsuma, et je te raconterai la suite.'] },
+      { id: '4c', kind: 'battle', npc: 'pirate_r4', goal: 'Un pirate rançonne les pêcheurs du Récif. Va le déloger.', reward: 1500,
+        pre: ['Satsuma, pirate à mi-temps et consultant le reste de la semaine.', 'L’Héritière me paie pour garder le récif. Elle paie bien. En gris, mais bien.'],
+        team: [['canarmiral', 33], ['oursiroi', 34], ['glacedrak', 35]], win: ['Ça ne se passera pas comme ça ! Enfin, si, apparemment.', 'L’Héritière est sur le volcan. Elle veut repeindre la lave.'] },
+      { id: '4c2', kind: 'capture', map: 'r4', type: 'feu', count: 1, goal: 'Le volcan est brûlant : capture un PokePom Feu de l’Archipel pour t’ouvrir le chemin.', reward: 900 },
+      { id: '4d', kind: 'battle', npc: 'heritiere_r4', goal: 'Monte sur le Volcan du Cédrat et arrête l’Héritière Grisaille.', reward: 2500,
+        pre: ['Mon oncle était Directeur. Moi, je suis Héritière. C’est mieux payé.', 'Une île grise, c’est une île calme. Je voulais juste un peu de calme.', 'Mais puisque tu insistes…'],
+        team: [['brasileon', 38], ['cedragon', 39], ['pyrecarde', 40], ['voilarchive', 40]], win: ['Le volcan a toujours été orange, de toute façon.', 'Je rentre. Je vais ouvrir une boutique de couleurs. Pour me racheter.'] },
+      { id: '4e', kind: 'talk', npc: 'prof_r4', goal: 'La Professeure t’attend sur l’île principale de l’Archipel.', reward: 1500,
+        pages: ['Je suis venue en ferry. Mon mal de mer et moi, on ne se parle plus.', 'Grâce à toi, l’Archipel garde ses couleurs. Enfin, presque.', 'La nuit, le volcan gronde. Et l’Héritière m’a laissé un mot : « Ce n’était pas moi la cheffe. Venez au volcan. »', 'Je n’aime pas ça. Va la voir quand tu seras prêt.'] },
+    ] },
+    { id: 5, title: 'Le Cœur du Cédrat', region: 'Archipel', steps: [
+      { id: '5a', kind: 'talk', npc: 'heritiere_r4', goal: 'L’Héritière Grisaille t’attend sur le Volcan du Cédrat. Elle a quelque chose à avouer.', reward: 800,
+        pages: ['Merci d’être venu. Je n’ai pas été honnête : je n’étais qu’une façade.', 'La vraie patronne, c’est ma mère. La Présidente Grisaille. Mon oncle le Directeur lui faisait ses rapports.', 'Elle a installé le Grisailleur au cœur du volcan, avec toutes les couleurs volées depuis la Région 1. Elle veut les vendre aux enchères.', 'Si elle fait ça, les couleurs ne reviendront jamais. Il n’y a qu’une chose plus forte qu’elle ici : l’esprit du volcan, Cédralis. Il dort.'] },
+      { id: '5b', kind: 'capture', region: 4, count: 4, goal: 'Capture 4 PokePoms nés dans l’Archipel : leurs couleurs aideront à réveiller l’esprit du volcan.', reward: 1200 },
+      { id: '5c', kind: 'battle', npc: 'kiwi_r4', goal: 'Kiwi a pris le ferry pour te rejoindre. Il t’attend dans la Jungle Bergamote.', reward: 2000,
+        pre: ['Tu pensais finir l’histoire sans moi ? Même pas en rêve.', 'J’ai entendu parler de la Présidente. Avant d’y aller, un dernier duel. Le vrai. Le meilleur.', 'Celui qui gagne passe devant. L’autre couvre ses arrières.'],
+        team: [['bergamandrill', 42], ['cedragon', 42], ['canarmiral', 43], ['fulgurion', 43]], win: ['Bon. C’est toi qui passes devant. Comme d’habitude.', 'Je vais retenir le Conseil d’administration au Récif. Enfin, j’essaie. Rejoins-moi vite.'] },
+      { id: '5d', kind: 'battle', npc: 'conseil_r4', goal: 'Le Conseil d’administration Grisaille a coincé Kiwi au Récif. Va l’aider.', reward: 2500,
+        pre: ['Le Conseil d’administration est réuni. Ordre du jour : vous.', 'Point 1 : vous dérangez. Point 2 : vous dérangez beaucoup. Point 3 : divers.', 'Nous passons au vote. À l’unanimité : on vous combat.'],
+        team: [['oursiroi', 44], ['sorbestral', 44], ['acierox', 45], ['spectreval', 45]], win: ['Le Conseil prend acte de sa défaite.', 'La séance est levée. La Présidente est au sommet du volcan, près du Grisailleur. Bonne… non, rien.'] },
+      { id: '5e', kind: 'battle', npc: 'presidente_r4', goal: 'Grimpe au sommet du Volcan du Cédrat et affronte la Présidente Grisaille.', reward: 4000,
+        pre: ['Ah. Le petit dresseur. Mon frère m’avait prévenue. Ma fille aussi. Personne ne m’écoute, dans cette famille.', 'Les couleurs, c’est un marché. On les récolte, on les met en bocaux, on les revend à ceux qui peuvent payer. C’est simple.', 'Les autres en auront moins ? Oui. C’est le principe d’un marché.', 'Allez. Montrez-moi ce que vaut une équipe en couleur.'],
+        team: [['cedragon', 46], ['ossuarion', 46], ['glacedrak', 47], ['voilarchive', 47], ['citroluxe', 48]], win: ['Ce n’est pas possible. J’avais le budget.', 'Le sol tremble. Le volcan… Le Grisailleur surchauffe !', 'Une lumière orange monte de la lave. Les bocaux éclatent un par un. Les couleurs s’envolent vers l’ouest.'] },
+      { id: '5f', kind: 'talk', npc: 'prof_r4', goal: 'Les couleurs sont libres. Retourne voir la Professeure sur l’île principale.', reward: 3000, gift: ['cedralis', 45],
+        pages: ['Tu as vu ce ciel ? Toutes les couleurs volées rentrent chez elles. La Région 1, les Terres de PomStud, la Grande Ceinture… Tout.', 'Et ce n’est pas tout : quelqu’un t’a suivi depuis le volcan.', 'C’est Cédralis, l’esprit du Cédrat. Il a fondu le Grisailleur à lui tout seul. Il veut rester avec toi.', 'La Présidente est partie « en séminaire ». L’Héritière a ouvert sa boutique de couleurs, et Kiwi parle déjà de revanche.', 'Moi, je prends ma retraite ici. Avec un hamac et une citronnade. Merci pour tout, dresseur.'] },
+    ] },
   ];
   const STEPS = CHAPTERS.flatMap((c) => c.steps.map((s) => ({ ...s, chapter: c })));
   const stepById = (id) => STEPS.find((s) => s.id === id);
@@ -571,6 +761,13 @@
     if (!player) return null;
     if (!player.story) player.story = { step: '1a', done: [], counts: {} };
     if (!player.story.counts) player.story.counts = {};
+    // Histoire finie avant l'ajout d'un chapitre (4 puis 5) : on reprend à la première étape qui suit la dernière faite.
+    // Les étapes insérées plus tôt dans l'histoire ne sont pas imposées à ceux qui les ont déjà dépassées.
+    if (!player.story.step && player.story.done.length) {
+      const last = Math.max(...player.story.done.map((id) => STEPS.findIndex((s) => s.id === id)));
+      const nxt = STEPS.slice(last + 1).find((s) => !player.story.done.includes(s.id));
+      if (nxt) player.story.step = nxt.id;
+    }
     return player.story;
   }
   const currentStep = () => { const s = story(); return s && s.step ? stepById(s.step) : null; };
@@ -592,6 +789,10 @@
     if (step.kind === 'epilogue') {
       const player = pmGetPlayer();
       if (!player.collection.some((i) => i.pokepomId === 'pomelor')) pmAddToCollection(player, pmCreatePokePomInstance('pomelor', 25));
+    }
+    if (step.gift) {
+      const player = pmGetPlayer(), [gid, glv] = step.gift;
+      if (!player.collection.some((i) => i.pokepomId === gid)) { pmAddToCollection(player, pmCreatePokePomInstance(gid, glv)); toast(`${PM_DEX[gid].name} rejoint ton équipe !`); }
     }
     reward(step.reward, `Histoire · ${step.chapter.title}`);
     pmSavePlayer(pmGetPlayer()); pmSaveNow();
@@ -620,7 +821,7 @@
     } catch (e) {}
     const step = currentStep();
     const p = PM_DEX[instance.pokepomId];
-    if (step && step.kind === 'capture' && p && (!step.type || p.type === step.type) && (!step.region || p.region === step.region) && instance.pokepomId !== 'pomelor') {
+    if (step && step.kind === 'capture' && p && (!step.type || p.type === step.type) && (!step.region || p.region === step.region) && (!step.map || _pmCurrentMap === step.map) && instance.pokepomId !== 'pomelor') {
       story(player).counts.capture = (story(player).counts.capture || 0) + 1;
       autoCheck();
     }
@@ -657,6 +858,8 @@
     mines_orichal:    { tall: 'gravel', flower: 'minelamp', obst: 'orerock', water: null, strayWater: 0 },
     hauteurs_solenne: { tall: 'goldgrass', flower: 'sunbloom', obst: 'column', water: null, strayWater: 0 },
     marais_oblivion:  { tall: 'reeds2', flower: 'wisp', obst: 'deadtree', water: 'swamp', strayWater: 'keep' },
+    plage:            { tall: 'dune', flower: 'shell', obst: 'palm', water: 'lake', strayWater: 'keep' },
+    ile_phare:        { tall: 'grassE', flower: null, obst: 'palm', water: 'lake', strayWater: 'keep' },
   };
 
   function decorateZonesV2(mapId, grid, zones, W, H, pre) {
@@ -723,7 +926,7 @@
   // Hors des zones : villages, champs, étangs, réverbères le long des routes
   function decorateCountryside(mapId, grid, zones, W, H, deco) {
     const rnd = Math.random, houses = [];
-    const SPECIAL = new Set([2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20]);
+    const SPECIAL = new Set([2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 27, 28, 29, 30, 34, 35, 36, 37]);
     const freeBox = (r, c, h, w, margin) => {
       for (let dr = -margin; dr < h + margin; dr++) for (let dc = -margin; dc < w + margin; dc++) {
         const rr = r + dr, cc = c + dc;
@@ -735,7 +938,7 @@
     const spots = [];
     for (let r = 2; r < H - 3; r++) for (let c = 2; c < W - 4; c++) spots.push([r, c]);
     for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
-    const want = mapId === 'r1' ? { house: 5, field: 3, pond: 2 } : mapId === 'r2' ? { house: 7, field: 4, pond: 3 } : { house: 8, field: 0, pond: 0 };
+    const want = mapId === 'r1' ? { house: 8, field: 5, pond: 3 } : mapId === 'r2' ? { house: 11, field: 6, pond: 4 } : { house: 12, field: 0, pond: 0 };
     const kind = mapId === 'r3' ? 'immeuble' : 'house';
     // les maisons d'abord, près d'une route (pour faire village)
     const nearRoad = (r, c, h, w) => { for (let dr = -2; dr <= h + 1; dr++) for (let dc = -2; dc <= w + 1; dc++) { const rr = r + dr, cc = c + dc; if (rr >= 0 && cc >= 0 && rr < H && cc < W && grid[rr][cc] === 7) return true; } return false; };
@@ -745,7 +948,10 @@
       const w = mapId === 'r3' ? 4 : 3, h = 2;
       if (!freeBox(r, c, h, w, 1) || !nearRoad(r, c, h, w)) continue;
       for (let dr = 0; dr < h; dr++) for (let dc = 0; dc < w; dc++) { grid[r + dr][c + dc] = 8; deco[r + dr][c + dc] = 'bldg'; }
-      houses.push({ r0: r, c0: c, r1: r + h, c1: c + w, kind, hue: Math.floor(rnd() * 4) }); n++;
+      const door = [r + h - 1, c + Math.floor(w / 2)];
+      grid[door[0]][door[1]] = 30; // porte : on entre dans toutes les maisons
+      if (grid[door[0] + 1] && grid[door[0] + 1][door[1]] === 0) { grid[door[0] + 1][door[1]] = 7; deco[door[0] + 1][door[1]] = null; }
+      houses.push({ r0: r, c0: c, r1: r + h, c1: c + w, kind, hue: Math.floor(rnd() * 4), door, idx: houses.length }); n++;
     }
     n = 0;
     for (const [r, c] of spots) {
@@ -773,7 +979,7 @@
   // Bâtiments à porte (arène, Ligue, Centre, Dojo, boutique, tour) : on retrouve leur emprise pour dessiner une façade
   function findBuildings(grid, W, H) {
     const out = [], seen = new Set();
-    const DOORS = { 3: 'gym', 4: 'ligue', 5: 'centre', 12: 'dojo', 15: 'shop', 18: 'tower' };
+    const DOORS = { 3: 'gym', 4: 'ligue', 5: 'centre', 12: 'dojo', 15: 'shop', 18: 'tower', 27: 'pension', 28: 'combat', 29: 'echanges' };
     for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
       const kind = DOORS[grid[r][c]]; if (!kind) continue;
       // composante de murs (2) touchant la porte
@@ -786,44 +992,290 @@
     return out;
   }
 
-  function placeStory(mapId, grid, zones, W, H, dict) {
+  // deco fourni = « pose tardive » sur une carte figée : on n'ajoute que les personnages absents (nouvelles étapes),
+  // sur une route sans décor, avec un départage déterministe (même place pour tout le monde, sans regénérer la carte)
+  function placeStory(mapId, grid, zones, W, H, dict, deco) {
     const used = new Set();
-    Object.entries(NPCS).filter(([, n]) => n.map === mapId).forEach(([id, n]) => {
+    const placed = new Set(Object.values(dict));
+    // pose tardive : le personnage ne doit jamais boucher un passage (pont, route d'une case) : on vérifie qu'on peut le contourner
+    const pass = (r, c) => grid[r] && [0, 1, 7, 9].includes(grid[r][c]) && ([1, 9].includes(grid[r][c]) || !(deco[r] && deco[r][c])); // herbes hautes et fleurs : on passe
+    const detour = (r, c) => {
+      const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => [r + a, c + b]).filter(([a, b]) => pass(a, b));
+      if (nb.length < 2) return false;
+      const seen = new Set([nb[0].join(',')]), q = [nb[0]];
+      while (q.length) { const [a, b] = q.shift(); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (a + x) + ',' + (b + y); if (seen.has(k) || (a + x === r && b + y === c) || Math.abs(a + x - r) > 6 || Math.abs(b + y - c) > 6 || !pass(a + x, b + y)) continue; seen.add(k); q.push([a + x, b + y]); } }
+      return nb.every(([a, b]) => seen.has(a + ',' + b));
+    };
+    const mids = {}; // centre de chaque zone : on y pose le personnage plutôt qu'au bord de la carte
+    const mid = (z) => { if (!mids[z]) { let n = 0, sr = 0, sc = 0; for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) if (zones[r][c] === z) { n++; sr += r; sc += c; } mids[z] = n ? [sr / n, sc / n] : [H / 2, W / 2]; } return mids[z]; };
+    const tie = (r, c, id) => { let h = 7; for (const ch of id + r + ':' + c) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return (h % 1000) / 1000; };
+    Object.entries(NPCS).filter(([id, n]) => n.map === mapId && !placed.has(id)).forEach(([id, n]) => {
       let best = null, bestScore = -1;
       for (let r = 2; r < H - 2; r++) for (let c = 2; c < W - 2; c++) {
-        if (grid[r][c] !== 7 || used.has(r + ',' + c)) continue;
+        // pose tardive : route, ou sol libre DANS la zone (les îles de l'Archipel n'ont pas de route)
+        const inZoneGround = deco && n.zone && [0, 9].includes(grid[r][c]) && zones[r][c] === n.zone;
+        if ((grid[r][c] !== 7 && !inZoneGround) || used.has(r + ',' + c)) continue;
+        if (deco && (deco[r] && deco[r][c] || !detour(r, c))) continue;
         // jamais collé à un bâtiment ou devant une porte
         const near = [grid[r - 1][c], grid[r + 1][c], grid[r][c - 1], grid[r][c + 1]];
-        if (near.some((t) => [2, 3, 4, 5, 10, 11, 12, 15, 16, 17, 18, 20].includes(t))) continue;
+        if (near.some((t) => [2, 3, 4, 5, 10, 11, 12, 15, 16, 17, 18, 20, 27, 28, 29, 30, 34, 35, 36].includes(t))) continue;
+        // pas collé à un autre personnage ou panneau (2 cases d'écart)
+        let crowd = false; for (let dr = -2; dr <= 2 && !crowd; dr++) for (let dc = -2; dc <= 2; dc++) { const v = grid[r + dr] && grid[r + dr][c + dc]; if ([13, 14, 20, 26].includes(v)) { crowd = true; break; } }
+        if (crowd) continue;
         let score;
         if (n.at === 'hub') score = 100 - Math.abs(r - H / 2) - Math.abs(c - W / 2) * 0.6;
         else {
-          let d = 99;
-          for (let dr = -4; dr <= 4; dr++) for (let dc = -4; dc <= 4; dc++) { const rr = r + dr, cc = c + dc; if (rr >= 0 && rr < H && cc >= 0 && cc < W && zones[rr][cc] === n.zone) d = Math.min(d, Math.abs(dr) + Math.abs(dc)); }
-          if (d > 4) continue;
-          score = 50 - d * 5 + Math.random();
+          let d = 99; const R = deco ? 8 : 4; // pose tardive : on accepte une route un peu plus loin de la zone
+          for (let dr = -R; dr <= R; dr++) for (let dc = -R; dc <= R; dc++) { const rr = r + dr, cc = c + dc; if (rr >= 0 && rr < H && cc >= 0 && cc < W && zones[rr][cc] === n.zone) d = Math.min(d, Math.abs(dr) + Math.abs(dc)); }
+          if (d > R) continue;
+          score = 50 - d * 5 + (deco ? tie(r, c, id) + (grid[r][c] === 7 ? 2 : 0) - (Math.abs(r - mid(n.zone)[0]) + Math.abs(c - mid(n.zone)[1])) * 0.35 : Math.random());
         }
         if (score > bestScore) { bestScore = score; best = [r, c]; }
       }
       if (best) { grid[best[0]][best[1]] = 20; dict[best[0] + ',' + best[1]] = id; used.add(best.join(',')); }
     });
   }
-  const STORY_DICT = { r1: {}, r2: {} };
+  function lateStory(mapId, grid, zones, dict, deco) { placeStory(mapId, grid, zones, grid[0].length, grid.length, dict, deco); }
+  // Devant chaque porte et passage : jamais d'arbre, de rocher, d'eau ou de lampadaire (2 cases dégagées)
+  const DOOR_CELLS = [3, 4, 5, 10, 11, 12, 15, 16, 17, 18, 27, 28, 29, 30, 36];
+  function clearDoors(grid, deco, W, H) {
+    for (let r = 0; r < H - 1; r++) for (let c = 0; c < W; c++) {
+      if (!DOOR_CELLS.includes(grid[r][c])) continue;
+      const side = grid[r][c] === 10 || grid[r][c] === 11 || grid[r][c] === 16 || grid[r][c] === 17; // passages : on dégage sur le côté
+      const cells = side ? [[r, c - 1], [r, c + 1], [r, c - 2], [r, c + 2]] : [[r + 1, c], [r + 2, c]];
+      cells.forEach(([rr, cc], i) => {
+        if (!grid[rr] || grid[rr][cc] == null || rr >= H - 1 || cc <= 0 || cc >= W - 1) return;
+        const v = grid[rr][cc], d = deco[rr] && deco[rr][cc];
+        const blocked = [6, 8].includes(v) || (d && ['streetlamp', 'oak', 'pine', 'bigtree', 'snowpine', 'deadtree', 'boulder', 'cliff', 'rockwall', 'log', 'basalt', 'stalag', 'orerock', 'haystack', 'column', 'ruin', 'cairn', 'bed', 'bench', 'stall', 'fountainX'].includes(d));
+        if (!blocked) return;
+        grid[rr][cc] = (i === 0 && !side) ? 7 : 0; if (deco[rr]) deco[rr][cc] = null;
+      });
+    }
+  }
+  /* ── Biomes, repères et clairières cachées (déc. 2026) ── */
+  // un coin de campagne libre (ni zone, ni route, ni décor) de h × w cases
+  function findSpot(grid, zones, deco, W, H, h, w, near) {
+    const cand = [];
+    for (let r = 2; r < H - h - 2; r++) for (let c = 2; c < W - w - 2; c++) cand.push([r, c]);
+    for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
+    if (near) cand.sort((a, b) => Math.hypot(a[0] - near[0], a[1] - near[1]) - Math.hypot(b[0] - near[0], b[1] - near[1]));
+    for (const [r0, c0] of cand) {
+      let ok = true;
+      for (let r = r0 - 1; r <= r0 + h && ok; r++) for (let c = c0 - 1; c <= c0 + w; c++) {
+        const v = grid[r][c], z = zones[r][c];
+        // on peut empiéter sur le bord d'une zone ordinaire, jamais sur une route, un bâtiment, un décor ou un lieu secret
+        if ((z && (SECRET_ZONES[z] || ['plage', 'ile_phare'].includes(z))) || (deco[r] && deco[r][c]) || ![0, 1, 6, 8, 9].includes(v)) { ok = false; break; }
+      }
+      if (ok) return [r0, c0];
+    }
+    return null;
+  }
+  // chemin de terre jusqu'à la route la plus proche (en évitant zones et décors)
+  function linkToRoad(grid, zones, deco, W, H, r, c) {
+    const prev = new Map(), q = [[r, c]], key = (a, b) => a * 1000 + b; prev.set(key(r, c), null);
+    while (q.length) {
+      const [a, b] = q.shift();
+      if (grid[a][b] === 7 && !(a === r && b === c)) { let k = key(a, b); while (k != null) { const ra = Math.floor(k / 1000), cb = k % 1000; if (grid[ra][cb] !== 7 && [0, 1, 8, 9].includes(grid[ra][cb])) { grid[ra][cb] = 7; deco[ra][cb] = null; zones[ra][cb] = null; } k = prev.get(k); } return true; }
+      for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const na = a + dr, nb = b + dc, k = key(na, nb);
+        if (na < 1 || nb < 1 || na >= H - 1 || nb >= W - 1 || prev.has(k)) continue;
+        if (!(grid[na][nb] === 7 || ([0, 1, 8, 9].includes(grid[na][nb]) && !(deco[na] && deco[na][nb]) && !SECRET_ZONES[zones[na][nb]]))) continue;
+        prev.set(k, key(a, b)); q.push([na, nb]);
+      }
+      if (prev.size > 4000) break;
+    }
+    return false;
+  }
+  function addSign(grid, deco, lore, r, c, text) { if (!grid[r] || ![0, 9].includes(grid[r][c])) return; grid[r][c] = 13; deco[r][c] = null; lore[r + ',' + c] = { kind: 'sign', text }; }
+  // Plage : un lac, du sable tout autour, des palmiers et des parasols
+  function addBeach(grid, zones, deco, lore, W, H) {
+    const s = findSpot(grid, zones, deco, W, H, 11, 15); if (!s) return;
+    const [r0, c0] = s, cr = r0 + 5, cc = c0 + 7;
+    for (let r = r0; r < r0 + 11; r++) for (let c = c0; c < c0 + 15; c++) {
+      const e = ((r - cr) / 5.5) ** 2 + ((c - cc) / 7.5) ** 2, lake = ((r - cr + 1) / 3.2) ** 2 + ((c - cc) / 5.2) ** 2;
+      if (e > 1) continue;
+      zones[r][c] = 'plage';
+      if (lake <= 1) { grid[r][c] = 6; deco[r][c] = 'lake'; }
+      else { const x = Math.random(); grid[r][c] = x < 0.3 ? 1 : x < 0.38 ? 9 : 0; deco[r][c] = null; }
+    }
+    [[r0 + 2, c0 + 2], [r0 + 8, c0 + 12], [r0 + 9, c0 + 3], [r0 + 1, c0 + 12]].forEach(([r, c]) => { if (zones[r][c] === 'plage' && grid[r][c] !== 6) { grid[r][c] = 8; deco[r][c] = 'palm'; } });
+    [[r0 + 9, c0 + 7], [r0 + 8, c0 + 9]].forEach(([r, c]) => { if (zones[r][c] === 'plage' && grid[r][c] !== 6) { grid[r][c] = 8; deco[r][c] = 'parasol'; } });
+    if (linkToRoad(grid, zones, deco, W, H, r0 + 10, cc)) addSign(grid, deco, lore, r0 + 10, cc + 1, 'Plage du Lac. Baignade surveillée par deux Canardisses très sérieux. Les PokePoms d’eau adorent la fin d’après-midi.');
+  }
+  // Grand lac avec une île, un pont de bois et un phare
+  function addLighthouseLake(grid, zones, deco, lore, W, H) {
+    const s = findSpot(grid, zones, deco, W, H, 11, 17); if (!s) return;
+    const [r0, c0] = s, cr = r0 + 5, cc = c0 + 8;
+    for (let r = r0; r < r0 + 11; r++) for (let c = c0; c < c0 + 17; c++) {
+      const e = ((r - cr) / 5.5) ** 2 + ((c - cc) / 8.5) ** 2, isle = ((r - cr) / 2.2) ** 2 + ((c - cc) / 3.2) ** 2;
+      if (e > 1) continue;
+      if (isle <= 1) { zones[r][c] = 'ile_phare'; grid[r][c] = Math.random() < 0.5 ? 1 : 0; deco[r][c] = null; }
+      else { grid[r][c] = 6; deco[r][c] = 'lake'; zones[r][c] = null; }
+    }
+    grid[cr - 1][cc] = 8; deco[cr - 1][cc] = 'lighthouse';
+    if (grid[cr][cc + 2] !== undefined) { grid[cr][cc + 1] = 0; zones[cr][cc + 1] = 'ile_phare'; deco[cr][cc + 1] = null; grid[cr][cc + 2] = 34; zones[cr][cc + 2] = null; deco[cr][cc + 2] = 'dock'; }
+    grid[cr][cc] = 7; deco[cr][cc] = null; zones[cr][cc] = null;
+    // pont : de l'île vers le sud
+    for (let r = cr + 1; r <= r0 + 11; r++) { if (grid[r][cc] === 6 || r === r0 + 11) { grid[r][cc] = 7; deco[r][cc] = grid[r][cc] === 7 && r < r0 + 11 ? 'bridge' : null; zones[r][cc] = null; } }
+    for (let r = cr + 1; r < r0 + 11; r++) if (deco[r][cc] !== 'bridge' && grid[r][cc] === 7) deco[r][cc] = 'bridge';
+    if (linkToRoad(grid, zones, deco, W, H, r0 + 11, cc)) addSign(grid, deco, lore, r0 + 11, cc + 1, 'Phare de l’Étang. Il ne guide plus de bateaux depuis longtemps, mais les PokePoms volants s’y posent pour regarder le coucher de soleil.');
+  }
+  // Moulin à vent (2 × 2) au bord d'un champ
+  function addMill(grid, zones, deco, lore, W, H) {
+    const s = findSpot(grid, zones, deco, W, H, 3, 4); if (!s) return;
+    const [r0, c0] = s;
+    grid[r0][c0 + 1] = 8; deco[r0][c0 + 1] = 'mill'; grid[r0][c0 + 2] = 8; deco[r0][c0 + 2] = 'millX'; grid[r0 + 1][c0 + 1] = 8; deco[r0 + 1][c0 + 1] = 'millX'; grid[r0 + 1][c0 + 2] = 8; deco[r0 + 1][c0 + 2] = 'millX';
+    if (linkToRoad(grid, zones, deco, W, H, r0 + 2, c0 + 1)) addSign(grid, deco, lore, r0 + 2, c0 + 3, 'Moulin du vieux Pépin. Il tourne tout seul quand le vent souffle du Mont des Vents. Il paraît qu’il moud du pollen pour les PokePoms plante.');
+  }
+  // Grande roue (3 × 3) sur une petite place
+  function addWheel(grid, zones, deco, lore, W, H) {
+    const s = findSpot(grid, zones, deco, W, H, 5, 7); if (!s) return;
+    const [r0, c0] = s;
+    for (let r = r0; r < r0 + 5; r++) for (let c = c0; c < c0 + 7; c++) { grid[r][c] = 7; deco[r][c] = 'plaza'; }
+    for (let r = r0; r < r0 + 3; r++) for (let c = c0 + 2; c < c0 + 5; c++) { grid[r][c] = 8; deco[r][c] = 'wheelX'; }
+    deco[r0][c0 + 2] = 'wheel';
+    linkToRoad(grid, zones, deco, W, H, r0 + 4, c0 + 3);
+    addSign(grid, deco, lore, r0 + 4, c0 + 1, 'La Grande Roue de Pomelopolis. Un tour complet dure exactement une pause café. Du haut, on voit les Toits… et ce qui pousse dessus.');
+    if (grid[r0 + 4][c0 + 1] !== 13) { grid[r0 + 4][c0 + 1] = 13; deco[r0 + 4][c0 + 1] = null; lore[(r0 + 4) + ',' + (c0 + 1)] = { kind: 'sign', text: 'La Grande Roue de Pomelopolis. Un tour complet dure exactement une pause café.' }; }
+  }
+  // Clairière cachée : un anneau d'arbres, une seule entrée par un fourré qu'on peut traverser
+  function addHiddenGlade(grid, zones, deco, W, H, zoneId, treeDeco) {
+    const s = findSpot(grid, zones, deco, W, H, 6, 8); if (!s) return;
+    const [r0, c0] = s, h = 6, w = 8;
+    for (let r = r0; r < r0 + h; r++) for (let c = c0; c < c0 + w; c++) {
+      const edge = r === r0 || c === c0 || r === r0 + h - 1 || c === c0 + w - 1;
+      if (edge) { grid[r][c] = 8; deco[r][c] = treeDeco; zones[r][c] = null; }
+      else { grid[r][c] = (r + c) % 4 === 0 ? 9 : 1; deco[r][c] = grid[r][c] === 9 ? 'secretgrassFlower' : 'secretgrass'; zones[r][c] = zoneId; }
+    }
+    // l'entrée, côté route la plus proche : un fourré qui ressemble aux autres buissons
+    const er = r0 + h - 1, ec = c0 + 1 + Math.floor(Math.random() * (w - 2));
+    grid[er][ec] = 0; deco[er][ec] = 'thicket'; zones[er][ec] = null;
+    if (grid[er + 1] && [6, 8].includes(grid[er + 1][ec])) { grid[er + 1][ec] = 0; deco[er + 1][ec] = null; }
+  }
+
+  /* ── Zones aux contours organiques : coins arrondis et bords ondulés (bruit lissé) au lieu de rectangles ── */
+  function organicZones(grid, zones, W, H, seed) {
+    const boxes = zoneBoxes(zones, H, W);
+    const hh = (a, b) => { const n = Math.sin(a * 127.1 + b * 311.7 + seed * 17.3) * 43758.5453; return n - Math.floor(n); };
+    const vn = (x, y) => {
+      const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sm = (q) => q * q * (3 - 2 * q);
+      const a = hh(xi, yi), b = hh(xi + 1, yi), c = hh(xi, yi + 1), d = hh(xi + 1, yi + 1);
+      return a + (b - a) * sm(fx) + (c - a) * sm(fy) + (a - b - c + d) * sm(fx) * sm(fy);
+    };
+    for (const [id, b] of Object.entries(boxes)) {
+      const cx = (b.c0 + b.c1) / 2, cy = (b.r0 + b.r1) / 2, hx = (b.c1 - b.c0) / 2, hy = (b.r1 - b.r0) / 2, R = Math.min(6, Math.min(hx, hy) * 0.65);
+      for (let r = b.r0; r < b.r1; r++) for (let c = b.c0; c < b.c1; c++) {
+        if (zones[r][c] !== id || ![0, 1, 6, 8, 9, 13, 14].includes(grid[r][c])) continue;
+        const qx = Math.abs(c + 0.5 - cx) - (hx - R), qy = Math.abs(r + 0.5 - cy) - (hy - R);
+        const sd = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - R;
+        const n = vn(c / 4.5, r / 4.5) + 0.5 * vn(c / 2 + 9, r / 2 + 9) - 0.75;
+        if (-sd + n * 4.4 < 1.4) { zones[r][c] = null; if (grid[r][c] === 13 || grid[r][c] === 14) continue; const x = Math.random(); grid[r][c] = x < 0.08 ? 8 : x < 0.14 ? 9 : 0; } // un panneau ou un PNJ reste, mais sur l'herbe de la campagne
+      }
+    }
+  }
+  /* ── Lieux spéciaux des cartes agrandies : Pension, Salle des échanges, Tour de combat, parc, marché ── */
+  const OPEN_GROUND = [0, 1, 6, 8, 9];
+  function carvePath(grid, zones, r, c) { if (grid[r] && OPEN_GROUND.includes(grid[r][c])) { grid[r][c] = 7; zones[r][c] = null; } }
+  // bâtiment 3 × 3, porte en bas au milieu, chemin jusqu'à la route la plus proche
+  function addPlace(grid, zones, W, H, r0, c0, doorCell) {
+    for (let dr = -1; dr <= 3; dr++) for (let dc = -1; dc <= 3; dc++) { const r = r0 + dr, c = c0 + dc; if (grid[r] && [1, 6, 8, 9].includes(grid[r][c])) { grid[r][c] = 0; zones[r][c] = null; } }
+    for (let dr = 0; dr < 3; dr++) for (let dc = 0; dc < 3; dc++) { grid[r0 + dr][c0 + dc] = 2; zones[r0 + dr][c0 + dc] = null; }
+    const dr0 = r0 + 2, dc0 = c0 + 1; grid[dr0][dc0] = doorCell;
+    let r = dr0 + 1; carvePath(grid, zones, r, dc0);
+    for (let k = 1; k < 16; k++) {
+      for (const sgn of [-1, 1]) {
+        const c = dc0 + sgn * k;
+        if (grid[r] && grid[r][c] === 7) { for (let j = 1; j < k; j++) carvePath(grid, zones, r, dc0 + sgn * j); return; }
+      }
+      if (grid[r + k] && grid[r + k][dc0] === 7) { for (let j = 1; j < k; j++) carvePath(grid, zones, r + j, dc0); return; }
+    }
+  }
+  // place pavée (parc ou marché) : dalles, et les objets posés dessus
+  function addPlaza(grid, zones, pre, r0, c0, rows, cols, kind) {
+    for (let r = r0; r < r0 + rows; r++) for (let c = c0; c < c0 + cols; c++) { if (!grid[r] || [2, 3, 4, 5, 10, 11, 12, 15, 27, 28, 29].includes(grid[r][c])) continue; grid[r][c] = 7; zones[r][c] = null; pre[r][c] = 'plaza'; }
+    const put = (r, c, d) => { grid[r][c] = 8; pre[r][c] = d; };
+    const mr = r0 + Math.floor(rows / 2) - 1, mc = c0 + Math.floor(cols / 2) - 1;
+    if (kind === 'parc') {
+      put(mr, mc, 'fountain'); put(mr, mc + 1, 'fountainX'); put(mr + 1, mc, 'fountainX'); put(mr + 1, mc + 1, 'fountainX');
+      [[r0, c0], [r0, c0 + cols - 1], [r0 + rows - 1, c0], [r0 + rows - 1, c0 + cols - 1]].forEach(([r, c]) => put(r, c, 'bed'));
+      [[mr - 1, mc - 2], [mr + 2, mc + 3]].forEach(([r, c]) => put(r, c, 'bench'));
+    } else {
+      for (let c = c0 + 1; c < c0 + cols - 1; c += 2) { put(r0 + 1, c, 'stall'); if (rows > 4) put(r0 + rows - 2, c, 'stall'); }
+    }
+  }
+
+  const STORY_DICT = { r1: {}, r2: {}, r4: {} };
   const _buildR1 = pmBuildMap, _buildR2 = pmBuildMapR2;
+  /* ═════════════════════════════════════════════════════════════════
+     CARTES FIGÉES — les cartes ne sont plus recalculées à chaque version du code.
+     legacy/pommon-maps.js contient une photo de toutes les cartes (window.PM_MAPS, version PM_MAPS.v).
+     Si elle est là, on la charge telle quelle ; sinon on génère (mode développement).
+     Pour changer une carte : modifier le générateur, régénérer la photo (scripts/freeze-maps.cjs)
+     et augmenter PM_MAPS.v. Les progrès liés aux positions (dresseurs battus, objets trouvés,
+     passages ouverts, quêtes) repartent alors à zéro pour les joueurs, une fois, avec un message.
+     ═════════════════════════════════════════════════════════════════ */
+  const enc2 = (rows, pal) => rows.map((row) => row.map((v) => { if (v == null) return '0'; let i = pal.indexOf(v); if (i < 0) { pal.push(v); i = pal.length - 1; } return String.fromCharCode(49 + i); }).join(''));
+  const dec2 = (rows, pal) => rows.map((row) => Array.from(row).map((ch) => (ch === '0' ? null : pal[ch.charCodeAt(0) - 49])));
+  const encG = (rows) => rows.map((row) => row.map((v) => String.fromCharCode(48 + v)).join(''));
+  const decG = (rows) => rows.map((row) => Array.from(row).map((ch) => ch.charCodeAt(0) - 48));
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  function packMap(grid, zones, deco, extra) { const zp = [], dp = []; return Object.assign({ g: encG(grid), z: enc2(zones, zp), zp, d: enc2(deco, dp), dp }, clone(extra)); }
+  const FROZEN = () => (window.PM_MAPS && window.PM_MAPS.maps) || null;
+  function frozen(id) { const F = FROZEN(); return F && F[id] ? F[id] : null; }
+  window.pmS4ExportMaps = function () {
+    pmBuildMap(); pmBuildMapR2(); r3Data(); r4Data(); Object.keys(DUNGEONS).forEach((id) => dgData(id));
+    const life = (m) => ({ houses: MAPX[m].houses, buildings: MAPX[m].buildings, life: MAPX[m].life });
+    return {
+      r1: packMap(_pmMapGrid, _pmMapZoneGrid, MAPX.r1.deco, Object.assign({ lore: _pmLoreR1, story: STORY_DICT.r1, entry: DG_ENTRY.r1 || null }, life('r1'))),
+      r2: packMap(_pmMapR2Grid, _pmMapR2ZoneGrid, MAPX.r2.deco, Object.assign({ lore: _pmLoreR2, story: STORY_DICT.r2, entry: DG_ENTRY.r2 || null }, life('r2'))),
+      r3: packMap(R3.grid, R3.zones, R3.deco, Object.assign({ lore: R3.lore, story: R3.story, tower: R3.tower, tracks: R3.tracks }, life('r3'))),
+      r4: packMap(R4.grid, R4.zones, R4.deco, Object.assign({ lore: R4.lore, story: STORY_DICT.r4 }, life('r4'))),
+      dg_grotte: packMap(DG.dg_grotte.grid, DG.dg_grotte.zones, DG.dg_grotte.deco, life('dg_grotte')),
+      dg_mines: packMap(DG.dg_mines.grid, DG.dg_mines.zones, DG.dg_mines.deco, life('dg_mines')),
+    };
+  };
+  function unpack(F) { return { grid: decG(F.g), zones: dec2(F.z, F.zp), deco: dec2(F.d, F.dp) }; }
+  function mapxFrom(F, deco) { return { deco, houses: clone(F.houses), buildings: clone(F.buildings), life: clone(F.life) }; }
+  // une seule fois par joueur et par version : remise à zéro des progrès liés aux positions
+  function checkMapVersion(p) {
+    const V = window.PM_MAPS && window.PM_MAPS.v; if (!V || !p) return;
+    p.s4 = p.s4 || {};
+    if (p.s4.mapv && p.s4.mapv !== V) {
+      ['beaten', 'found', 'cleared', 'quests'].forEach((k) => { p.s4[k] = {}; });
+      setTimeout(() => toast('Les cartes ont changé : dresseurs, objets cachés et quêtes des habitants sont de retour.'), 600);
+    }
+    if (p.s4.mapv !== V) { p.s4.mapv = V; pmSavePlayer(p); }
+  }
+
   pmBuildMap = function () {
+    const F = frozen('r1');
+    if (F) { const U = unpack(F); _pmMapGrid = U.grid; _pmMapZoneGrid = U.zones; _pmLoreR1 = clone(F.lore); STORY_DICT.r1 = clone(F.story); if (F.entry) DG_ENTRY.r1 = clone(F.entry); MAPX.r1 = mapxFrom(F, U.deco); lateStory('r1', U.grid, U.zones, STORY_DICT.r1, U.deco); return; }
     seeded(1101, () => {
       _buildR1();
-      const W = PM_MAP_FULL_W, H = PM_MAP_FULL_H;
+      const W = PM_MAP_FULL_W, H = PM_MAP_FULL_H, cx = Math.floor(W / 2), cy = Math.floor(H / 2);
+      organicZones(_pmMapGrid, _pmMapZoneGrid, W, H, 11);
+      addPlace(_pmMapGrid, _pmMapZoneGrid, W, H, cy + 4, cx + 3, 27); // Pension
+      addPlace(_pmMapGrid, _pmMapZoneGrid, W, H, cy + 4, cx - 6, 29); // Salle des échanges
       const pre = _pmMapGrid.map((row) => row.map(() => null));
+      addPlaza(_pmMapGrid, _pmMapZoneGrid, pre, cy + 10, cx - 4, 6, 10, 'parc');
+      addBeach(_pmMapGrid, _pmMapZoneGrid, pre, _pmLoreR1, W, H);
+      addMill(_pmMapGrid, _pmMapZoneGrid, pre, _pmLoreR1, W, H);
+      addHiddenGlade(_pmMapGrid, _pmMapZoneGrid, pre, W, H, 'lucioles', 'oak');
+      addDungeonEntry(_pmMapGrid, _pmMapZoneGrid, pre, W, H, 'r1');
       carvePocket(_pmMapGrid, _pmMapZoneGrid, pre, W, H, 'elementaire', 'clairiere', 22, 'hedge', 'secretgrass');
       const deco = decorateZonesV2('r1', _pmMapGrid, _pmMapZoneGrid, W, H, pre);
       const houses = decorateCountryside('r1', _pmMapGrid, _pmMapZoneGrid, W, H, deco);
       STORY_DICT.r1 = {};
       placeStory('r1', _pmMapGrid, _pmMapZoneGrid, W, H, STORY_DICT.r1);
+      clearDoors(_pmMapGrid, deco, W, H);
       MAPX.r1 = { deco, houses, buildings: findBuildings(_pmMapGrid, W, H), life: placeLife('r1', _pmMapGrid, _pmMapZoneGrid, deco, W, H) };
     });
   };
-  pmBuildMapR2 = function () { seeded(2202, buildR2v2); };
+  pmBuildMapR2 = function () {
+    const F = frozen('r2');
+    if (F) { const U = unpack(F); _pmMapR2Grid = U.grid; _pmMapR2ZoneGrid = U.zones; _pmLoreR2 = clone(F.lore); STORY_DICT.r2 = clone(F.story); if (F.entry) DG_ENTRY.r2 = clone(F.entry); MAPX.r2 = mapxFrom(F, U.deco); lateStory('r2', U.grid, U.zones, STORY_DICT.r2, U.deco); return; }
+    seeded(2202, buildR2v2);
+  };
   function buildR2v2() {
     _buildR2();
     const g = _pmMapR2Grid, W = PM_MAP_R2_W, H = PM_MAP_R2_H, cy = Math.floor(H / 2), rc = Math.floor((2 * W) / 3);
@@ -835,12 +1287,20 @@
     for (let dr = 0; dr <= 2; dr++) for (let dc = -1; dc <= 1; dc++) g[cy - 1 + dr][ax + dc] = 2;
     g[cy + 1][ax] = 3;
     for (let dc = -2; dc <= 2; dc++) if ([0, 8, 9].includes(g[cy + 2][ax + dc])) g[cy + 2][ax + dc] = 7;
+    organicZones(g, _pmMapR2ZoneGrid, W, H, 22);
+    const lc = Math.floor(W / 3);
+    addPlace(g, _pmMapR2ZoneGrid, W, H, cy - 1, lc + 4, 28); // Tour de combat
     const pre = g.map((row) => row.map(() => null));
+    addPlaza(g, _pmMapR2ZoneGrid, pre, cy + 4, Math.floor(W / 2) + 4, 5, 9, 'marche');
+    addLighthouseLake(g, _pmMapR2ZoneGrid, pre, _pmLoreR2, W, H);
+    addHiddenGlade(g, _pmMapR2ZoneGrid, pre, W, H, 'source', 'bigtree');
+    addDungeonEntry(g, _pmMapR2ZoneGrid, pre, W, H, 'r2');
     carvePocket(g, _pmMapR2ZoneGrid, pre, W, H, 'mines_orichal', 'grotte_cristal', 21, 'rockwall', 'crystalgrass');
     const deco = decorateZonesV2('r2', g, _pmMapR2ZoneGrid, W, H, pre);
     const houses = decorateCountryside('r2', g, _pmMapR2ZoneGrid, W, H, deco);
     STORY_DICT.r2 = {};
     placeStory('r2', g, _pmMapR2ZoneGrid, W, H, STORY_DICT.r2);
+    clearDoors(g, deco, W, H);
     MAPX.r2 = { deco, houses, buildings: findBuildings(g, W, H), life: placeLife('r2', g, _pmMapR2ZoneGrid, deco, W, H) };
   }
   const storyDictFor = (mapId) => (mapId === 'r3' ? (R3 ? R3.story : {}) : STORY_DICT[mapId] || {});
@@ -961,7 +1421,7 @@
       ? `<div class="pm-result-screen"><div class="pm-result-title win">Victoire !</div><div>${bs.trainerName} est battu.${tr ? ` +${trainerPrize(bs.step)} Pomels` : ''}</div><button class="btn-primary" onclick="pmS4StoryWin()">${tr ? 'Retour à la carte' : 'Continuer l’histoire'}</button></div>`
       : `<div class="pm-result-screen"><div class="pm-result-title lose">Défaite…</div><div>Ton équipe a besoin de repos. Tu pourras retenter quand tu veux.</div><button class="btn-primary" onclick="pmGoTo('home')">Retour à la carte</button></div>`;
   };
-  const trainerPrize = (step) => ({ r1: 150, r2: 250, r3: 350 }[step.mapId] || 150);
+  const trainerPrize = (step) => ({ r1: 150, r2: 250, r3: 350, r4: 450, dg_grotte: 250, dg_mines: 350 }[step.mapId] || 150);
   window.pmS4StoryWin = function () {
     const bs = _pmBattleState;
     const step = bs && bs.step;
@@ -1005,24 +1465,25 @@
      ───────────────────────────────────────────────────────────────────────── */
   const _activeMap = pmGetActiveMapData;
   pmGetActiveMapData = function () {
-    const M = _pmCurrentMap === 'r3' ? r3Data() : _activeMap();
+    const M = _pmCurrentMap === 'r3' ? r3Data() : _pmCurrentMap === 'r4' ? r4Data() : DUNGEONS[_pmCurrentMap] ? dgData(_pmCurrentMap) : _activeMap();
     const orig = M.encounter;
     return { ...M, encounter: (z) => { const inst = maybeShiny(boostedPick(secretEncounter(z, orig), z, M.mapId)); if (inst) markSeen(inst.pokepomId); return inst; } };
   };
   const _filter = pmFilterCandidatesForMap;
   pmFilterCandidatesForMap = function (cands, mapId) {
     if (mapId === 'r3') return cands.filter((id) => PM_DEX[id].region === 3 && !PM_DEX[id].isEvolution && !PM_DEX[id].legendary && !PM_DEX[id].secret);
-    return _filter(cands, mapId).filter((id) => PM_DEX[id].region !== 3 && !PM_DEX[id].secret);
+    if (mapId === 'r4') return cands.filter((id) => !PM_DEX[id].legendary && !PM_DEX[id].secret && !PM_DEX[id].mythic);
+    return _filter(cands, mapId).filter((id) => PM_DEX[id].region !== 3 && PM_DEX[id].region !== 4 && !PM_DEX[id].secret);
   };
   const _league = pmGenerateLeagueOpponent;
   pmGenerateLeagueOpponent = function (round) {
-    for (let i = 0; i < 8; i++) { const o = _league(round); if (!PM_DEX[o.pokepomId].mythic && PM_DEX[o.pokepomId].region !== 3 && !PM_DEX[o.pokepomId].secret) return o; }
+    for (let i = 0; i < 8; i++) { const o = _league(round); if (!PM_DEX[o.pokepomId].mythic && PM_DEX[o.pokepomId].region !== 3 && PM_DEX[o.pokepomId].region !== 4 && !PM_DEX[o.pokepomId].secret) return o; }
     return pmCreatePokePomInstance('pomalis', Math.min(PM_R1_WILD_LEVEL_CAP, 4 + round));
   };
   const _getLore = pmGetLoreAt;
-  pmGetLoreAt = function (r, c) { return _pmCurrentMap === 'r3' ? (R3 && R3.lore[r + ',' + c]) || null : _getLore(r, c); };
+  pmGetLoreAt = function (r, c) { if (_pmCurrentMap === 'r4') return (R4 && R4.lore[r + ',' + c]) || null; return _pmCurrentMap === 'r3' ? (R3 && R3.lore[r + ',' + c]) || null : _getLore(r, c); };
 
-  const r3Unlocked = () => FEAT().r3 && story().done.includes('2g');
+  const r3Unlocked = () => !!window.PM_TEST_ALL || (FEAT().r3 && story().done.includes('2g'));
   function goR3() {
     if (!r3Unlocked()) {
       const why = !FEAT().r3 ? 'Le passage est scellé. De l’autre côté, on entend des trains… Quelque chose se prépare à l’est. Reviens plus tard.' : 'Le passage est gardé. Termine le chapitre 2 de l’histoire (Les Terres de PomStud) pour qu’on te laisse passer.';
@@ -1047,6 +1508,7 @@
 
   const _tryMove = pmMapTryMove;
   pmMapTryMove = function (dr, dc) {
+    if (window.PM_LOCK && Date.now() - window.PM_LOCK < 15000) return; // un dresseur arrive : on ne bouge plus
     const M = pmGetActiveMapData();
     const nr = _pmMapPlayer.r + dr, nc = _pmMapPlayer.c + dc;
     if (nr < 0 || nr >= M.H || nc < 0 || nc >= M.W) return;
@@ -1064,6 +1526,38 @@
       if (now - _pmMapLastStep < PM_STEP_COOLDOWN) return;
       _pmMapLastStep = now;
       tryGate(M, nr, nc, cell); return;
+    }
+    { const Xw = MAPX[M.mapId]; if (Xw && Xw.life && Xw.life.walkers.some((w) => w.r === nr && w.c === nc)) { window.PM_FACE = dr < 0 ? 0 : dr > 0 ? 1 : dc < 0 ? 2 : 3; return; } } // un passant devant : on ne lui marche pas dessus
+    if ([34, 35, 36, 37].includes(cell)) {
+      const now = Date.now();
+      if (now - _pmMapLastStep < PM_STEP_COOLDOWN) return;
+      _pmMapLastStep = now;
+      if (cell === 36) { if (DUNGEONS[M.mapId]) leaveDungeon(); else { const E = DG_ENTRY[M.mapId]; if (E) enterDungeon(E.id, { r: nr, c: nc }); } return; }
+      if (cell === 37) { openChest(M.mapId); return; }
+      if (cell === 34) {
+        if (!r4Unlocked()) { say('Ponton du phare', ['Un ferry attend, amarré. Sa capitaine n’est pas là… Elle doit se promener sur l’île.']); return; }
+        say('Capitaine Clémentine', ['En route pour l’Archipel des Agrumes ! Accroche-toi, ça tangue.'], () => { const p = pmGetPlayer(); p.currentMap = 'r4'; pmStopMap(); _pmCurrentMap = 'r4'; r4Data(); _pmMapPlayer = { r: 38, c: 40 }; window.PM_TW = null; pmSaveNow(); pmGoTo('home'); });
+        return;
+      }
+      if (cell === 35) {
+        say('Capitaine Clémentine', ['Retour vers les Terres de PomStud ? On lève l’ancre !'], () => { const p = pmGetPlayer(); p.currentMap = 'r2'; pmStopMap(); _pmCurrentMap = 'r2'; const M2 = pmGetActiveMapData(); let pos = null; for (let r = 0; r < M2.H && !pos; r++) for (let c = 0; c < M2.W; c++) if (M2.grid[r][c] === 34) { pos = { r, c: c - 1 }; break; } _pmMapPlayer = pos || { r: Math.floor(PM_MAP_R2_H / 2), c: 3 }; window.PM_TW = null; pmSaveNow(); pmGoTo('home'); });
+        return;
+      }
+    }
+    if (cell === 30) {
+      const now = Date.now();
+      if (now - _pmMapLastStep < PM_STEP_COOLDOWN) return;
+      _pmMapLastStep = now;
+      const X = MAPX[M.mapId], h = X && X.houses.find((q) => q.door && q.door[0] === nr && q.door[1] === nc);
+      if (h && window.pmEnterHouse) window.pmEnterHouse(M.mapId, h);
+      return;
+    }
+    if ([27, 28, 29].includes(cell)) {
+      const now = Date.now();
+      if (now - _pmMapLastStep < PM_STEP_COOLDOWN) return;
+      _pmMapLastStep = now;
+      if (window.pmEnterPlace) window.pmEnterPlace({ 27: 'pension', 28: 'tower', 29: 'trades' }[cell]);
+      return;
     }
     if ([16, 17, 18, 20].includes(cell)) {
       const now = Date.now();
@@ -1218,12 +1712,18 @@
 
   // Le joueur, redessiné par-dessus le décor (même dessin que la carte de la S3)
   function r3Player(ctx, T) {
-    const ppx = (_pmMapPlayer.c - _pmMapViewX) * T, ppy = (_pmMapPlayer.r - _pmMapViewY) * T;
+    if (window.PMHD && HDON(ctx)) { const PPq = pmPlayerPos(); PMHD.later((PPq.r - _pmMapViewY) * T + 1.5, () => r3PlayerNow(ctx, T)); return; }
+    r3PlayerNow(ctx, T);
+  }
+  function r3PlayerNow(ctx, T) {
+    const PP = pmPlayerPos(), kq = +ctx.canvas.dataset.k || 1;
+    const ppx = Math.round((PP.c - _pmMapViewX) * T * kq) / kq, ppy = Math.round((PP.r - _pmMapViewY) * T * kq) / kq;
     const av = PM_AVATARS.find((a) => a.id === _pmMapAvatar) || PM_AVATARS[0];
     const wf = Math.floor(Date.now() / 200) % 2;
     if (HDON(ctx)) {
-      const moving = Date.now() - _pmMapLastStep < 260;
-      PMHD.person(ctx, ppx, ppy, { shirt: av.body, hair: av.hair, skin: av.skin, cap: '#F5CF4A', bag: '#1F3F8F', scarf: '#F6EBD3' }, window.PM_FACE == null ? 1 : window.PM_FACE, moving ? wf : 0, 0);
+      // pas alterné : jambe gauche puis droite d'une case à l'autre
+      const stepF = PP.k != null ? (PP.k < 0.75 ? 1 + ((_pmMapPlayer.r + _pmMapPlayer.c) % 2) : 0) : 0;
+      PMHD.person(ctx, ppx, ppy, { shirt: av.body, hair: av.hair, skin: av.skin, cap: '#F5CF4A', bag: '#1F3F8F', scarf: '#F6EBD3' }, window.PM_FACE == null ? 1 : window.PM_FACE, stepF, 0);
       return;
     }
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(ppx + T / 2, ppy + T - 1, 5, 2, 0, 0, Math.PI * 2); ctx.fill();
@@ -1244,11 +1744,18 @@
     hauteurs_solenne: ['#CFC27A', '#DDD08C', '#B8AA62'], marais_oblivion: ['#3A3A4A', '#44445A', '#2E2E3C'],
   };
   // HD actif quand le canvas de la carte est à l'échelle K (voir pommon-hd.js)
-  window.pmDecoAt = (mapId, r, c) => { const X = MAPX[mapId]; return X && X.deco[r] ? X.deco[r][c] : null; };
+  // décors de zone dessinés en volume en mode HD (ceux sans lumière ni animation propre)
+  const PROP3D = new Set(['cliff', 'rockwall', 'edelweiss', 'boulder', 'cairn', 'sunflower', 'haystack', 'stalag', 'mushroom', 'log', 'basalt', 'icecrystal', 'orerock', 'cart', 'beam', 'sunbloom', 'column', 'ruin', 'reeds2']);
+  const SWAY3D = new Set(['sunflower', 'sunbloom', 'reeds2', 'edelweiss']);
+  window.pmDecoAt = (mapId, r, c) => { const X = MAPX[mapId] || (mapId === 'r3' && R3 ? R3 : null) || (mapId === 'r4' && R4 ? R4 : null); return X && X.deco && X.deco[r] ? X.deco[r][c] : null; };
   const HDON = (ctx) => !!(window.PMHD && ctx.canvas && +ctx.canvas.dataset.k > 1);
   // sol sous un PNJ : se raccorde au chemin voisin, sinon herbe de la zone (plus de carré de sable isolé)
-  function groundUnder(ctx, M, x, y, mr, mc) {
+  function groundUnder(ctx, M, x, y, mr, mc, onRoad) {
     const P = [7, 14, 16, 17, 20, 10, 11, 12, 15], g = (r, c) => (M.grid[r] ? M.grid[r][c] : -1);
+    if (M.mapId === 'r3') { // en ville : le pavé ou la rue de la Région 3, pas le chemin de terre
+      const road = onRoad != null ? onRoad : [g(mr - 1, mc), g(mr + 1, mc), g(mr, mc - 1), g(mr, mc + 1)].some((v) => v === 7);
+      r3Tile(ctx, x, y, road ? 7 : 0, null, M.zones[mr][mc], mr, mc, Date.now(), []); return;
+    }
     const e = { n: P.includes(g(mr - 1, mc)), s: P.includes(g(mr + 1, mc)), w: P.includes(g(mr, mc - 1)), o: P.includes(g(mr, mc + 1)) };
     const z = M.zones && M.zones[mr] ? M.zones[mr][mc] : null, zd = z && M.zoneDefs ? M.zoneDefs[z] : null;
     const zf = z ? ZFLOOR[z] : null, ground = zf ? zf[0] : zd && zd.ground ? zd.ground : GBA.grass;
@@ -1258,11 +1765,12 @@
     const T = 16, R = (a, b, w, h, col) => { ctx.fillStyle = col; ctx.fillRect(x + a, y + b, w, h); };
     const F = ZFLOOR[zone];
     if (F) { if (HDON(ctx)) PMHD.floor(ctx, x, y, F[0], r, c); else { R(0, 0, T, T, F[0]); for (let i = 0; i < 4; i++) R(Math.floor(hsh(r, c, i) * 14), Math.floor(hsh(r, c, i + 5) * 14), 2, 1, i % 2 ? F[1] : F[2]); } }
-    else if (d && d.startsWith('crop')) { R(0, 0, T, T, '#7A5A3A'); }
+    else if (d && d.startsWith('crop')) { if (!HDON(ctx)) R(0, 0, T, T, '#7A5A3A'); }
     else if (d === 'pond2' || d === 'streetlamp') { if (HDON(ctx)) PMHD.floor(ctx, x, y, GBA.grass, r, c); else { R(0, 0, T, T, '#78C850'); R(3, 9, 2, 1, '#58A838'); R(11, 4, 2, 1, '#58A838'); } }
     const tufts = (col, dark, n = 3) => { if (HDON(ctx)) { PMHD.tuft(ctx, x, y, col, dark, r, c, t, n + 1); return; } for (let i = 0; i < n; i++) { const bx = 2 + i * (12 / n) + Math.floor(hsh(r, c, i) * 2); R(bx, 6, 2, 9, dark); R(bx + 1, 4 + (i % 2), 1, 11, col); R(bx - 1, 8, 1, 6, col); } };
     const glow = (rad, col) => lights.push([x + 8, y + 8, rad, col]);
-    const wave = (deep, light) => { if (HDON(ctx)) { PMHD.water(ctx, x, y, deep, light, t, r, c); return; } R(0, 0, T, T, deep); const w = Math.floor(t / 420 + c) % 4; R(w * 3, 4, 5, 1, light); R(((w + 2) % 4) * 3, 11, 4, 1, light); };
+    const wave = (deep, light) => { if (HDON(ctx)) { PMHD.water(ctx, x, y, deep, light, t, r, c); const G = CUR_M && CUR_M.grid, w = (a, b) => !G || !G[a] || G[a][b] === 6 || G[a][b] === undefined; PMHD.bank(ctx, x, y, { n: w(r - 1, c), s: w(r + 1, c), w: w(r, c - 1), o: w(r, c + 1) }); return; } R(0, 0, T, T, deep); const w = Math.floor(t / 420 + c) % 4; R(w * 3, 4, 5, 1, light); R(((w + 2) % 4) * 3, 11, 4, 1, light); };
+    if (HDON(ctx) && PROP3D.has(d)) { PMHD.deco(ctx, x, y, d + (c % 3), (g) => zoneTile(g, 0, 0, cell, d, null, r, c, 0, []), SWAY3D.has(d), t, r, c); return; }
     switch (d) {
       // Prairie Élémentaire
       case 'grassE': tufts('#8FD86A', '#4E9A3A'); return;
@@ -1279,7 +1787,7 @@
       case 'boulder': R(2, 5, 12, 10, '#7E7A70'); R(3, 4, 9, 3, '#9E9A8E'); R(9, 10, 4, 3, '#6A665C'); return;
       case 'cairn': { R(4, 11, 8, 4, '#8E8A80'); R(5, 7, 6, 4, '#A09C92'); R(6, 3, 4, 4, '#8E8A80'); const f = Math.sin(t / 200) > 0; R(10, 0, 1, 7, '#5A3E24'); R(11, 0, f ? 4 : 3, 3, '#E8603A'); return; }
       // Plaine Lumineuse
-      case 'wheat': for (let i = 0; i < 4; i++) { const bx = 1 + i * 4, sw = Math.round(Math.sin(t / 500 + c + i) * 1); R(bx + sw, 3, 2, 4, '#E8B830'); R(bx, 6, 1, 10, '#B89A40'); } return;
+      case 'wheat': if (HDON(ctx)) { PMHD.wheat(ctx, x, y, r, c, t); return; } for (let i = 0; i < 4; i++) { const bx = 1 + i * 4, sw = Math.round(Math.sin(t / 500 + c + i) * 1); R(bx + sw, 3, 2, 4, '#E8B830'); R(bx, 6, 1, 10, '#B89A40'); } return;
       case 'sunflower': R(7, 7, 2, 9, '#4E8A3A'); R(9, 10, 3, 2, '#4E8A3A'); R(4, 1, 8, 7, '#F5CF4A'); R(6, 3, 4, 3, '#6B4A2A'); return;
       case 'haystack': R(2, 6, 12, 9, '#D8B048'); R(4, 3, 8, 4, '#E8C460'); R(3, 9, 10, 1, '#B8902E'); return;
       case 'obelisk': R(5, 0, 6, 16, '#E8E0C8'); R(6, 0, 4, 2, '#F5CF4A'); R(7, 5, 2, 6, '#C8B88A'); glow(26, 'rgba(255,230,150,'); return;
@@ -1298,12 +1806,12 @@
       case 'ashgrass': tufts('#A8584A', '#5A2A22'); return;
       case 'ember': { const k = Math.sin(t / 180 + c) > 0; R(5, 10, 6, 5, '#2A1A18'); R(6, k ? 7 : 8, 4, 4, '#FF7A2A'); R(7, k ? 6 : 7, 2, 2, '#F5CF4A'); glow(20, 'rgba(255,120,40,'); return; }
       case 'basalt': R(2, 4, 12, 12, '#2A2224'); R(3, 3, 5, 3, '#3E3436'); R(9, 6, 4, 2, '#3E3436'); return;
-      case 'lava': { R(0, 0, T, T, '#C8401E'); const w = Math.floor(t / 300 + c * 2) % 4; R(w * 3, 3, 6, 2, '#FF9A2A'); R(((w + 2) % 4) * 3, 10, 5, 2, '#F5CF4A'); glow(28, 'rgba(255,110,40,'); return; }
+      case 'lava': if (HDON(ctx)) { PMHD.lava(ctx, x, y, t, r, c); glow(28, 'rgba(255,110,40,'); return; } { R(0, 0, T, T, '#C8401E'); const w = Math.floor(t / 300 + c * 2) % 4; R(w * 3, 3, 6, 2, '#FF9A2A'); R(((w + 2) % 4) * 3, 10, 5, 2, '#F5CF4A'); glow(28, 'rgba(255,110,40,'); return; }
       // Glaciers de Vorh
       case 'snowgrass': tufts('#9DC8E8', '#5E8AAE'); return;
       case 'icecrystal': R(7, 3, 2, 11, '#BFE8FF'); R(3, 7, 10, 2, '#BFE8FF'); R(5, 5, 6, 6, '#E8F8FF'); return;
       case 'snowpine': if (HDON(ctx)) { PMHD.tree(ctx, x, y, 'snow', r, c); return; } R(7, 12, 2, 4, '#5A3E24'); ctx.fillStyle = '#2E5A4A'; ctx.beginPath(); ctx.moveTo(x + 8, y); ctx.lineTo(x + 14, y + 13); ctx.lineTo(x + 2, y + 13); ctx.fill(); R(5, 4, 6, 2, '#F4FAFF'); R(3, 9, 10, 2, '#F4FAFF'); return;
-      case 'ice': R(0, 0, T, T, '#A8D8F0'); R(2, 3, 8, 1, '#E8F8FF'); R(6, 9, 7, 1, '#E8F8FF'); R(9, 4, 1, 6, '#88B8D4'); return;
+      case 'ice': if (HDON(ctx)) { PMHD.ice(ctx, x, y, r, c); return; } R(0, 0, T, T, '#A8D8F0'); R(2, 3, 8, 1, '#E8F8FF'); R(6, 9, 7, 1, '#E8F8FF'); R(9, 4, 1, 6, '#88B8D4'); return;
       // Mines d'Orichal
       case 'gravel': for (let i = 0; i < 6; i++) R(1 + Math.floor(hsh(r, c, i) * 12), 3 + Math.floor(hsh(r, c, i + 3) * 10), 3, 2, i % 2 ? '#8A7A5E' : '#3A2E20'); R(4, 6, 1, 8, '#6E7A4A'); R(10, 5, 1, 9, '#6E7A4A'); return;
       case 'minerail': R(0, 3, T, 10, '#4A3C2A'); for (let i = 1; i < 16; i += 4) R(i, 3, 2, 10, '#7A5A3A'); R(0, 5, T, 1, '#A9A294'); R(0, 11, T, 1, '#A9A294'); return;
@@ -1332,7 +1840,22 @@
       case 'ghostgrassFlower': { const fy = Math.round(Math.sin(t / 400 + c) * 2); R(5, 5 + fy, 6, 4, '#F5CF4A'); R(6, 6 + fy, 2, 2, '#2E4FA0'); glow(16, 'rgba(200,190,255,'); return; }
       case 'gateOpen': R(3, 10, 3, 2, 'rgba(0,0,0,.25)'); R(10, 4, 2, 2, 'rgba(0,0,0,.25)'); return;
       // Campagne : champs, étangs, réverbères
-      case 'crop0': case 'crop1': for (let i = 0; i < 4; i++) { R(i * 4 + 1, 0, 2, T, '#5E4228'); R(i * 4 + 1, 3 + (i % 2) * 6, 2, 3, d === 'crop0' ? '#6EBB4E' : '#E8A23A'); R(i * 4 + 1, 10 - (i % 2) * 6, 2, 3, d === 'crop0' ? '#4E9A3A' : '#D9783F'); } return;
+      case 'crop0': case 'crop1': if (HDON(ctx)) { PMHD.crop(ctx, x, y, d, r, c, t); return; } for (let i = 0; i < 4; i++) { R(i * 4 + 1, 0, 2, T, '#5E4228'); R(i * 4 + 1, 3 + (i % 2) * 6, 2, 3, d === 'crop0' ? '#6EBB4E' : '#E8A23A'); R(i * 4 + 1, 10 - (i % 2) * 6, 2, 3, d === 'crop0' ? '#4E9A3A' : '#D9783F'); } return;
+      case 'sea': wave('#2A7FC4', '#BDE6FF'); return;
+      case 'sand': if (HDON(ctx)) { PMHD.floor(ctx, x, y, '#E8D49A', r, c); return; } R(0, 0, T, T, '#E8D49A'); return;
+      case 'cavewall': R(0, 0, T, T, '#16121E'); R(0, 0, T, 2, '#221C2C'); return;
+      case 'cavemouth': case 'dock': if (HDON(ctx)) { const kk = d; PMHD.later(y + 2, () => PMHD.prop(ctx, x, y, kk, t, c)); return; } R(2, 2, 12, 12, '#2A2230'); return;
+      case 'dune': tufts('#E8D890', '#B89A50'); return;
+      case 'shell': if (HDON(ctx)) { PMHD.prop(ctx, x, y, 'shell', t, c); return; } R(6, 8, 4, 3, '#FFE6D0'); return;
+      case 'palm': case 'parasol': case 'lighthouse': if (HDON(ctx)) { const kk = d; PMHD.later(y + 2, () => PMHD.prop(ctx, x, y, kk, t, c)); return; } R(6, 2, 4, 14, '#8A6A42'); return;
+      case 'mill': case 'wheel': if (HDON(ctx)) { const kk = d, span = d === 'mill' ? 2 : 3; if (d === 'wheel') for (let i = 0; i < 9; i++) PMHD.plaza(ctx, x + (i % 3) * T, y + Math.floor(i / 3) * T, r, c + i); PMHD.later(y + (span - 1) * T + 2, () => PMHD.prop(ctx, x, y, kk, t, c)); return; } R(0, 0, T, T, '#A8A096'); return;
+      case 'millX': case 'wheelX': return; // dessinés avec la case principale
+      case 'bridge': if (HDON(ctx)) { PMHD.water(ctx, x, y, '#3E8AC8', '#8FC8F0', t, r, c); PMHD.prop(ctx, x, y, 'bridge', t, c); return; } R(0, 0, T, T, '#A8784A'); return;
+      case 'thicket': if (HDON(ctx)) { PMHD.bush(ctx, x, y, '#3C8A4E'); if (Math.floor(t / 300 + c) % 17 === 0) { ctx.fillStyle = 'rgba(255,255,220,.9)'; ctx.fillRect(x + 11, y + 3, 1.5, 1.5); } return; } R(2, 4, 12, 10, '#3C8A4E'); return;
+      case 'plaza': if (HDON(ctx)) { PMHD.plaza(ctx, x, y, r, c); return; } R(0, 0, T, T, '#CFC8BA'); return;
+      case 'fountain': if (HDON(ctx)) { for (let i = 0; i < 4; i++) PMHD.plaza(ctx, x + (i % 2) * T, y + Math.floor(i / 2) * T, r + Math.floor(i / 2), c + (i % 2)); PMHD.prop(ctx, x, y, 'fountain', t); return; } R(0, 0, T * 2, T * 2, '#8FC8F0'); return;
+      case 'fountainX': return; // dessinée avec la fontaine
+      case 'bench': case 'bed': case 'stall': if (HDON(ctx)) { PMHD.plaza(ctx, x, y, r, c); PMHD.prop(ctx, x, y, d, t, c); return; } R(2, 4, 12, 8, d === 'bed' ? '#5E9C42' : '#8A6A42'); return;
       case 'pond2': wave('#3E8AC8', '#8FC8F0'); return;
       case 'streetlamp': if (HDON(ctx)) {
         PMHD.at(ctx, x, y, (g) => {
@@ -1515,6 +2038,26 @@
     grotte_cristal: { map: 'r2', species: 'quartzine', def: { label: 'Grotte de cristal', grass1: '#5E6A9A', grass2: '#7A86B8', ground: '#3E4670', types: ['glace', 'lumiere'], legendRate: 0 } },
     quai_fantome:   { map: 'r3', species: 'ticketome', def: { label: 'Quai fantôme', grass1: '#4A4458', grass2: '#5E586E', ground: '#35303F', types: ['ombre', 'air'], water: 0 } },
   };
+  // Nouveaux lieux (déc. 2026) : biomes et clairières cachées
+  Object.assign(SECRET_ZONES, {
+    lucioles: { map: 'r1', species: null, def: { label: 'Clairière des lucioles', grass1: '#4E9A4E', grass2: '#6EBE6A', ground: '#3E7E42', types: ['lumiere', 'plante'], legendRate: 0 } },
+    source:   { map: 'r2', species: null, def: { label: 'Source cachée', grass1: '#4E8A9A', grass2: '#6EAABA', ground: '#3E6E7A', types: ['eau', 'glace'], legendRate: 0 } },
+    toit_secret: { map: 'r3', species: null, def: { label: 'Jardin suspendu', grass1: '#5E8A4E', grass2: '#7EAA6A', ground: '#4E6E42', types: ['air', 'plante'], water: 0 } },
+  });
+  Object.assign(PM_ZONES, {
+    plage: { label: 'Plage du Lac', grass1: '#C8B070', grass2: '#E0CC8A', ground: '#E8D49A', types: ['eau', 'lumiere'], legendRate: 0 },
+    lucioles: SECRET_ZONES.lucioles.def,
+  });
+  Object.assign(PM_R2_ZONES, {
+    ile_phare: { label: 'Île du Phare', grass1: '#6EA860', grass2: '#88C478', ground: '#7CB86A', types: ['eau', 'air'], legendRate: 0.03 },
+    source: SECRET_ZONES.source.def,
+  });
+  Object.assign(R3_ZONES, { toit_secret: SECRET_ZONES.toit_secret.def });
+  ZFLOOR.plage = ['#E8D49A', '#F0DEAA', '#D8C084'];
+  ZFLOOR.ile_phare = ['#7CB86A', '#8CC87A', '#6CA85A'];
+  ZFLOOR.lucioles = ['#3E7E42', '#4E8E52', '#2E6E32'];
+  ZFLOOR.source = ['#3E6E7A', '#4E7E8A', '#2E5E6A'];
+  ZFLOOR.toit_secret = ['#4E6E42', '#5E7E52', '#3E5E32'];
   Object.assign(PM_ZONES, { clairiere: SECRET_ZONES.clairiere.def });
   Object.assign(PM_R2_ZONES, { grotte_cristal: SECRET_ZONES.grotte_cristal.def });
   Object.assign(R3_ZONES, { quai_fantome: SECRET_ZONES.quai_fantome.def });
@@ -1526,7 +2069,9 @@
   function carvePocket(grid, zones, deco, W, H, zoneId, secretId, gate, ring, inner) {
     const b = zoneBoxes(zones, H, W)[zoneId]; if (!b) return null;
     const h = 5, w = 7;
+    // avec les zones organiques, les coins ont souvent disparu : on essaie aussi toutes les positions de la zone
     const corners = [[b.r0, b.c1 - w], [b.r0, b.c0], [b.r1 - h, b.c0], [b.r1 - h, b.c1 - w]];
+    for (let r = b.r0; r <= b.r1 - h; r++) for (let c = b.c0; c <= b.c1 - w; c++) corners.push([r, c]);
     for (const [r0, c0] of corners) {
       let okk = true;
       for (let dr = -1; dr <= h && okk; dr++) for (let dc = -1; dc <= w && okk; dc++) {
@@ -1537,7 +2082,7 @@
       }
       if (!okk) continue;
       // l'entrée : au milieu du côté qui donne vers le centre de la zone
-      const towardDown = r0 === b.r0;
+      const towardDown = r0 + h / 2 < (b.r0 + b.r1) / 2;
       const gr = towardDown ? r0 + h - 1 : r0, gc = c0 + Math.floor(w / 2);
       for (let dr = 0; dr < h; dr++) for (let dc = 0; dc < w; dc++) {
         const r = r0 + dr, c = c0 + dc, edge = dr === 0 || dc === 0 || dr === h - 1 || dc === w - 1;
@@ -1561,7 +2106,7 @@
   function badgeTotal(p) { return (p.badges || []).length + (p.badgesR2 || []).length; }
   function tryGate(M, r, c, cell) {
     const G = GATES[cell], p = pmGetPlayer();
-    if (badgeTotal(p) < G.need) { say(G.title, [G.no]); return; }
+    if (badgeTotal(p) < G.need && !window.PM_TEST_ALL) { say(G.title, [G.no]); return; }
     sfx('gate');
     say(G.title, [G.yes], () => {
       M.grid[r][c] = 0; MAPX[M.mapId].deco[r][c] = 'gateOpen';
@@ -1583,8 +2128,8 @@
     if (!S) return orig(zone);
     const p = pmGetPlayer(), team = pmGetTeam(p);
     const avg = team.length ? Math.floor(team.reduce((s, x) => s + x.level, 0) / team.length) : 5;
-    if (Math.random() < 0.55) return pmCreatePokePomInstance(S.species, Math.max(5, Math.min(PM_LEVEL_MAX, avg + 1)));
-    const pool = PM_DEX_IDS.filter((id) => { const d = PM_DEX[id]; return S.def.types.includes(d.type) && !d.isEvolution && !d.legendary && !d.secret; });
+    if (S.species && Math.random() < 0.55) return pmCreatePokePomInstance(S.species, Math.max(5, Math.min(PM_LEVEL_MAX, avg + 1)));
+    const pool = PM_DEX_IDS.filter((id) => { const d = PM_DEX[id]; return S.def.types.includes(d.type) && !d.isEvolution && !d.legendary && !d.secret && d.region !== 4; });
     return pmCreatePokePomInstance(pool[Math.floor(Math.random() * pool.length)] || S.species, Math.max(3, Math.min(PM_LEVEL_MAX, avg)));
   }
 
@@ -1653,7 +2198,7 @@
 
   function placeLife(mapId, grid, zones, deco, W, H) {
     const rnd = Math.random, trainers = [], hidden = [], walkers = [];
-    const SPECIAL = new Set([2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 21, 22, 24, 26]);
+    const SPECIAL = new Set([2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 21, 22, 24, 26, 27, 28, 29, 30, 34, 35, 36, 37]);
     const near = (r, c, d) => { for (let dr = -d; dr <= d; dr++) for (let dc = -d; dc <= d; dc++) { const v = grid[r + dr] && grid[r + dr][c + dc]; if (SPECIAL.has(v)) return true; } return false; };
     const cand = [];
     for (let r = 2; r < H - 2; r++) for (let c = 2; c < W - 2; c++) {
@@ -1663,7 +2208,7 @@
       cand.push([r, c, roadDir]);
     }
     for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
-    const want = { r1: 5, r2: 7, r3: 6 }[mapId] || 5;
+    const want = { r1: 6, r2: 8, r3: 7 }[mapId] || 6; // assez pour animer les routes, pas assez pour être lourd
     for (const [r, c, dir] of cand) {
       if (trainers.length >= want) break;
       if (trainers.some((t) => Math.abs(t.r - r) + Math.abs(t.c - c) < 10)) continue;
@@ -1674,10 +2219,10 @@
     // objets cachés dans les zones
     const zc = [];
     for (let r = 1; r < H - 1; r++) for (let c = 1; c < W - 1; c++) if (zones[r][c] && !SECRET_ZONES[zones[r][c]] && [0, 1].includes(grid[r][c])) zc.push([r, c]);
-    for (let i = 0; i < 9 && zc.length; i++) { const [r, c] = zc.splice(Math.floor(rnd() * zc.length), 1)[0]; hidden.push({ r, c, item: i === 0 }); }
+    for (let i = 0; i < 13 && zc.length; i++) { const [r, c] = zc.splice(Math.floor(rnd() * zc.length), 1)[0]; hidden.push({ r, c, item: i === 0 }); }
     // passants sur les routes
     const roads = []; for (let r = 1; r < H - 1; r++) for (let c = 1; c < W - 1; c++) if (grid[r][c] === 7) roads.push([r, c]);
-    for (let i = 0; i < 7 && roads.length; i++) { const [r, c] = roads[Math.floor(rnd() * roads.length)]; walkers.push({ r, c, pr: r, pc: c, dir: Math.floor(rnd() * 4), at: 0, look: TRAINER_LOOKS[i % TRAINER_LOOKS.length] }); }
+    for (let i = 0; i < 10 && roads.length; i++) { const [r, c] = roads[Math.floor(rnd() * roads.length)]; walkers.push({ r, c, pr: r, pc: c, dir: Math.floor(rnd() * 4), at: 0, look: TRAINER_LOOKS[i % TRAINER_LOOKS.length] }); }
     return { trainers, hidden, walkers };
   }
 
@@ -1688,19 +2233,48 @@
   function trainerTeam(t, mapId) {
     const p = pmGetPlayer(), team = pmGetTeam(p);
     const avg = team.length ? Math.floor(team.reduce((s, x) => s + x.level, 0) / team.length) : 5;
-    const reg = mapId === 'r3' ? 3 : mapId === 'r2' ? 2 : 1;
+    const reg = mapId === 'r4' ? 4 : mapId === 'r3' ? 3 : mapId === 'r2' ? 2 : 1;
     const pool = PM_DEX_IDS.filter((id) => { const d = PM_DEX[id]; return (d.region || 1) === reg && !d.legendary && !d.secret && !d.mythic; });
     let h = 0; for (const ch of t.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     return Array.from({ length: t.size }, (_, i) => [pool[(h + i * 7) % pool.length], Math.max(3, Math.min(PM_LEVEL_MAX, avg + (i === t.size - 1 ? 1 : 0)))]);
   }
+  // Défi d'un dresseur, comme dans les jeux : il te repère (« ! »), marche jusqu'à toi, parle, puis le combat s'ouvre
+  function battleIntro(then) {
+    const el = document.createElement('div'); el.className = 'pm-vs';
+    el.innerHTML = '<i></i><i></i><i></i><i></i><i></i><i></i>';
+    document.body.appendChild(el);
+    sfx('encounter');
+    setTimeout(() => { try { then(); } finally { setTimeout(() => el.remove(), 350); } }, 900);
+  }
+  function lockMap(on) { window.PM_LOCK = on ? Date.now() : 0; }
   function challenge(t, M) {
     if (beaten(M.mapId).has(t.id)) { say(t.name, ['Bien joué tout à l’heure. Je retourne à mon poste.']); return; }
-    t.alert = Date.now();
-    pmRenderMap();
-    setTimeout(() => say(t.name, [t.line], () => startStoryBattle({ id: 'trainer:' + t.id, kind: 'trainer', trainer: t, mapId: M.mapId, team: trainerTeam(t, M.mapId) }, t.name)), 450);
+    if (window.PM_LOCK) return;
+    lockMap(true);
+    t.alert = Date.now(); sfx('gate');
+    const P = _pmMapPlayer;
+    // le dresseur se tourne vers toi, avance case par case jusqu'à être collé
+    const face = Math.abs(P.r - t.r) >= Math.abs(P.c - t.c) ? (P.r < t.r ? 0 : 1) : (P.c < t.c ? 2 : 3);
+    t.dir = face;
+    const walk = () => {
+      if (_pmView !== 'home') { lockMap(false); return; }
+      const dist = Math.abs(P.r - t.r) + Math.abs(P.c - t.c);
+      if (dist <= 1) {
+        window.PM_FACE = [1, 0, 3, 2][t.dir]; // le joueur se tourne vers le dresseur
+        setTimeout(() => say(t.name, [t.line], () => { lockMap(false); battleIntro(() => startStoryBattle({ id: 'trainer:' + t.id, kind: 'trainer', trainer: t, mapId: M.mapId, team: trainerTeam(t, M.mapId) }, t.name)); }), 160);
+        return;
+      }
+      const [dr, dc] = DIRS[t.dir], nr = t.r + dr, nc = t.c + dc;
+      const v = M.grid[nr] && M.grid[nr][nc];
+      if (v === undefined || ![0, 1, 7, 9].includes(v)) { t.walkTo = null; setTimeout(() => { walk.blocked = true; say(t.name, [t.line], () => { lockMap(false); battleIntro(() => startStoryBattle({ id: 'trainer:' + t.id, kind: 'trainer', trainer: t, mapId: M.mapId, team: trainerTeam(t, M.mapId) }, t.name)); }); }, 160); return; }
+      M.grid[t.r][t.c] = t.under == null ? 0 : t.under; t.under = v; M.grid[nr][nc] = 26;
+      t.pr = t.r; t.pc = t.c; t.mv = Date.now(); t.r = nr; t.c = nc;
+      setTimeout(walk, 230);
+    };
+    setTimeout(walk, 750); // le temps de voir le « ! »
   }
   function checkSight(M) {
-    const X = MAPX[M.mapId]; if (!X || !X.life || _pmView !== 'home') return;
+    const X = MAPX[M.mapId]; if (!X || !X.life || _pmView !== 'home' || window.PM_LOCK) return;
     const won = beaten(M.mapId);
     for (const t of X.life.trainers) {
       if (won.has(t.id)) continue;
@@ -1737,14 +2311,15 @@
     for (const w of X.life.walkers) {
       if (t - w.at < 520) continue;
       w.at = t; w.pr = w.r; w.pc = w.c;
-      const opts = DIRS.map((d, i) => i).filter((i) => { const [dr, dc] = DIRS[i]; return M.grid[w.r + dr] && M.grid[w.r + dr][w.c + dc] === 7; });
+      const P = _pmMapPlayer, occupied = (r, c) => (P && P.r === r && P.c === c) || X.life.walkers.some((o) => o !== w && o.r === r && o.c === c);
+      const opts = DIRS.map((d, i) => i).filter((i) => { const [dr, dc] = DIRS[i]; return M.grid[w.r + dr] && M.grid[w.r + dr][w.c + dc] === 7 && !occupied(w.r + dr, w.c + dc); });
       if (!opts.length) continue;
       if (!opts.includes(w.dir) || Math.random() < 0.15) w.dir = opts[Math.floor(Math.random() * opts.length)];
       w.r += DIRS[w.dir][0]; w.c += DIRS[w.dir][1];
     }
   }
   function drawPerson(ctx, x, y, look, facing) {
-    if (HDON(ctx)) { PMHD.person(ctx, x, y, { shirt: look[0], hair: look[1] }, facing === 0 ? 0 : facing === 1 ? 1 : facing === 2 ? 2 : 3, Math.floor(Date.now() / 260) % 2, 0); return; }
+    if (HDON(ctx)) { PMHD.person(ctx, x, y, { shirt: look[0], hair: look[1] }, facing === 0 ? 0 : facing === 1 ? 1 : facing === 2 ? 2 : 3, Math.floor(Date.now() / 260) % 2 + 1, 0); return; }
     ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x + 8, y + 15, 5, 2, 0, 0, 7); ctx.fill();
     ctx.fillStyle = look[0]; ctx.fillRect(x + 4, y + 7, 8, 6);
     ctx.fillStyle = '#F0C890'; ctx.fillRect(x + 5, y + 2, 6, 5);
@@ -1765,20 +2340,29 @@
       ctx.fillStyle = '#FFFFFF'; ctx.fillRect(x + 7, y + 3, 2, 6); ctx.fillRect(x + 5, y + 5, 6, 2);
     }
     for (const w of X.life.walkers) {
-      const k = Math.min(1, (t - w.at) / 520);
+      const k = Math.min(1, (t - w.at) / 520), moving = k < 1 && (w.pr !== w.r || w.pc !== w.c);
       const x = ((w.pc + (w.c - w.pc) * k) - _pmMapViewX) * T, y = ((w.pr + (w.r - w.pr) * k) - _pmMapViewY) * T;
       if (x < -T || y < -T || x > cols * T || y > rows * T) continue;
-      drawPerson(ctx, x, y, w.look, w.dir);
+      if (HDON(ctx)) PMHD.later(y + 1, () => PMHD.person(ctx, x, y, { shirt: w.look[0], hair: w.look[1] }, w.dir, moving ? 1 + ((w.r + w.c + (k < 0.5 ? 0 : 1)) % 2) : 0, 0));
+      else drawPerson(ctx, x, y, w.look, w.dir);
     }
     for (const tr of X.life.trainers) {
-      const x = (tr.c - _pmMapViewX) * T, y = (tr.r - _pmMapViewY) * T;
+      const km = tr.mv ? Math.min(1, (t - tr.mv) / 230) : 1, rr0 = tr.mv && km < 1 ? tr.pr + (tr.r - tr.pr) * km : tr.r, cc0 = tr.mv && km < 1 ? tr.pc + (tr.c - tr.pc) * km : tr.c;
+      const x = (cc0 - _pmMapViewX) * T, y = (rr0 - _pmMapViewY) * T;
       if (x < -T || y < -T || x > cols * T || y > rows * T) continue;
-      drawPerson(ctx, x, y, tr.look, tr.dir);
-      if (!won.has(tr.id)) {
-        // badge de dresseur, et « ! » quand il t'a vu
-        ctx.fillStyle = '#FF7C86'; ctx.fillRect(x + 11, y + 8, 2, 2);
-        if (tr.alert && t - tr.alert < 1400) { ctx.fillStyle = '#FFFFFF'; ctx.fillRect(x + 4, y - 14, 8, 11); ctx.fillStyle = '#D9403A'; ctx.fillRect(x + 7, y - 12, 2, 5); ctx.fillRect(x + 7, y - 6, 2, 2); }
-      }
+      const drawTr = () => {
+      if (HDON(ctx)) PMHD.person(ctx, x, y, { shirt: tr.look[0], hair: tr.look[1] }, tr.dir, km < 1 ? 1 + ((tr.r + tr.c) % 2) : 0, 0);
+      else drawPerson(ctx, x, y, tr.look, tr.dir);
+      if (!won.has(tr.id) && tr.alert && t - tr.alert < 1500) {
+        const pop = Math.min(1, (t - tr.alert) / 140), bx = x + 8, by = y - 13 - pop * 3;
+        ctx.save(); ctx.translate(bx, by); ctx.scale(pop, pop);
+        ctx.fillStyle = '#FFFFFF'; ctx.strokeStyle = '#2A2230'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(-5, -7); ctx.lineTo(5, -7); ctx.quadraticCurveTo(7, -7, 7, -5); ctx.lineTo(7, 3); ctx.quadraticCurveTo(7, 5, 5, 5); ctx.lineTo(2, 5); ctx.lineTo(0, 8); ctx.lineTo(-2, 5); ctx.lineTo(-5, 5); ctx.quadraticCurveTo(-7, 5, -7, 3); ctx.lineTo(-7, -5); ctx.quadraticCurveTo(-7, -7, -5, -7); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#E0403A'; ctx.fillRect(-1.1, -5, 2.2, 5.6); ctx.fillRect(-1.1, 1.6, 2.2, 2);
+        ctx.restore();
+      } else if (!won.has(tr.id)) { ctx.fillStyle = '#FF7C86'; ctx.beginPath(); ctx.arc(x + 12.5, y + 9, 1.1, 0, 7); ctx.fill(); }
+      };
+      if (HDON(ctx)) PMHD.later(y + 1, drawTr); else drawTr();
     }
   }
 
@@ -1934,9 +2518,10 @@
     const d = PM_DEX[id];
     if (d.secret) return 'Quelque part, derrière un passage fermé…';
     if (d.mythic) return 'Au bout de l’histoire.';
+    if (d.storyGift) return 'Au bout du chapitre 5, sur le Volcan du Cédrat.';
     if (d.legendary) { const L = LEGENDS.find((l) => l.id === id); return L ? `${R3_ZONES[L.zone].label}, ${L.label}` : 'Lieu légendaire'; }
     if (d.isEvolution) return 'Par évolution';
-    const reg = d.region === 3 ? R3_ZONES : d.region === 2 ? PM_R2_ZONES : PM_ZONES;
+    const reg = d.region === 4 ? R4_ZONES : d.region === 3 ? R3_ZONES : d.region === 2 ? PM_R2_ZONES : PM_ZONES;
     const z = Object.entries(reg).filter(([k, zz]) => !SECRET_ZONES[k] && (zz.types || []).includes(d.type)).map(([, zz]) => zz.label);
     return z.length ? z.join(', ') : 'Rencontres rares';
   }
@@ -1944,7 +2529,7 @@
     const p = pmGetPlayer(); const st = s4(); st.dexRewards = st.dexRewards || [];
     const caught = new Set([...(p.dexSeen || []), ...(p.collection || []).map((i) => i.pokepomId)]);
     const seen = new Set([...(st.seen || []), ...caught]);
-    const all = PM_DEX_IDS.filter((id) => caught.has(id) || ((FEAT().legendaires || !PM_DEX[id].legendary) && (FEAT().r3 || (PM_DEX[id].region || 1) !== 3)));
+    const all = PM_DEX_IDS.filter((id) => caught.has(id) || ((FEAT().legendaires || !PM_DEX[id].legendary) && (FEAT().r3 || (PM_DEX[id].region || 1) !== 3) && (PM_DEX[id].region !== 4 || r4Unlocked())));
     const pct = caught.size / all.length;
     const reg = region || 1;
     const list = all.filter((id) => (PM_DEX[id].region || 1) === reg);
@@ -1954,7 +2539,7 @@
       <div class="pm-s4-row"><div class="pm-s4-chap"><span>PokéDex</span><b>${caught.size} capturés · ${seen.size} vus · ${all.length} au total</b></div><button class="pm-btn" data-close>Fermer</button></div>
       <div class="pm-s4-bar"><i style="width:${Math.round(pct * 100)}%"></i></div>
       <div class="pm-s4-tiers">${tiers}</div>
-      <div class="pm-s4-tabs">${[1, 2, 3].filter((r) => r < 3 || FEAT().r3).map((r) => `<button class="pm-btn ${r === reg ? 'on' : ''}" data-reg="${r}">Région ${r}</button>`).join('')}</div>
+      <div class="pm-s4-tabs">${[1, 2, 3, 4].filter((r) => r < 3 || (r === 3 && FEAT().r3) || (r === 4 && all.some((id) => PM_DEX[id].region === 4))).map((r) => `<button class="pm-btn ${r === reg ? 'on' : ''}" data-reg="${r}">${r === 4 ? 'Archipel' : `Région ${r}`}</button>`).join('')}</div>
       <div class="pm-s4-dex">${list.map((id) => { const d = PM_DEX[id], c = caught.has(id), v = seen.has(id), sh = (p.collection || []).some((i) => i.pokepomId === id && i.shiny);
         return `<div class="pm-s4-dexcard ${c ? 'c' : v ? 'v' : 'u'}"><canvas width="64" height="64" data-dex="${id}" data-mode="${c ? 'c' : v ? 'v' : 'u'}"></canvas><b>${c || v ? d.name : '???'}${sh ? ' ✨' : ''}</b><span>${c || v ? `${PM_TYPE_EMOJI[d.type] || ''} ${d.type}` : '—'}</span><em>${c || v ? whereFound(id) : 'Pas encore vu'}</em></div>`; }).join('')}</div>
     </div>`;
@@ -2123,7 +2708,7 @@
   function towerState() { const st = s4(); const d = new Date().toDateString(); st.tower = st.tower || { day: d, tries: 0, floor: 0, best: 0 }; if (st.tower.day !== d) { st.tower.day = d; st.tower.tries = 0; st.tower.floor = 0; } return st.tower; }
   function towerTeam(floor) {
     const champ = floor % 5 === 0, type = TYPES9[(floor * 7) % TYPES9.length];
-    const pool = PM_DEX_IDS.filter((id) => { const d = PM_DEX[id]; return !d.legendary && !d.secret && (FEAT().r3 || (d.region || 1) !== 3) && (!champ || d.type === type); });
+    const pool = PM_DEX_IDS.filter((id) => { const d = PM_DEX[id]; return !d.legendary && !d.secret && (FEAT().r3 || (d.region || 1) !== 3) && (d.region !== 4 || r4Unlocked()) && (!champ || d.type === type); });
     const lvl = Math.min(PM_LEVEL_MAX, 26 + floor * 2);
     return Array.from({ length: 3 }, (_, i) => [pool[(floor * 13 + i * 29) % pool.length], Math.min(PM_LEVEL_MAX, lvl + (champ && i === 2 ? 2 : 0))]);
   }
@@ -2283,10 +2868,22 @@
     const k = +cv.dataset.k || 1, wL = cv.width / k, hL = cv.height / k;
     let lx = ((e.clientX - r.left) / r.width) * wL, ly = ((e.clientY - r.top) / r.height) * hL;
     if (window.PMHD && k > 1) [lx, ly] = PMHD.untilt(lx, ly, wL, hL); // l'image est inclinée : on revient aux cases
-    const tx = lx / PM_TILE + _pmMapViewX, ty = ly / PM_TILE + _pmMapViewY;
+    const cam = window.PM_CAM || { ox: 0, oy: 0 };
+    const tx = (lx + cam.ox) / PM_TILE + _pmMapViewX, ty = (ly + cam.oy) / PM_TILE + _pmMapViewY;
     const dx = tx - (_pmMapPlayer.c + 0.5), dy = ty - (_pmMapPlayer.r + 0.5);
     if (Math.abs(dx) < 0.6 && Math.abs(dy) < 0.6) return null;
     return Math.abs(dx) > Math.abs(dy) ? [0, Math.sign(dx)] : [Math.sign(dy), 0];
+  }
+  // Touche maintenue = on marche en continu, au rythme d'un pas (sans attendre la répétition du clavier)
+  const HELD = [];
+  const KEYDIR = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1], KeyZ: [-1, 0], KeyS: [1, 0], KeyQ: [0, -1], KeyD: [0, 1], KeyW: [-1, 0], KeyA: [0, -1] };
+  document.addEventListener('keydown', (e) => { if (KEYDIR[e.code] && !HELD.includes(e.code)) HELD.push(e.code); });
+  document.addEventListener('keyup', (e) => { const i = HELD.indexOf(e.code); if (i >= 0) HELD.splice(i, 1); });
+  window.addEventListener('blur', () => { HELD.length = 0; });
+  function walkHeld() {
+    if (!HELD.length || _pmView !== 'home' || window.PM_LOCK || document.getElementById('pm-lore-overlay')) return;
+    if (Date.now() - _pmMapLastStep < PM_STEP_COOLDOWN) return;
+    const d = KEYDIR[HELD[HELD.length - 1]]; if (d) pmMapTryMove(d[0], d[1]);
   }
   function bindTouchMove(cv) {
     const stop = () => { clearInterval(holdTimer); holdTimer = null; };
@@ -2295,12 +2892,14 @@
       e.preventDefault();
       const d = tapMove(e); if (!d) return;
       pmMapTryMove(d[0], d[1]);
-      stop(); holdTimer = setInterval(() => { if (_pmView !== 'home') return stop(); pmMapTryMove(d[0], d[1]); }, 190);
+      stop(); holdTimer = setInterval(() => { if (_pmView !== 'home') return stop(); pmMapTryMove(d[0], d[1]); }, PM_STEP_COOLDOWN + 5);
     });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => cv.addEventListener(ev, stop));
   }
 
+  let CUR_M = null;
   function r3DrawLayer(ctx, canvas, M, T) {
+    CUR_M = M;
     const X = MAPX[M.mapId];
     if (!X) { if (window.PMHD) PMHD.flush(ctx); return null; }
     applyCleared(M);
@@ -2311,14 +2910,41 @@
       const mr = vr + _pmMapViewY, mc = vc + _pmMapViewX;
       if (mr < 0 || mr >= M.H || mc < 0 || mc >= M.W) continue;
       const cell = M.grid[mr][mc];
-      if (cell === 26) { if (r3) r3Tile(ctx, vc * T, vr * T, 0, null, M.zones[mr][mc], mr, mc, t, lights); else if (M.zones[mr][mc]) zoneTile(ctx, vc * T, vr * T, 0, null, M.zones[mr][mc], mr, mc, t, lights); else { ctx.fillStyle = GBA.grass; ctx.fillRect(vc * T, vr * T, T, T); } continue; }
+      if (cell === 26) { if (r3) { const tq = X.life && X.life.trainers.find((q) => q.r === mr && q.c === mc); r3Tile(ctx, vc * T, vr * T, tq && tq.under === 7 ? 7 : 0, null, M.zones[mr][mc], mr, mc, t, lights); } else if (M.zones[mr][mc]) zoneTile(ctx, vc * T, vr * T, 0, null, M.zones[mr][mc], mr, mc, t, lights); else if (HDON(ctx)) { const tr = X.life && X.life.trainers.find((q) => q.r === mr && q.c === mc); if (tr && tr.under === 7) groundUnder(ctx, M, vc * T, vr * T, mr, mc); else PMHD.floor(ctx, vc * T, vr * T, GBA.grass, mr, mc); } else { ctx.fillStyle = GBA.grass; ctx.fillRect(vc * T, vr * T, T, T); } continue; }
       if (GATES[cell]) {
         if (r3) r3Tile(ctx, vc * T, vr * T, 0, null, M.zones[mr][mc], mr, mc, t, lights); else zoneTile(ctx, vc * T, vr * T, 0, null, M.zones[mr][mc], mr, mc, t, lights);
         drawGate(ctx, vc * T, vr * T, cell, t); continue;
       }
+      if ([34, 35, 36, 37].includes(cell) && HDON(ctx)) { // ponton, entrée/sortie de grotte, coffre
+        const x = vc * T, y = vr * T, z = M.zones[mr][mc], dg = !!DUNGEONS[M.mapId];
+        if (cell === 34 || cell === 35) PMHD.water(ctx, x, y, '#2A7FC4', '#BDE6FF', t, mr, mc);
+        else PMHD.floor(ctx, x, y, ZFLOOR[z] ? ZFLOOR[z][0] : (M.zoneDefs && M.zoneDefs[z] ? M.zoneDefs[z].ground : GBA.grass), mr, mc);
+        const kind = cell === 37 ? ((s4().found || {})[M.mapId] || []).includes('coffre') ? 'chestOpen' : 'chest' : cell === 36 ? (dg ? 'exitlight' : 'cavemouth') : 'dock';
+        PMHD.later(y + 2, () => PMHD.prop(ctx, x, y, kind, t, mc));
+        if (cell === 36 && dg) lights.push([x + 8, y + 8, 40, 'rgba(255,240,200,']);
+        if (cell === 37) lights.push([x + 8, y + 8, 30, 'rgba(255,220,120,']);
+        continue;
+      }
+      if ((cell === 13 || cell === 14) && r3 && HDON(ctx)) {
+        const x = vc * T, y = vr * T; groundUnder(ctx, M, x, y, mr, mc);
+        if (cell === 13) PMHD.sign(ctx, x, y);
+        else { const sd = (mr * 13 + mc * 7) % 3; PMHD.later(y + 1, () => PMHD.person(ctx, x, y, { shirt: ['#5B8FD6', '#E0709A', '#6FC07A'][sd], hair: ['#4A3020', '#2A2A3A', '#8A5A2A'][sd] }, 1, 0, t)); }
+        continue;
+      }
+      if ((cell === 13 || cell === 14) && !r3 && HDON(ctx) && ZFLOOR[M.zones[mr][mc]]) {
+        const x = vc * T, y = vr * T, zf = ZFLOOR[M.zones[mr][mc]][0];
+        if (cell === 13) { PMHD.floor(ctx, x, y, zf, mr, mc); PMHD.sign(ctx, x, y); }
+        else {
+          const P = [7, 14, 16, 17, 20, 26], g = (a, b) => (M.grid[a] ? M.grid[a][b] : -1), e = { n: P.includes(g(mr - 1, mc)), s: P.includes(g(mr + 1, mc)), w: P.includes(g(mr, mc - 1)), o: P.includes(g(mr, mc + 1)) };
+          if (e.n || e.s || e.w || e.o) PMHD.path(ctx, x, y, mr, mc, e, zf); else PMHD.floor(ctx, x, y, zf, mr, mc);
+          const sd = (mr * 13 + mc * 7) % 3;
+          PMHD.later(y + 1, () => PMHD.person(ctx, x, y, { shirt: ['#5B8FD6', '#E0709A', '#6FC07A'][sd], hair: ['#4A3020', '#2A2A3A', '#8A5A2A'][sd] }, 1, 0, t));
+        }
+        continue;
+      }
       if (![0, 1, 6, 7, 8, 9].includes(cell)) { if (cell === 5) lights.push([vc * T + 8, vr * T + 8, 26, 'rgba(255,230,170,']); continue; }
       const sd = X.deco[mr][mc];
-      if (r3 && (SECRET_ZONES[M.zones[mr][mc]] || sd === 'fence' || sd === 'gateOpen')) { zoneTile(ctx, vc * T, vr * T, cell, sd, M.zones[mr][mc], mr, mc, t, lights); continue; }
+      if (r3 && (SECRET_ZONES[M.zones[mr][mc]] || ['fence', 'gateOpen', 'plaza', 'wheel', 'wheelX', 'thicket'].includes(sd))) { zoneTile(ctx, vc * T, vr * T, cell, sd, M.zones[mr][mc], mr, mc, t, lights); continue; }
       if (r3) {
         const d = X.deco[mr][mc] || (cell === 8 && !M.zones[mr][mc] ? 'platane' : null); // arbres d'alignement hors quartiers
         r3Tile(ctx, vc * T, vr * T, d === 'bldg' ? 7 : cell, d === 'bldg' ? null : d, M.zones[mr][mc], mr, mc, t, lights);
@@ -2326,16 +2952,15 @@
       } else {
         const d = X.deco[mr][mc];
         if (!d && !M.zones[mr][mc]) continue; // campagne : rendu de la S3
-        if (d === 'bldg') { const zf = ZFLOOR[M.zones[mr][mc]], zd = M.zoneDefs && M.zoneDefs[M.zones[mr][mc]]; if (HDON(ctx)) PMHD.floor(ctx, vc * T, vr * T, zf ? zf[0] : (zd && zd.ground) || GBA.grass, mr, mc); else { ctx.fillStyle = GBA.grass; ctx.fillRect(vc * T, vr * T, T, T); } continue; }
+        if (d === 'bldg') { const zf = ZFLOOR[M.zones[mr][mc]], zd = M.zoneDefs && M.zoneDefs[M.zones[mr][mc]]; if (HDON(ctx)) PMHD.floor(ctx, vc * T, vr * T, zf ? zf[0] : (zd && zd.ground) || GBA.grass, mr, mc); else if (HDON(ctx)) { const tr = X.life && X.life.trainers.find((q) => q.r === mr && q.c === mc); if (tr && tr.under === 7) groundUnder(ctx, M, vc * T, vr * T, mr, mc); else PMHD.floor(ctx, vc * T, vr * T, GBA.grass, mr, mc); } else { ctx.fillStyle = GBA.grass; ctx.fillRect(vc * T, vr * T, T, T); } continue; }
         zoneTile(ctx, vc * T, vr * T, cell, d, M.zones[mr][mc], mr, mc, t, lights);
       }
     }
-    if (window.PMHD) PMHD.flush(ctx); // arbres et taches de lumière, une fois tout le sol posé
     // façades (débordent au-dessus de leur emprise)
     const pulse = Math.abs(Math.sin(t / 450));
     const vis = (b) => b.r1 + 2 >= _pmMapViewY && b.r0 - 2 <= _pmMapViewY + rows && b.c1 >= _pmMapViewX && b.c0 <= _pmMapViewX + cols;
     [...X.houses, ...X.buildings].filter(vis).sort((a, b) => a.r0 - b.r0).forEach((b) => {
-      drawFacade(ctx, b, T, t, pulse);
+      if (HDON(ctx)) PMHD.later((b.r1 - _pmMapViewY) * T - 1, () => drawFacade(ctx, b, T, t, pulse)); else drawFacade(ctx, b, T, t, pulse);
       if (isNight()) lights.push([(b.c0 - _pmMapViewX) * T + (b.c1 - b.c0) * T / 2, (b.r0 - _pmMapViewY) * T + 20, 26, 'rgba(255,224,138,']);
     });
     if (r3) { r3Trains(ctx, T, t); smokes.forEach(([x, y, c]) => r3Smoke(ctx, x, y, t, c)); }
@@ -2348,18 +2973,18 @@
   function r3Lights(ctx, canvas, M, T, lights) {
     const z = M.zones[_pmMapPlayer.r] && M.zones[_pmMapPlayer.r][_pmMapPlayer.c];
     const night = isNight();
-    const DARK = { catacombes: 'rgba(6,5,10,0.88)', grotte: 'rgba(12,8,24,0.62)', marais_oblivion: 'rgba(18,22,34,0.42)' };
+    const DARK = { catacombes: 'rgba(6,5,10,0.88)', grotte: 'rgba(12,8,24,0.62)', marais_oblivion: 'rgba(18,22,34,0.42)', dg_grotte: 'rgba(8,6,16,0.7)', dg_mines: 'rgba(12,8,4,0.66)' };
     const cata = !!DARK[z];
     if (!cata && !night) return;
     if (!_lightCv) _lightCv = document.createElement('canvas');
-    const kk = +canvas.dataset.k || 1, L = _lightCv; L.width = canvas.width / kk; L.height = canvas.height / kk;
+    const kk = +canvas.dataset.k || 1, L = _lightCv; L.width = canvas.width / kk + T; L.height = canvas.height / kk + T; // + une case : la caméra glisse
     const g = L.getContext('2d');
     g.fillStyle = cata ? DARK[z] : 'rgba(8,14,40,0.42)';
     g.fillRect(0, 0, L.width, L.height);
     g.globalCompositeOperation = 'destination-out';
     const hole = (x, y, rad) => { const gr = g.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.55, 'rgba(0,0,0,.7)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill(); };
-    const px = (_pmMapPlayer.c - _pmMapViewX) * T + T / 2, py = (_pmMapPlayer.r - _pmMapViewY) * T + T / 2;
-    hole(px, py, cata ? 44 + Math.sin(Date.now() / 160) * 2 : 30);
+    const PPl = pmPlayerPos(), px = (PPl.c - _pmMapViewX) * T + T / 2, py = (PPl.r - _pmMapViewY) * T + T / 2;
+    hole(px, py, DUNGEONS[M.mapId] ? 72 + Math.sin(Date.now() / 160) * 3 : cata ? 44 + Math.sin(Date.now() / 160) * 2 : 30); // en donjon : une lanterne
     lights.forEach(([x, y, rad]) => hole(x, y, rad));
     ctx.drawImage(L, 0, 0);
     // halo coloré des lampes
@@ -2371,6 +2996,7 @@
   // Rendu des nouvelles tuiles par-dessus la carte de la S3
   const _render = pmRenderMap;
   pmRenderMap = function () {
+    walkHeld();
     _render();
     const canvas = _pmMapCanvas;
     if (!canvas) return;
@@ -2393,8 +3019,10 @@
         const id = dict[mr + ',' + mc], npc = NPCS[id], L = LOOKS[npc ? npc.look : 'grunt'];
         if (HDON(ctx)) {
           groundUnder(ctx, M, x, y, mr, mc);
-          PMHD.person(ctx, x, y, { shirt: L.body, hair: L.hair, scarf: L.accent }, 1, 0, 0);
-          if (step && step.npc === id) { ctx.fillStyle = `rgba(245,207,74,${0.7 + pulse * 0.3})`; ctx.beginPath(); ctx.arc(x + 8, y - 5 - pulse * 2, 2.4, 0, 7); ctx.fill(); ctx.fillRect(x + 7.2, y - 2 - pulse * 2, 1.6, 2); }
+          PMHD.later(y + 1, () => {
+            PMHD.person(ctx, x, y, { shirt: L.body, hair: L.hair, scarf: L.accent }, 1, 0, 0);
+            if (step && step.npc === id) { ctx.fillStyle = `rgba(245,207,74,${0.7 + pulse * 0.3})`; ctx.beginPath(); ctx.arc(x + 8, y - 5 - pulse * 2, 2.4, 0, 7); ctx.fill(); ctx.fillRect(x + 7.2, y - 2 - pulse * 2, 1.6, 2); }
+          });
           continue;
         }
         ctx.fillStyle = GBA.path; ctx.fillRect(x, y, T, T);
@@ -2410,8 +3038,10 @@
         }
       }
     }
+    if (window.PMHD) PMHD.flush(ctx); // arbres, façades et personnages, du fond vers l'avant
     if (r3Light) r3Lights(ctx, canvas, M, T, r3Light);
     if (HDON(ctx)) PMHD.tilt(canvas); // fausse 3D : caméra inclinée (après le décor, avant météo et étalonnage)
+    ctx.setTransform(kk, 0, 0, kk, 0, 0); // météo et étalonnage : repère de l'écran, pas du monde
     const here = M.zones[_pmMapPlayer.r] && M.zones[_pmMapPlayer.r][_pmMapPlayer.c];
     if (here && CLIMATE[here]) weatherFx(ctx, canvas, weatherFor(here), Date.now());
     if (window.PMHD && +canvas.dataset.k > 1) PMHD.grade(ctx, canvas.width / +canvas.dataset.k, canvas.height / +canvas.dataset.k, isNight());
@@ -2433,9 +3063,184 @@
     }
   };
 
+  /* ═════════════════════════════════════════════════════════════════
+     RÉGION 4 — L'ARCHIPEL DES AGRUMES (après la Tour Grisaille)
+     Une île principale (village, Centre, ponton du ferry) et quatre îles reliées par des ponts.
+     Débloquée par l'étape 4a (la capitaine, sur l'Île du Phare en Région 2).
+     ═════════════════════════════════════════════════════════════════ */
+  const R4_W = 80, R4_H = 56;
+  const R4_ZONES = {
+    ile_citron: { label: 'Île Citron',         grass1: '#8CC860', grass2: '#A8DC78', ground: '#9CD070', types: ['plante', 'lumiere'], legendRate: 0 },
+    jungle:     { label: 'Jungle Bergamote',   grass1: '#2E6A32', grass2: '#4A8A44', ground: '#3A7A3C', types: ['plante', 'air'], legendRate: 0 },
+    recif:      { label: 'Récif des Agrumes',  grass1: '#C8B070', grass2: '#E0CC8A', ground: '#E8D49A', types: ['eau', 'glace'], legendRate: 0 },
+    volcan:     { label: 'Volcan du Cédrat',   grass1: '#5A3A30', grass2: '#7A4A38', ground: '#5A4038', types: ['feu', 'ombre'], legendRate: 0 },
+  };
+  ZFLOOR.ile_citron = ['#9CD070', '#ACE080', '#8CC060']; ZFLOOR.jungle = ['#3A7A3C', '#4A8A4C', '#2A6A2C'];
+  ZFLOOR.recif = ['#E8D49A', '#F0DEAA', '#D8C084']; ZFLOOR.volcan = ['#5A4038', '#6A4A40', '#4A302A'];
+  Object.assign(ZONE_SKIN, {
+    ile_citron: { tall: 'grassE', flower: null, obst: 'palm', water: 'sea', strayWater: 0 },
+    jungle:     { tall: 'fern2', flower: 'mushroom', obst: 'bigtree', water: 'sea', strayWater: 0 },
+    recif:      { tall: 'dune', flower: 'shell', obst: 'palm', water: 'sea', strayWater: 'keep' },
+    volcan:     { tall: 'ashgrass', flower: 'ember', obst: 'basalt', water: 'lava', strayWater: 'keep' },
+  });
+  let R4 = null;
+  const r4Unlocked = () => !!window.PM_TEST_ALL || story().done.includes('4a');
+  function buildR4() {
+    const W = R4_W, H = R4_H, grid = [], zones = [];
+    for (let r = 0; r < H; r++) { grid[r] = []; zones[r] = []; for (let c = 0; c < W; c++) { grid[r][c] = 6; zones[r][c] = null; } }
+    const hh = (a, b) => { const n = Math.sin(a * 91.7 + b * 37.3) * 43758.5453; return n - Math.floor(n); };
+    const isles = [
+      { id: null, cx: 40, cy: 29, rx: 14, ry: 10 },
+      { id: 'ile_citron', cx: 17, cy: 13, rx: 12, ry: 8 }, { id: 'jungle', cx: 63, cy: 13, rx: 12, ry: 8.5 },
+      { id: 'recif', cx: 17, cy: 44, rx: 12, ry: 8 }, { id: 'volcan', cx: 63, cy: 44, rx: 12, ry: 8 },
+    ];
+    for (const I of isles) for (let r = 1; r < H - 1; r++) for (let c = 1; c < W - 1; c++) {
+      const e = ((c - I.cx) / I.rx) ** 2 + ((r - I.cy) / I.ry) ** 2, wob = (hh(Math.floor(c / 3), Math.floor(r / 3)) - 0.5) * 0.45;
+      if (e > 1 + wob) continue;
+      if (I.id) { zones[r][c] = I.id; const x = Math.random(); grid[r][c] = x < 0.5 ? 1 : x < 0.78 ? 0 : x < 0.86 ? 9 : x < 0.95 ? 8 : 6; }
+      else grid[r][c] = Math.random() < 0.05 ? 8 : 0;
+    }
+    // ponts de l'île principale vers chaque île
+    const bridge = (r0, c0, r1, c1) => { let r = r0, c = c0; while (c !== c1) { if (grid[r][c] !== 2) { grid[r][c] = 7; zones[r][c] = null; } c += Math.sign(c1 - c); } while (r !== r1) { if (grid[r][c] !== 2) { grid[r][c] = 7; zones[r][c] = null; } r += Math.sign(r1 - r); } grid[r][c] = 7; zones[r][c] = null; };
+    bridge(29, 40, 13, 17); bridge(29, 41, 13, 63); bridge(30, 40, 44, 17); bridge(30, 41, 44, 63);
+    // Centre PokePom et ponton sur l'île principale
+    for (let dr = 0; dr <= 2; dr++) for (let dc = 0; dc <= 2; dc++) grid[24 + dr][33 + dc] = 2;
+    grid[26][34] = 5; grid[27][34] = 7;
+    for (let c = 31; c <= 40; c++) if (grid[27][c] !== 2) grid[27][c] = 7;
+    for (let r = 30; r <= 38; r++) if (grid[r][40] === 0 || grid[r][40] === 8) grid[r][40] = 7;
+    grid[39][40] = 35; // ponton : retour vers la Région 2
+    const lore = {};
+    return { grid, zones, lore, story: {} };
+  }
+  function r4Encounter(zoneId) {
+    const Z = R4_ZONES[zoneId]; if (!Z) return pmGenerateWildEncounter();
+    const type = Z.types[Math.floor(Math.random() * Z.types.length)];
+    // 2 rencontres sur 3 : un PokePom né dans l'Archipel (forme de base, parfois déjà évolué) ; sinon un visiteur des autres régions
+    const native = PM_DEX_IDS.filter((id) => { const d = PM_DEX[id]; return d.region === 4 && d.type === type && !d.legendary && (!d.isEvolution || Math.random() < 0.2); });
+    const pool = native.length && Math.random() < 0.67 ? native
+      : PM_DEX_IDS.filter((id) => { const d = PM_DEX[id]; return d.type === type && d.region !== 4 && !d.legendary && !d.secret && !d.mythic && id !== 'pomelor'; });
+    const p = pmGetPlayer(), team = pmGetTeam(p), avg = team.length ? Math.floor(team.reduce((s, x) => s + x.level, 0) / team.length) : 30;
+    return pmCreatePokePomInstance(pool[Math.floor(Math.random() * pool.length)] || 'goutapom', Math.max(24, Math.min(levelCap(p), avg + Math.floor(Math.random() * 3))));
+  }
+  function r4Data() {
+    if (!R4 && frozen('r4')) { const F = frozen('r4'), U = unpack(F); R4 = { grid: U.grid, zones: U.zones, deco: U.deco, lore: clone(F.lore), story: {} }; STORY_DICT.r4 = clone(F.story); MAPX.r4 = mapxFrom(F, U.deco); lateStory('r4', U.grid, U.zones, STORY_DICT.r4, U.deco); }
+    if (!R4) seeded(4404, () => {
+      R4 = buildR4();
+      const W = R4_W, H = R4_H, g = R4.grid, z = R4.zones;
+      const pre = g.map((row) => row.map(() => null));
+      for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+        if (g[r][c] === 6 && !z[r][c]) pre[r][c] = 'sea';
+        if (g[r][c] === 7 && [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => g[r + a] && g[r + a][c + b] === 6).length >= 2) pre[r][c] = 'bridge';
+        if (g[r][c] === 0 && !z[r][c] && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => g[r + a] && g[r + a][c + b] === 6)) pre[r][c] = 'sand';
+      }
+      const deco = decorateZonesV2('r4', g, z, W, H, pre);
+      for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) if (g[r][c] === 6 && !deco[r][c]) deco[r][c] = 'sea';
+      [[20, 17, 'Île Citron. Les citronniers y poussent tout seuls. Les PokePoms plante adorent faire la sieste à l’ombre.'], [20, 63, 'Jungle Bergamote. Si tu entends rire dans les arbres, ce n’est pas un dresseur. Enfin, pas toujours.'],
+        [37, 17, 'Récif des Agrumes. Marée basse le matin, PokePoms d’eau l’après-midi.'], [37, 63, 'Volcan du Cédrat. Défense de faire griller des agrumes. Même les petits.'],
+        [38, 41, 'Ponton du ferry. Départ pour les Terres de PomStud quand tu veux.']].forEach(([r, c, text]) => { for (const dc of [1, -1, 2, -2]) if ([0, 9].includes(g[r][c + dc]) && !deco[r][c + dc]) { addSign(g, deco, R4.lore, r, c + dc, text); return; } });
+      const houses = decorateCountryside('r4', g, z, W, H, deco);
+      placeStory('r4', g, z, W, H, STORY_DICT.r4 = {});
+      clearDoors(g, deco, W, H);
+      R4.deco = deco;
+      MAPX.r4 = { deco, houses, buildings: findBuildings(g, W, H), life: placeLife('r4', g, z, deco, W, H) };
+    });
+    return { grid: R4.grid, zones: R4.zones, W: R4_W, H: R4_H, mapId: 'r4', zoneDefs: R4_ZONES, encounter: r4Encounter };
+  }
+
+  /* ═════════════════════════════════════════════════════════════════
+     DONJONS — grottes sur plusieurs salles, dans le noir, avec dresseurs et un coffre au bout.
+     Entrée (case 36) au bord d'une zone ; dans le donjon, la case 36 ramène dehors ; le coffre est la case 37.
+     ═════════════════════════════════════════════════════════════════ */
+  const DUNGEONS = {
+    dg_grotte: { label: 'Profondeurs du Crépuscule', map: 'r1', zone: 'grotte', types: ['ombre', 'metal'], seed: 5501, prize: 800, wall: 'rockwall', tall: 'cavemoss', floor: ['#3A3648', '#46425A', '#2E2A3A'] },
+    dg_mines:  { label: 'Galeries d’Orichal',        map: 'r2', zone: 'mines_orichal', types: ['metal', 'electrique', 'feu'], seed: 5502, prize: 1200, wall: 'orerock', tall: 'gravel', floor: ['#4A3C2A', '#5A4A34', '#3A2E20'] },
+  };
+  Object.entries(DUNGEONS).forEach(([id, D]) => { ZFLOOR[id] = D.floor; });
+  const DG = {};
+  const DG_W = 44, DG_H = 32;
+  function dgData(id) {
+    const D = DUNGEONS[id];
+    if (!DG[id] && frozen(id)) { const F = frozen(id), U = unpack(F); DG[id] = U; MAPX[id] = mapxFrom(F, U.deco); }
+    if (!DG[id]) seeded(D.seed, () => {
+      const W = DG_W, H = DG_H, grid = [], zones = [], deco = [];
+      for (let r = 0; r < H; r++) { grid[r] = []; zones[r] = []; deco[r] = []; for (let c = 0; c < W; c++) { grid[r][c] = 8; zones[r][c] = null; deco[r][c] = 'cavewall'; } }
+      const open = (r, c, tall) => { if (r < 1 || c < 1 || r >= H - 1 || c >= W - 1) return; grid[r][c] = tall && Math.random() < 0.45 ? 1 : 0; zones[r][c] = id; deco[r][c] = grid[r][c] === 1 ? D.tall : null; };
+      const room = (cy, cx, ry, rx) => { for (let r = cy - ry - 1; r <= cy + ry + 1; r++) for (let c = cx - rx - 1; c <= cx + rx + 1; c++) if (((r - cy) / ry) ** 2 + ((c - cx) / rx) ** 2 <= 1 + (Math.random() - 0.5) * 0.25) open(r, c, true); };
+      const tunnel = (r0, c0, r1, c1) => { let r = r0, c = c0; while (c !== c1) { open(r, c); open(r + 1, c); c += Math.sign(c1 - c); } while (r !== r1) { open(r, c); open(r, c + 1); r += Math.sign(r1 - r); } };
+      room(25, 22, 4, 7);  // salle 1 : l'entrée
+      room(9, 9, 5, 7);    // salle 2
+      room(9, 34, 5, 7);   // salle 3 : le coffre
+      tunnel(22, 16, 10, 12); tunnel(21, 28, 10, 31); tunnel(9, 15, 9, 28);
+      // murs visibles : la roche qui touche le sol est en relief, le reste est un fond sombre
+      for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) if (grid[r][c] === 8 && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => grid[r + a] && zones[r + a][c + b] === id)) deco[r][c] = D.wall;
+      grid[30][22] = 0; zones[30][22] = id; deco[30][22] = null; grid[29][22] = 0; zones[29][22] = id; deco[29][22] = null;
+      grid[30][22] = 36; // sortie
+      grid[7][34] = 37;  // coffre
+      const trainers = [
+        { id: id + '-t1', r: 16, c: 17, dir: 1, name: 'Spéléologue Romane', line: 'Personne ne descend aussi loin sans se battre. C’est la règle des profondeurs.', look: ['#E8A23A', '#4A3020'], size: 3 },
+        { id: id + '-t2', r: 9, c: 22, dir: 2, name: 'Mineur Gaspard', line: 'Tu marches sur mon filon. Défends-toi !', look: ['#6B6E76', '#2A2C30'], size: 3 },
+        { id: id + '-t3', r: 14, c: 33, dir: 1, name: 'Chercheuse de trésors Lou', line: 'Le coffre est à moi. Enfin, il le sera après ce combat.', look: ['#8A6AC8', '#1E1E28'], size: 3 },
+      ];
+      trainers.forEach((t) => { if (![0, 1].includes(grid[t.r][t.c])) { grid[t.r][t.c] = 0; zones[t.r][t.c] = id; deco[t.r][t.c] = null; } t.under = grid[t.r][t.c] === 1 ? 0 : grid[t.r][t.c]; grid[t.r][t.c] = 26; });
+      const hidden = []; for (let k = 0; k < 40 && hidden.length < 3; k++) { const r = 2 + Math.floor(Math.random() * (H - 4)), c = 2 + Math.floor(Math.random() * (W - 4)); if (grid[r][c] === 1) hidden.push({ r, c, item: hidden.length === 0 }); }
+      DG[id] = { grid, zones, deco };
+      MAPX[id] = { deco, houses: [], buildings: [], life: { trainers, hidden, walkers: [] } };
+    });
+    const zd = {}; zd[id] = { label: D.label, ground: D.floor[0], grass1: D.floor[2], grass2: D.floor[1], types: D.types, legendRate: 0 };
+    return { grid: DG[id].grid, zones: DG[id].zones, W: DG_W, H: DG_H, mapId: id, zoneDefs: zd, encounter: () => {
+      const type = D.types[Math.floor(Math.random() * D.types.length)];
+      const pool = PM_DEX_IDS.filter((pid) => { const d = PM_DEX[pid]; return d.type === type && !d.legendary && !d.secret && !d.mythic && pid !== 'pomelor'; });
+      const p = pmGetPlayer(), team = pmGetTeam(p), avg = team.length ? Math.floor(team.reduce((a, x) => a + x.level, 0) / team.length) : 10;
+      return pmCreatePokePomInstance(pool[Math.floor(Math.random() * pool.length)], Math.max(5, Math.min(levelCap(p), avg + 1 + Math.floor(Math.random() * 2))));
+    } };
+  }
+  // entrée d'un donjon : au bord de sa zone, avec un chemin jusqu'à la route
+  function addDungeonEntry(grid, zones, deco, W, H, mapId) {
+    const entry = Object.entries(DUNGEONS).find(([, D]) => D.map === mapId); if (!entry) return;
+    const [id, D] = entry, b = zoneBoxes(zones, H, W)[D.zone]; if (!b) return;
+    const cr = (b.r0 + b.r1) / 2, cc = (b.c0 + b.c1) / 2, cand = [];
+    for (let r = b.r0 + 1; r < b.r1 - 1; r++) for (let c = b.c0 + 1; c < b.c1 - 1; c++) if (zones[r][c] === D.zone && [0, 1, 8, 9].includes(grid[r][c]) && !(deco[r][c] && ['lake', 'cavepool', 'rockwall', 'minerail', 'cart', 'beam'].includes(deco[r][c]))) cand.push([Math.hypot(r - cr, c - cc), r, c]);
+    cand.sort((a, b2) => a[0] - b2[0]);
+    for (const [, r, c] of cand) {
+      if (!grid[r + 1] || ![0, 1, 7, 9].includes(grid[r + 1][c])) continue;
+      grid[r][c] = 36; deco[r][c] = 'cavemouth'; DG_ENTRY[mapId] = { id, r, c };
+      grid[r + 1][c] = 0; deco[r + 1][c] = null;
+      return;
+    }
+  }
+  const DG_ENTRY = {};
+  function enterDungeon(id, from) {
+    const D = DUNGEONS[id]; dgData(id);
+    window.PM_DG = { id, back: { map: _pmCurrentMap, r: from.r + 1, c: from.c } };
+    pmStopMap(); _pmCurrentMap = id; _pmMapPlayer = { r: 29, c: 22 }; window.PM_TW = null; window.PM_FACE = 0;
+    sfx('gate'); pmGoTo('home');
+    setTimeout(() => say(D.label, ['Il fait noir et frais. Au loin, on entend des pas… et le bruit d’un coffre qu’on referme.']), 400);
+  }
+  function leaveDungeon() {
+    const B = window.PM_DG && window.PM_DG.back; window.PM_DG = null;
+    pmStopMap(); if (B) { _pmCurrentMap = B.map; _pmMapPlayer = { r: B.r, c: B.c }; } window.PM_TW = null; window.PM_FACE = 1;
+    pmGoTo('home');
+  }
+  function openChest(id) {
+    const D = DUNGEONS[id], st = s4(); st.found = st.found || {}; const got = (st.found[id] = st.found[id] || []);
+    if (got.includes('coffre')) { say('Coffre', ['Le coffre est vide. Tu l’as déjà ouvert.']); return; }
+    got.push('coffre'); pmSavePlayer(pmGetPlayer()); pmSaveNow(); reward(D.prize, 'Coffre : ' + D.label); sfx('item');
+    say('Coffre', [`Tu ouvres le coffre… ${D.prize} Pomels ! Les mineurs d’autrefois avaient du goût.`]);
+  }
+  window.pmS4Dungeon = (id) => { const M = pmGetActiveMapData(); enterDungeon(id, { r: _pmMapPlayer.r, c: _pmMapPlayer.c }); };
+  window.pmS4R4 = () => r4Data();
+
   const _startMap = pmStartMap;
   pmStartMap = function () {
     const player = pmGetPlayer();
+    const loopStart = () => { document.addEventListener('keydown', pmMapKeyDown); if (_pmMapLoop) cancelAnimationFrame(_pmMapLoop); const loop = () => { pmRenderMap(); _pmMapLoop = requestAnimationFrame(loop); }; _pmMapLoop = requestAnimationFrame(loop); };
+    if (window.PM_DG) { _pmCurrentMap = window.PM_DG.id; dgData(window.PM_DG.id); loopStart(); return; }
+    if (player && player.currentMap === 'r4' && r4Unlocked()) {
+      _pmCurrentMap = 'r4'; r4Data();
+      if (!_pmMapPlayer || !R4.grid[_pmMapPlayer.r] || [2, 6, 8].includes(R4.grid[_pmMapPlayer.r][_pmMapPlayer.c])) _pmMapPlayer = { r: 38, c: 40 };
+      loopStart(); return;
+    }
+    if (player && player.currentMap === 'r4') player.currentMap = 'r2';
     if (player && player.currentMap === 'r3' && r3Unlocked()) {
       _pmCurrentMap = 'r3'; r3Data();
       if (!_pmMapPlayer || !R3.grid[_pmMapPlayer.r] || [2, 6, 8].includes(R3.grid[_pmMapPlayer.r][_pmMapPlayer.c])) _pmMapPlayer = { r: Math.floor(R3_H / 2), c: 3 };
@@ -2455,7 +3260,8 @@
   function storyPanel() {
     const st = story();
     const step = currentStep();
-    const total = STEPS.length, done = st.done.length;
+    // une étape ajoutée plus tôt dans l'histoire (mise à jour) compte comme passée pour qui l'a déjà dépassée
+    const total = STEPS.length, done = step ? stepIndex(step.id) : total;
     const chap = step ? step.chapter : CHAPTERS[CHAPTERS.length - 1];
     const locked = step && step.chapter.needs === 'r3' && !FEAT().r3;
     const chapTitle = locked ? '???' : chap.title, chapRegion = locked ? 'Région ?' : chap.region;
@@ -2480,10 +3286,11 @@
     ov.className = 'pm-s4-modal';
     ov.innerHTML = `<div class="pm-s4-box"><div class="pm-s4-row"><b style="font-size:1.2rem">Journal de l’affaire Grisaille</b><button class="btn-outline" data-x>Fermer</button></div>
       ${CHAPTERS.map((c) => (c.needs === 'r3' && !FEAT().r3) ? `<div class="pm-s4-jchap"><span>Chapitre ${c.id} · Région ?</span><b>???</b><ol><li>· Bientôt.</li></ol></div>` : `<div class="pm-s4-jchap"><span>Chapitre ${c.id} · ${c.region}</span><b>${c.title}</b><ol>${c.steps.map((s) => {
-        const done = st.done.includes(s.id), cur = st.step === s.id;
+        const cur = st.step === s.id, done = st.done.includes(s.id) || stepIndex(s.id) < (st.step ? stepIndex(st.step) : STEPS.length);
         return `<li class="${done ? 'done' : cur ? 'cur' : ''}">${done ? '✓' : cur ? '→' : '·'} ${done || cur ? s.goal : '???'} <em>${s.reward ? '+' + s.reward + ' Pomels' : ''}</em></li>`;
       }).join('')}</ol></div>`).join('')}
       ${!FEAT().legendaires ? '' : `<div class="pm-s4-jchap"><span>Légendaires</span><b>Les agrumes rares</b><ol>${LEGENDS.map((l) => { const own = pmGetPlayer().collection.some((i) => i.pokepomId === l.id); return `<li class="${own ? 'done' : ''}">${own ? '✓ ' + PM_DEX[l.id].name : '???'} · ${R3_ZONES[l.zone].label}, ${l.label}</li>`; }).join('')}</ol></div>`}
+      ${window.pmQuestJournal ? window.pmQuestJournal() : ''}
     </div>`;
     ov.addEventListener('click', (e) => { if (e.target === ov || e.target.closest('[data-x]')) ov.remove(); });
     document.body.appendChild(ov);
@@ -2491,6 +3298,7 @@
   const _renderHome = pmRenderHome;
   pmRenderHome = function (page, player) {
     story(player);
+    try { checkMapVersion(player); } catch (e) {}
     autoCheck();
     // Reprise : la S3 remet la carte en R1 si elle ne connaît pas la R3
     const wasR3 = player.currentMap === 'r3' && r3Unlocked();
@@ -2507,7 +3315,7 @@
       wrap.insertAdjacentHTML('beforeend', '<canvas id="pm-s4-mini" class="pm-s4-mini" title="Ouvrir la carte"></canvas>');
       wrap.querySelector('#pm-s4-mini').addEventListener('click', () => window.pmS4WorldMap());
       const label = document.getElementById('pm-map-zone-label');
-      if (label) label.insertAdjacentHTML('beforebegin', `<div class="pm-s4-tools">${soundBtn()}<button class="pm-btn" onclick="pmS4Dex()">📖 PokéDex</button><button class="pm-btn" onclick="pmS4Challenges()">📋 Défis</button><button class="pm-btn" onclick="pmS4Raid()">⚔️ Raid</button><button class="pm-btn" onclick="pmS4Tower()">🏰 Tour</button><button class="pm-btn" onclick="pmS4Trades()">🔄 Échanges</button><button class="pm-btn" onclick="pmS4Pension()">🥚 Pension</button><button class="pm-btn" onclick="pmS4WorldMap()">🗺️ Carte</button></div>`);
+      if (label) label.insertAdjacentHTML('beforebegin', `<div class="pm-s4-tools">${soundBtn()}<button class="pm-btn" onclick="pmS4Dex()">📖 PokéDex</button><button class="pm-btn" onclick="pmS4Challenges()">📋 Défis</button><button class="pm-btn" onclick="pmS4Raid()">⚔️ Raid</button><button class="pm-btn" onclick="pmS4Tower()">🏰 Tour</button><button class="pm-btn" onclick="pmS4Trades()">🔄 Échanges</button><button class="pm-btn" onclick="pmS4Pension()">🥚 Pension</button><button class="pm-btn" onclick="pmS4WorldMap()">🗺️ Carte</button><button class="pm-btn" data-gfx onclick="pmGfxToggle()">${window.PM_GFX_LITE ? '🖼️ Graphismes : légers' : '🖼️ Graphismes : détaillés'}</button></div>`);
       pmRenderMap();
     }
   };
@@ -2564,7 +3372,13 @@
     .pm-s4-dmg{position:absolute;left:50%;top:22%;transform:translateX(-50%);font:800 22px/1 var(--display,'Bricolage Grotesque',sans-serif);color:#FFF;text-shadow:0 2px 0 #0D1712,0 0 12px rgba(0,0,0,.6);pointer-events:none;animation:pmS4Dmg 1.05s ease-out forwards}
     .pm-s4-dmg.big{font-size:30px;color:#F5CF4A}
     @keyframes pmS4Dmg{0%{opacity:0;transform:translate(-50%,8px) scale(.7)}15%{opacity:1;transform:translate(-50%,0) scale(1.15)}100%{opacity:0;transform:translate(-50%,-34px) scale(1)}}
-    @media (prefers-reduced-motion: reduce){.pm-s4-lunge,.pm-s4-lunge-r,.pm-s4-hit,.pm-s4-burst,.pm-s4-dmg{animation:none!important}.pm-s4-burst{display:none}}
+    .pm-vs{position:fixed;inset:0;z-index:9500;display:flex;flex-direction:column;pointer-events:none;animation:pmVsFlash .3s steps(2) 2}
+    .pm-vs i{flex:1;background:#14121c;transform:scaleX(0);transform-origin:left;animation:pmVsBar .42s cubic-bezier(.6,0,.4,1) .3s forwards}
+    .pm-vs i:nth-child(even){transform-origin:right}
+    .pm-vs i:nth-child(2){animation-delay:.36s}.pm-vs i:nth-child(3){animation-delay:.42s}.pm-vs i:nth-child(4){animation-delay:.48s}.pm-vs i:nth-child(5){animation-delay:.54s}.pm-vs i:nth-child(6){animation-delay:.6s}
+    @keyframes pmVsFlash{0%{background:rgba(255,255,255,.85)}100%{background:transparent}}
+    @keyframes pmVsBar{to{transform:scaleX(1)}}
+    @media (prefers-reduced-motion: reduce){.pm-vs,.pm-vs i{animation-duration:.01s!important}.pm-s4-lunge,.pm-s4-lunge-r,.pm-s4-hit,.pm-s4-burst,.pm-s4-dmg{animation:none!important}.pm-s4-burst{display:none}}
     @media (max-width:700px){
       .pm-s4-tools{flex-wrap:nowrap!important;justify-content:flex-start!important;overflow-x:auto;scrollbar-width:none;margin:8px -16px;padding:0 16px}
       .pm-s4-tools::-webkit-scrollbar{display:none}
@@ -2604,5 +3418,5 @@
   };
 
   // Repères pour les tests
-  window.PM_S4 = { CHAPTERS, STEPS, NPCS, LEGENDS, R3_ZONES, story, completeStep, currentStep, r3Data, startStoryBattle, talkTo, r3: () => R3, mapx: () => MAPX, weatherFor };
+  window.PM_S4 = { CHAPTERS, STEPS, NPCS, LEGENDS, R3_ZONES, storyDict: (m) => storyDictFor(m), story, completeStep, currentStep, r3Data, startStoryBattle, talkTo, r3: () => R3, mapx: () => MAPX, weatherFor, trainerTeam, beaten, reward, s4, battleIntro, sfx };
 })();

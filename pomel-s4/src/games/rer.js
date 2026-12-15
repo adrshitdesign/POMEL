@@ -1,19 +1,16 @@
 // ═══════════════════════════════════════════════════════════
 // RER RUNNER — tu cours le long du RER C, de Versailles à Paris.
 // Vue de côté, décors en parallaxe pré-rendus (un drawImage par couche),
-// gare toutes les 10 obstacles, cycle jour/nuit, café et pass Navigo.
+// gare tous les 12 obstacles, cycle jour/nuit, café et pass Navigo. Score = distance (comme le jeu du dinosaure).
 // ═══════════════════════════════════════════════════════════
-import { C, ctx2d, rr } from './common.js';
+import { C, ctx2d, rr, slice } from './common.js';
 import { icon } from '../lib/icons.js';
+import { createRun, H, GROUND, PX, EVERY, MSGS, ZONE } from './rer-core.js';
 
 // Largeur logique : 720 sur ordinateur, 480 sur téléphone (cadre moins écrasé)
 let W = 720;
-const H = 300, GROUND = 250;
 const STATIONS = ['Versailles-Château', 'Porchefontaine', 'Viroflay-RG', 'Chaville-Vélizy', 'Meudon-Val-Fleury', 'Issy', 'Issy-Val-de-Seine',
   'Javel', 'Champ de Mars', 'Pont de l’Alma', 'Invalides', 'Musée d’Orsay', 'Saint-Michel', 'Austerlitz', 'Bibliothèque F. Mitterrand'];
-const EVERY = 10;               // obstacles entre deux gares
-const ZONE = (st) => (st < 5 ? 0 : st < 8 ? 1 : 2); // banlieue boisée · Seine · Paris
-const MSGS = ['RETARD 10 MIN', 'TRAFIC PERTURBÉ', 'TRAIN SUPPRIMÉ', 'VOIE CHANGÉE', 'À L’APPROCHE', 'COLIS SUSPECT'];
 
 // Graine pour des décors identiques à chaque partie
 const rng = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -107,9 +104,9 @@ function lightsStrip() {
 
 export default {
   title: 'RER <b>Runner</b>', kicker: 'Arcade · de Versailles à Paris', width: 720, height: H, mobileWidth: 480,
-  intro: 'Tu cours le long du RER C, de Versailles à Paris. Rose : saute par-dessus. Bleu : glisse dessous. Attrape les tranches de pomelo. C = café (invincible), N = pass Navigo (bouclier).',
-  controls: 'ESPACE / ↑ : SAUTER (MAINTENIR = PLUS HAUT) · ↓ : GLISSER · TACTILE : TOUCHER = SAUTER, GLISSER VERS LE BAS',
-  rewardText: '2 Pomels par point (obstacle franchi ou tranche attrapée).',
+  intro: 'Tu cours le long du RER C, de Versailles à Paris. Le score, c’est la distance parcourue (1 point tous les quelques mètres), comme le jeu du dinosaure : 300, c’est bien, 600, c’est un record. Rose : saute par-dessus (appui court = petit saut). Bleu : glisse dessous. Violet (pigeon) : reste au sol. Ça accélère vite au début, puis de moins en moins — mais les obstacles se resserrent. Tranche de pomelo = +1. C = café (3 s invincible), N = pass Navigo (bouclier).',
+  controls: 'ESPACE / ↑ : SAUTER (APPUI COURT = PETIT SAUT, MAINTENIR = PLUS HAUT) · ↓ : GLISSER · TACTILE : TOUCHER = SAUTER, GLISSER VERS LE BAS',
+  rewardText: '3 Pomels par point (1 point par distance parcourue, +1 par tranche attrapée).',
   dpad: `<button data-k="ArrowDown" aria-label="Glisser" style="grid-column:1">${icon('chevron').replace('<svg', '<svg style="transform:rotate(90deg)"')}</button><span></span><button data-k="ArrowUp" aria-label="Sauter" style="grid-column:3">${icon('chevron').replace('<svg', '<svg style="transform:rotate(-90deg)"')}</button>`,
   overTitle: (s) => `<b>${s}</b> point${s > 1 ? 's' : ''}`,
 
@@ -117,131 +114,40 @@ export default {
     W = +canvas.dataset.w || 720;
     const c = ctx2d(canvas);
     const L = { far: [farStrip(0), farStrip(1), farStrip(2)], mid: midStrip(), lights: lightsStrip() };
-    const PX = 96; // position du coureur
-    let st, raf = 0, last = 0, acc = 0, running = false, paused = false;
-
-    const reset = () => {
-      st = { t: 0, dist: 0, speed: 300, score: 0, y: 0, vy: 0, grounded: true, coyote: 0, buffer: 0, hold: false, slide: 0, duck: false,
-        obs: [], items: [], fx: [], nextAt: 520, station: 0, stationAt: null, banner: 0, msg: MSGS[0], train: null, trainIn: 3,
-        cafe: 0, shield: false, dead: false, deadT: 0, shake: 0, zoneFade: 1, zone: 0, prevZone: 0, sinceStation: 0 };
-    };
-
-    // ── Actions ──
-    const jump = () => { if (st.dead) return; st.buffer = 0.14; st.hold = true; };
-    const doJump = () => { st.vy = -720; st.grounded = false; st.coyote = 0; st.buffer = 0; st.slide = 0; puff(PX + 10, GROUND, 6, '#C9B79A'); };
-    const slide = (on) => { st.duck = on; if (on) { if (!st.grounded) st.vy = Math.max(st.vy, 700); else st.slide = Math.max(st.slide, 0.55); } };
+    let st, run, raf = 0, last = 0, acc = 0, running = false, paused = false;
 
     const puff = (x, y, n, col) => { for (let i = 0; i < n; i++) st.fx.push({ x, y, vx: -60 - Math.random() * 120, vy: -Math.random() * 80, life: 0.5, age: 0, r: 2 + Math.random() * 3, col }); };
     const sparkle = (x, y, n, cols) => { for (let i = 0; i < n; i++) { const a = Math.random() * 7, s = 60 + Math.random() * 160; st.fx.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: 0.6, age: 0, r: 2 + Math.random() * 2, col: cols[i % cols.length] }); } };
 
-    // ── Génération : par distance, pour un espacement régulier ──
-    const spawn = () => {
-      const tier = Math.min(1, st.score / 60), x = st.dist + W + 40;
-      const r = Math.random();
-      let o;
-      if (r < 0.26) o = { type: 'valise', w: 28, h: 30, y: 0 };
-      else if (r < 0.44) o = { type: 'colis', w: 32, h: 26, y: 0 };
-      else if (r < 0.58 && st.score > 3) o = { type: 'pigeon', w: 30, h: 16, y: -30, flap: Math.random() * 6 };
-      else if (r < 0.74 && st.score > 6) o = { type: 'panneau', w: 70, h: 30, y: -34 };
-      else if (r < 0.88 && st.score > 10) o = { type: 'barriere', w: 54, h: 44, y: 0 };
-      else o = { type: 'valise', w: 28, h: 30, y: 0 };
-      o.x = x; o.passed = false; o.msg = MSGS[Math.floor(Math.random() * MSGS.length)];
-      st.obs.push(o);
-      // tranches de pomelo : en arc au-dessus des obstacles au sol, en ligne sous les panneaux
-      if (Math.random() < 0.55) {
-        const n = 3 + Math.floor(Math.random() * 3);
-        for (let i = 0; i < n; i++) {
-          const k = (i + 0.5) / n;
-          st.items.push(o.y < 0 && o.type === 'panneau'
-            ? { kind: 'slice', x: x - 20 + i * 26, y: GROUND - 14 }
-            : { kind: 'slice', x: x - 40 + k * (o.w + 80), y: GROUND - 70 - Math.sin(k * Math.PI) * 60 });
-        }
-      }
-      // bonus rares
-      if (Math.random() < 0.07) st.items.push({ kind: Math.random() < 0.5 ? 'cafe' : 'navigo', x: x + o.w + 120, y: GROUND - 80 });
-      // combo : deuxième obstacle rapproché
-      if (o.y === 0 && Math.random() < 0.15 + tier * 0.25) st.obs.push({ ...o, type: 'colis', w: 30, h: 24, x: x + o.w + 90 + Math.random() * 40, passed: false });
-      const gap = (380 - tier * 120) * (0.8 + Math.random() * 0.6) + st.speed * 0.35;
-      st.nextAt = st.dist + gap;
+    // Les règles vivent dans rer-core.js ; ici on ne fait que réagir à ce qui s'y passe (particules, sons, score)
+    const reset = () => {
+      run = createRun({ W, on: (ev, d) => {
+        if (ev === 'jump') puff(PX + 10, GROUND, 6, '#C9B79A');
+        else if (ev === 'land') puff(PX + 10, GROUND, 5, '#C9B79A');
+        else if (ev === 'score') api.score(st.score);
+        else if (ev === 'slice') sparkle(d.x, d.y, 6, [C.zest, C.flesh]);
+        else if (ev === 'cafe') sparkle(d.x, d.y, 14, ['#C08A5B', C.albedo]);
+        else if (ev === 'navigo') sparkle(d.x, d.y, 14, [C.sky, '#fff']);
+        else if (ev === 'shield') sparkle(PX + 10, GROUND - 30, 18, [C.sky, '#fff']);
+        else if (ev === 'station') sparkle(PX + 10, GROUND - 60, 22, [C.zest, C.flesh, C.leaf]);
+        else if (ev === 'die') sparkle(PX + 10, GROUND - 30, 30, [C.flesh, C.zest]);
+      } });
+      st = run.st;
+      Object.assign(st, { fx: [], msg: MSGS[0], train: null, trainIn: 3 });
+      if (import.meta.env.VITE_TEST_ALL) window.__rer = run; // site de test uniquement : pilotage par les scripts de capture
     };
 
-    const nextStation = () => {
-      st.station = Math.min(STATIONS.length - 1, st.station + 1);
-      st.banner = 3.2; st.sinceStation = 0;
-      st.stationAt = st.dist + W + 60; // le panneau de gare entre par la droite
-      const z = ZONE(st.station);
-      if (z !== st.zone) { st.prevZone = st.zone; st.zone = z; st.zoneFade = 0; }
-      sparkle(PX + 10, GROUND - 60, 22, [C.zest, C.flesh, C.leaf]);
-    };
-
-    const hit = () => {
-      if (st.cafe > 0) return false;
-      if (st.shield) { st.shield = false; st.shake = 0.25; sparkle(PX + 10, GROUND - 30, 18, [C.sky, '#fff']); st.inv = 1; return false; }
-      return true;
-    };
-    const die = () => { st.dead = true; st.deadT = 0; st.shake = 0.4; sparkle(PX + 10, GROUND - 30, 30, [C.flesh, C.zest]); };
-
-    // ── Simulation à pas fixe ──
+    // ── Simulation à pas fixe : règles (core) + décor vivant (particules, train du fond) ──
     const step = (dt) => {
-      st.t += dt;
+      run.step(dt);
       st.fx = st.fx.filter((p) => ((p.age += dt) < p.life) && ((p.vy += 400 * dt), (p.x += p.vx * dt), (p.y += p.vy * dt), true));
-      st.shake = Math.max(0, st.shake - dt);
-      st.zoneFade = Math.min(1, st.zoneFade + dt * 0.6);
-      if (st.dead) {
-        st.deadT += dt;
-        if (st.deadT > 0.9 && running) { running = false; api.over(st.score); }
-        return;
-      }
-      const target = Math.min(760, 300 + st.score * 3 + st.station * 14) * (st.cafe > 0 ? 1.35 : 1);
-      st.speed += (target - st.speed) * Math.min(1, dt * 2);
-      st.dist += st.speed * dt;
-      st.cafe = Math.max(0, st.cafe - dt); st.inv = Math.max(0, (st.inv || 0) - dt);
-      st.banner = Math.max(0, st.banner - dt);
-      st.slide = Math.max(0, st.slide - dt);
-
-      // saut : tampon + temps de grâce
-      st.buffer = Math.max(0, st.buffer - dt);
-      st.coyote = st.grounded ? 0.09 : Math.max(0, st.coyote - dt);
-      if (st.buffer > 0 && (st.grounded || st.coyote > 0)) doJump();
-      st.vy += (st.hold && st.vy < 0 ? 1450 : 2600) * dt;
-      st.y += st.vy * dt;
-      if (st.y >= 0) { if (!st.grounded && st.vy > 300) puff(PX + 10, GROUND, 5, '#C9B79A'); st.y = 0; st.vy = 0; st.grounded = true; } else st.grounded = false;
-
-      if (st.dist >= st.nextAt) spawn();
-
-      // RER C qui passe au fond
+      if (st.dead) { if (st.deadT > 0.9 && running) { running = false; api.over(st.score); } return; }
       st.trainIn -= dt;
       if (!st.train && st.trainIn <= 0) { st.train = { x: W + 20, v: (Math.random() < 0.5 ? 1 : -1) * (180 + Math.random() * 160) }; if (st.train.v < 0) st.train.x = W + 20; else st.train.x = -620; st.msg = MSGS[Math.floor(Math.random() * MSGS.length)]; }
       if (st.train) { st.train.x -= (st.speed * 0.25 + st.train.v) * dt; if (st.train.x < -700 || st.train.x > W + 700) { st.train = null; st.trainIn = 5 + Math.random() * 7; } }
-
-      // collisions (boîtes indulgentes)
-      const sliding = st.grounded && (st.duck || st.slide > 0);
-      const ph = sliding ? 22 : 46, pw = sliding ? 34 : 22, top = GROUND + st.y - ph;
-      for (const o of st.obs) {
-        const ox = o.x - st.dist, oy = GROUND + o.y - o.h;
-        if (o.type === 'pigeon') o.flap += dt * 14;
-        if (!o.hit && PX + 5 < ox + o.w - 4 && PX + pw - 5 > ox + 4 && top + 6 < oy + o.h && top + ph > oy + 4) {
-          o.hit = true;
-          if (hit()) { die(); return; }
-        }
-        if (!o.passed && ox + o.w < PX) {
-          o.passed = true; st.score++; st.sinceStation++; api.score(st.score);
-          if (st.sinceStation >= EVERY) nextStation();
-        }
-      }
-      for (const it of st.items) {
-        if (it.got) continue;
-        const ix = it.x - st.dist;
-        if (Math.abs(ix - (PX + pw / 2)) < 20 && it.y > top - 14 && it.y < top + ph + 10) {
-          it.got = true;
-          if (it.kind === 'slice') { st.score++; api.score(st.score); sparkle(ix, it.y, 6, [C.zest, C.flesh]); }
-          if (it.kind === 'cafe') { st.cafe = 4; sparkle(ix, it.y, 14, ['#C08A5B', C.albedo]); }
-          if (it.kind === 'navigo') { st.shield = true; sparkle(ix, it.y, 14, [C.sky, '#fff']); }
-        }
-      }
-      st.obs = st.obs.filter((o) => o.x - st.dist > -120);
-      st.items = st.items.filter((it) => it.x - st.dist > -40 && !it.got);
     };
+    const jump = () => run.jump();
+    const slide = (on) => run.slide(on);
 
     // ── Rendu ──
     const phaseAt = (t) => { const p = (t % 4 + 4) % 4; const i = Math.floor(p); return [i, (i + 1) % 4, p - i]; };
@@ -297,8 +203,14 @@ export default {
       const sx = st.stationAt != null ? st.stationAt - st.dist : null;
       c.fillStyle = '#0F1A14'; c.fillRect(0, GROUND - 28, W, H - GROUND + 28);
       c.fillStyle = '#16251C'; c.fillRect(0, GROUND, W, H - GROUND);
-      const offG = st.dist % 48;
-      c.fillStyle = '#1E3126'; for (let x = -offG; x < W; x += 48) c.fillRect(x, GROUND + 16, 22, 2);
+      // voie au premier plan : traverses qui défilent à la vitesse du coureur, rail avec reflet
+      const offG = st.dist % 34;
+      c.fillStyle = '#1B2C22'; for (let x = -offG; x < W; x += 34) c.fillRect(x, GROUND + 14, 18, H - GROUND - 14);
+      c.fillStyle = '#2C4636'; c.fillRect(0, GROUND + 20, W, 3); c.fillStyle = 'rgba(244,239,230,.16)'; c.fillRect(0, GROUND + 20, W, 1);
+      c.fillStyle = '#2C4636'; c.fillRect(0, GROUND + 38, W, 3); c.fillStyle = 'rgba(244,239,230,.1)'; c.fillRect(0, GROUND + 38, W, 1);
+      // bord de quai (bande d'éveil) qui défile
+      const offQ = st.dist % 12;
+      c.fillStyle = 'rgba(245,207,74,.22)'; for (let x = -offQ; x < W; x += 12) c.fillRect(x, GROUND + 3, 6, 3);
       if (sx != null && sx < W + 900 && sx > -900) {
         const qx = sx - 40, qw = 860;
         c.fillStyle = '#1D2F25'; c.fillRect(qx, GROUND - 6, qw, H - GROUND + 6);
@@ -315,7 +227,7 @@ export default {
       for (const it of st.items) {
         const x = it.x - st.dist, y = it.y + Math.sin(st.t * 5 + it.x) * 3;
         if (x < -30 || x > W + 30) continue;
-        if (it.kind === 'slice') { c.fillStyle = '#F5CF4A'; c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill(); c.fillStyle = '#FF7C86'; c.beginPath(); c.arc(x, y, 4.5, 0, 7); c.fill(); }
+        if (it.kind === 'slice') slice(c, x, y, 7.5, st.t * 2 + it.x * 0.01, 8);
         else {
           const col = it.kind === 'cafe' ? '#F5CF4A' : '#86D19A';
           c.strokeStyle = col; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 13, 0, 7); c.stroke();
@@ -323,33 +235,81 @@ export default {
         }
       }
 
-      // obstacles : formes pleines, contour clair. Rose = saute, bleu = glisse dessous
-      const JUMP = '#FF7C86', DUCK = '#9DB6FF', EDGE = 'rgba(244,239,230,.9)';
+      // obstacles : de vrais objets du quai, mais toujours la même couleur de « consigne »
+      // Rose = saute par-dessus · Bleu = glisse dessous · Violet = reste au sol
+      const JUMP = '#FF7C86', JUMP_D = '#D9566A', JUMP_L = '#FFB7BE', DUCK = '#9DB6FF', STAY = '#C9A6D9', EDGE = 'rgba(244,239,230,.92)', INK = '#0D1712';
       const box = (x, y, w, h, r, col) => { rr(c, x, y, w, h, r); c.fillStyle = col; c.fill(); c.strokeStyle = EDGE; c.lineWidth = 2; c.stroke(); };
+      const shade = (x, y, w, h, r) => { c.save(); rr(c, x, y, w, h, r); c.clip(); c.fillStyle = JUMP_D; c.fillRect(x + w * 0.68, y, w, h); c.fillStyle = JUMP_L; c.fillRect(x, y, w, 3); c.restore(); };
       for (const o of st.obs) {
         const x = o.x - st.dist, y = GROUND + o.y - o.h;
-        if (x < -100 || x > W + 100) continue;
-        if (o.y === 0) { c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(x + o.w / 2, GROUND + 2, o.w / 2 + 4, 3, 0, 0, 7); c.fill(); }
+        if (x < -120 || x > W + 120) continue;
+        if (o.y === 0) { c.fillStyle = 'rgba(0,0,0,.4)'; c.beginPath(); c.ellipse(x + o.w / 2 + 3, GROUND + 2, o.w / 2 + 6, 3.5, 0, 0, 7); c.fill(); }
         if (o.type === 'valise') {
-          box(x, y + 6, o.w, o.h - 6, 5, JUMP);
-          c.strokeStyle = EDGE; c.lineWidth = 2; c.beginPath(); c.moveTo(x + 8, y + 6); c.lineTo(x + 8, y - 2); c.lineTo(x + o.w - 8, y - 2); c.lineTo(x + o.w - 8, y + 6); c.stroke();
+          // valise cabine : poignée télescopique, sangles, roulettes
+          c.strokeStyle = EDGE; c.lineWidth = 2; c.beginPath(); c.moveTo(x + 9, y + 7); c.lineTo(x + 9, y - 4); c.lineTo(x + o.w - 9, y - 4); c.lineTo(x + o.w - 9, y + 7); c.stroke();
+          box(x, y + 6, o.w, o.h - 10, 5, JUMP); shade(x, y + 6, o.w, o.h - 10, 5);
+          c.fillStyle = 'rgba(13,23,18,.45)'; c.fillRect(x + 7, y + 9, 2, o.h - 16); c.fillRect(x + o.w - 9, y + 9, 2, o.h - 16);
+          c.fillStyle = INK; for (const wx of [x + 6, x + o.w - 6]) { c.beginPath(); c.arc(wx, GROUND - 2.5, 2.8, 0, 7); c.fill(); }
         } else if (o.type === 'colis') {
-          box(x, y, o.w, o.h, 3, JUMP);
-          c.fillStyle = '#0D1712'; c.fillRect(x + o.w / 2 - 2, y + 2, 4, o.h - 4);
+          // carton en légère perspective : dessus clair, scotch, étiquette « fragile »
+          box(x, y + 4, o.w, o.h - 4, 2, JUMP); shade(x, y + 4, o.w, o.h - 4, 2);
+          c.fillStyle = JUMP_L; c.beginPath(); c.moveTo(x + 1, y + 4); c.lineTo(x + 6, y); c.lineTo(x + o.w + 3, y); c.lineTo(x + o.w - 1, y + 4); c.fill();
+          c.strokeStyle = EDGE; c.lineWidth = 1.5; c.stroke();
+          c.fillStyle = 'rgba(244,239,230,.55)'; c.fillRect(x + o.w / 2 - 2, y + 4, 4, o.h - 4);
+          c.fillStyle = '#F6EBD3'; c.fillRect(x + 4, y + 11, 9, 6); c.fillStyle = JUMP_D; c.fillRect(x + 5, y + 13, 7, 1.5);
+        } else if (o.type === 'rangee') {
+          // rangée de sièges de quai (3 coques sur une poutre)
+          c.fillStyle = INK; c.fillRect(x + 8, GROUND - 12, 4, 12); c.fillRect(x + o.w - 12, GROUND - 12, 4, 12);
+          box(x + 2, GROUND - 16, o.w - 4, 6, 3, JUMP_D);
+          const sw = (o.w - 8) / 3;
+          for (let i = 0; i < 3; i++) {
+            const sx2 = x + 4 + i * sw;
+            box(sx2 + 2, y, sw - 4, o.h - 18, 7, JUMP); shade(sx2 + 2, y, sw - 4, o.h - 18, 7);
+            box(sx2, GROUND - 20, sw, 6, 3, JUMP);
+          }
         } else if (o.type === 'barriere') {
-          box(x, y + 6, o.w, o.h - 6, 4, JUMP);
-          c.fillStyle = '#0D1712'; for (let i = 0; i < 3; i++) c.fillRect(x + 8 + i * 16, y + 12, 8, o.h - 18);
+          // barrière Vauban : tubes, barreaux, pieds
+          c.fillStyle = 'rgba(255,124,134,.16)'; c.fillRect(x + 4, y + 6, o.w - 8, o.h - 14);
+          c.lineCap = 'round';
+          c.strokeStyle = EDGE; c.lineWidth = 6; c.strokeRect(x + 4, y + 6, o.w - 8, o.h - 14);
+          c.strokeStyle = JUMP; c.lineWidth = 3.5; c.strokeRect(x + 4, y + 6, o.w - 8, o.h - 14);
+          c.lineWidth = 2; c.strokeStyle = JUMP_L; for (let i = 1; i < 6; i++) { const bx2 = x + 4 + i * (o.w - 8) / 6; c.beginPath(); c.moveTo(bx2, y + 7); c.lineTo(bx2, y + o.h - 9); c.stroke(); }
+          c.strokeStyle = EDGE; c.lineWidth = 2.5; for (const fx of [x + 4, x + o.w - 4]) { c.beginPath(); c.moveTo(fx - 7, GROUND); c.lineTo(fx, y + o.h - 8); c.lineTo(fx + 7, GROUND); c.stroke(); }
+          c.lineCap = 'butt';
         } else if (o.type === 'panneau') {
-          c.fillStyle = 'rgba(157,182,255,.35)'; c.fillRect(x + o.w / 2 - 1, 0, 2, y);
-          box(x, y, o.w, o.h, 6, DUCK);
-          c.fillStyle = '#0D1712'; c.font = '700 9px "IBM Plex Mono", monospace'; c.textAlign = 'center'; c.fillText(o.msg.slice(0, 12), x + o.w / 2, y + o.h / 2 + 3); c.textAlign = 'left';
-          c.fillStyle = 'rgba(157,182,255,.6)'; c.beginPath(); c.moveTo(x + o.w / 2 - 6, y + o.h + 6); c.lineTo(x + o.w / 2 + 6, y + o.h + 6); c.lineTo(x + o.w / 2, y + o.h + 12); c.fill();
+          // écran d'info voyageurs suspendu : texte qui défile, flèches qui clignotent dessous
+          c.strokeStyle = 'rgba(157,182,255,.55)'; c.lineWidth = 2;
+          c.beginPath(); c.moveTo(x + 12, 0); c.lineTo(x + 12, y); c.moveTo(x + o.w - 12, 0); c.lineTo(x + o.w - 12, y); c.stroke();
+          box(x - 2, y - 2, o.w + 4, o.h + 4, 7, DUCK);
+          rr(c, x + 3, y + 3, o.w - 6, o.h - 6, 4); c.fillStyle = '#0E1A33'; c.fill();
+          c.save(); rr(c, x + 3, y + 3, o.w - 6, o.h - 6, 4); c.clip();
+          c.fillStyle = '#F5CF4A'; c.font = '700 10px "IBM Plex Mono", monospace';
+          const txt = o.msg + '   ·   ', tw = c.measureText(txt).width, sc2 = (st.t * 40) % tw;
+          c.fillText(txt + txt, x + 6 - sc2, y + o.h / 2 + 4);
+          c.restore();
+          if (Math.floor(st.t * 4) % 2) { c.fillStyle = 'rgba(157,182,255,.8)'; for (const ax of [x + o.w / 2 - 14, x + o.w / 2 + 14]) { c.beginPath(); c.moveTo(ax - 5, y + o.h + 6); c.lineTo(ax + 5, y + o.h + 6); c.lineTo(ax, y + o.h + 11); c.fill(); } }
         } else if (o.type === 'pigeon') {
-          const wy = Math.sin(o.flap) * 6;
-          c.fillStyle = DUCK; c.strokeStyle = EDGE; c.lineWidth = 2;
-          c.beginPath(); c.ellipse(x + 15, y + 9, 14, 7, -0.1, 0, 7); c.fill(); c.stroke();
-          c.beginPath(); c.moveTo(x + 10, y + 7); c.lineTo(x + 18, y - 5 + wy); c.lineTo(x + 24, y + 7); c.closePath(); c.fill(); c.stroke();
-          c.fillStyle = '#0D1712'; c.fillRect(x + 4, y + 5, 2, 2);
+          // pigeon parisien : cou irisé, bec, aile qui bat
+          const wy = Math.sin(o.flap) * 7;
+          c.fillStyle = STAY; c.strokeStyle = EDGE; c.lineWidth = 2;
+          c.beginPath(); c.moveTo(x + 26, y + 9); c.lineTo(x + 33, y + 5); c.lineTo(x + 33, y + 13); c.closePath(); c.fill(); c.stroke();
+          c.beginPath(); c.ellipse(x + 16, y + 9, 13, 7, -0.08, 0, 7); c.fill(); c.stroke();
+          c.beginPath(); c.arc(x + 4, y + 5, 5, 0, 7); c.fill(); c.stroke();
+          c.fillStyle = '#7FD1B0'; c.beginPath(); c.ellipse(x + 8, y + 9, 4, 3.5, 0, 0, 7); c.fill();
+          c.fillStyle = '#F5CF4A'; c.beginPath(); c.moveTo(x - 1, y + 4); c.lineTo(x - 5, y + 6); c.lineTo(x - 1, y + 7); c.fill();
+          c.fillStyle = INK; c.fillRect(x + 2, y + 3, 2, 2);
+          c.fillStyle = '#E8D6F0'; c.strokeStyle = EDGE; c.beginPath(); c.moveTo(x + 12, y + 7); c.quadraticCurveTo(x + 18, y - 6 + wy, x + 27, y - 3 + wy); c.lineTo(x + 22, y + 8); c.closePath(); c.fill(); c.stroke();
+        }
+      }
+
+      // traînées de vitesse : apparaissent au-delà de ~55 km/h et s'allongent avec la vitesse
+      const sp = Math.max(0, (st.speed - 520) / 380);
+      if (sp > 0 && !st.dead) {
+        c.fillStyle = `rgba(244,239,230,${(0.05 + sp * 0.1).toFixed(3)})`;
+        for (let i = 0; i < 9; i++) {
+          const ly = 34 + ((i * 53) % (GROUND - 60)), len = 30 + sp * 90 + (i % 3) * 20;
+          const lx = W - ((st.dist * (1.4 + (i % 4) * 0.25) + i * 211) % (W + len * 2));
+          c.fillRect(lx, ly, len, 1.5);
         }
       }
 
@@ -367,7 +327,13 @@ export default {
       c.fillStyle = '#1F3F8F'; c.font = '800 11px "Bricolage Grotesque", sans-serif'; c.textAlign = 'center'; c.fillText('C', 30, 33); c.textAlign = 'left';
       c.fillStyle = '#A3B4A8'; c.font = '500 9px "IBM Plex Mono", monospace'; c.fillText('PROCHAIN ARRÊT', 46, 25);
       c.fillStyle = '#F4EFE6'; c.font = '700 12px "Bricolage Grotesque", sans-serif'; c.fillText(STATIONS[Math.min(STATIONS.length - 1, st.station + 1)], 46, 39);
-      for (let i = 0; i < EVERY; i++) { c.fillStyle = i < st.sinceStation ? '#F5CF4A' : 'rgba(244,239,230,.2)'; c.fillRect(46 + i * 19, 44, 15, 2); }
+      for (let i = 0; i < EVERY; i++) { c.fillStyle = i < st.sinceStation ? '#F5CF4A' : 'rgba(244,239,230,.2)'; c.fillRect(46 + i * 16, 44, 12, 2); }
+      // compteur de vitesse sous le prochain arrêt (300 px/s ≈ 30 km/h)
+      const kmh = Math.round(st.speed / 10), fill = Math.min(1, (st.speed - 300) / 600);
+      rr(c, 12, 52, 138, 18, 7); c.fillStyle = 'rgba(5,9,10,.6)'; c.fill();
+      c.fillStyle = '#F4EFE6'; c.font = '700 9px "IBM Plex Mono", monospace'; c.fillText(`${kmh} KM/H`, 20, 64);
+      rr(c, 82, 59, 60, 4, 2); c.fillStyle = 'rgba(244,239,230,.15)'; c.fill();
+      if (fill > 0.01) { rr(c, 82, 59, 60 * fill, 4, 2); c.fillStyle = fill > 0.8 ? '#FF7C86' : '#F5CF4A'; c.fill(); }
       let bx = W - 16;
       if (st.cafe > 0) { bx -= 70; rr(c, bx, 12, 70, 26, 8); c.fillStyle = 'rgba(192,138,91,.9)'; c.fill(); c.fillStyle = '#fff'; c.font = '700 11px "Bricolage Grotesque", sans-serif'; c.fillText(`CAFÉ ${st.cafe.toFixed(1)}`, bx + 10, 29); bx -= 8; }
       if (st.shield) { bx -= 64; rr(c, bx, 12, 64, 26, 8); c.fillStyle = 'rgba(122,63,176,.9)'; c.fill(); c.fillStyle = '#fff'; c.font = '700 11px "Bricolage Grotesque", sans-serif'; c.fillText('NAVIGO', bx + 10, 29); }
@@ -471,8 +437,8 @@ export default {
     // ── Contrôles tactiles : toucher = saut, glisser vers le bas = glissade ──
     let touch = null;
     const down = (e) => { if (!running) return; e.preventDefault(); touch = { y: e.clientY, slid: false }; jump(); };
-    const move = (e) => { if (!touch || touch.slid) return; if (e.clientY - touch.y > 22) { touch.slid = true; st.buffer = 0; if (st.vy < 0) st.vy = 200; slide(true); setTimeout(() => slide(false), 380); } };
-    const up = () => { touch = null; if (st) st.hold = false; };
+    const move = (e) => { if (!touch || touch.slid) return; if (e.clientY - touch.y > 22) { touch.slid = true; st.buffer = 0; run.release(); slide(true); setTimeout(() => slide(false), 380); } };
+    const up = () => { touch = null; if (st) run.release(); };
     canvas.addEventListener('pointerdown', down);
     canvas.addEventListener('pointermove', move);
     canvas.addEventListener('pointerup', up);
@@ -483,7 +449,7 @@ export default {
       start() { reset(); paused = false; running = true; last = 0; acc = 0; },
       key(e, isDown) {
         const k = e.key;
-        if (k === ' ' || k === 'ArrowUp' || k === 'z' || k === 'w') { if (isDown) jump(); else st.hold = false; }
+        if (k === ' ' || k === 'ArrowUp' || k === 'z' || k === 'w') { if (isDown) jump(); else run.release(); }
         if (k === 'ArrowDown' || k === 's') slide(isDown);
       },
       pause() { paused = true; }, togglePause() { paused = !paused; },
