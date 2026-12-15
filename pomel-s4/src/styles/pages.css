@@ -577,3 +577,7 @@ input[type=range] { width: 100%; accent-color: var(--zest); }
 .em-txt b { color: var(--text); }
 .em-num { font-size: 11px; color: var(--faint); letter-spacing: .04em; }
 @media (max-width: 640px) { .jouer-grid.arcade .jt .label { display: none; } .jouer-grid.arcade .jt { gap: 8px; } }
+/* Jeu fermé temporairement */
+.jt.closed { opacity: .72; border-style: dashed; }
+.jt.closed .jt-ico { color: var(--faint); background: var(--surface-2); }
+.game-overlay.closed [data-start] { opacity: .45; cursor: not-allowed; }

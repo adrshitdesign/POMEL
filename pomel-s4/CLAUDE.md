@@ -49,7 +49,7 @@ Pas de variables `vars.*` sur GitHub : l'URL et la clé sont écrites directemen
 - `schema.sql` est **rejouable sans perte de données**. Pour Adr, on lui donne `1-installation.sql`, c'est-à-dire `schema.sql` plus une dernière ligne qui fixe le jour J :
   `insert into meta (key, value) values ('launch_at', to_jsonb('2026-12-11 09:15:00 Europe/Paris'::timestamptz)) on conflict (key) do update set value = excluded.value;`
   - Rejouer ce fichier remet le jour J à cette date.
-- **Tests** : `npm run sql && npm run test:sql`. Ils tournent sur PGlite, un Postgres embarqué avec pgcrypto, et font environ 785 vérifications. Ils doivent rester à 0 échec.
+- **Tests** : `npm run sql && npm run test:sql`. Ils tournent sur PGlite, un Postgres embarqué avec pgcrypto, et font environ 850 vérifications. Ils doivent rester à 0 échec.
 - Les fonctions qui utilisent pgcrypto déclarent `set search_path = public, extensions` (sur Supabase, pgcrypto est dans `extensions`).
 
 ## Sécurité : à ne jamais casser
@@ -79,6 +79,7 @@ Pas de variables `vars.*` sur GitHub : l'URL et la clé sont écrites directemen
   - **Voir comme un joueur** (dans Ouvertures) : aperçu stocké dans `localStorage['pomel-preview-joueur']`. Une pastille bleue « revenir en admin » s'affiche pendant l'aperçu.
   - **Joueurs** : solde, suspension, admin, Relier S3, Mot de passe provisoire, Effacer ses scores (tricheur).
   - **Économie** : multiplicateur des gains, multiplicateur des prix, plafond quotidien.
+  - **Ouvertures → Jeux** : un interrupteur Ouvert / Fermé par jeu (`admin_game(p_game, p_open)`, liste dans `meta 'games_closed'`). Un jeu fermé reste visible « Fermé pour travaux » : `game_start`, `score_submit` et `duel_create` le refusent, le Battle Pass, la relance de défi et le tournoi du vendredi l'évitent. Côté interface : `gameClosed(g)` dans `src/lib/features.js`.
 
 ## Ouverture et feuille de route
 
@@ -153,6 +154,14 @@ Pas de variables `vars.*` sur GitHub : l'URL et la clé sont écrites directemen
     - Prix par paliers : 1–5 k, 8–30 k, 40–90 k, puis 120 k à 1 M. Les anciens identifiants sont conservés.
     - Bug corrigé : les bannières n'apparaissaient pas en boutique, parce que `.shop-preview` écrasait le fond `.banner-*`.
 12. Le Wrapped S3 est accessible avant l'ouverture. Dans l'appli iPhone installée, la barre du haut passait sous la barre d'état : corrigé avec `--safe-top`.
+13. **RER fermé temporairement** (déc. 2026) via l'interrupteur ci-dessus. Le rythme anti-triche du RER est passé de 1,6 à 8 pts/s (`_score_rate`), après des vrais scores bloqués.
+14. **PokePom en « fausse 3D » façon DS** (`legacy/pommon-hd.js`) :
+    - `PMHD.tilt(canvas)` redessine l'image finie par bandes horizontales : le haut est tassé (au loin), le bas agrandi (tout près). Appelé dans `pmRenderMap` (pommon-s4) après le décor et les lumières, avant la météo et `PMHD.grade`. `PMHD.P3.TILT = 0` coupe l'effet.
+    - `PMHD.untilt()` fait le calcul inverse : `tapMove` (toucher pour avancer) l'utilise. Tout nouveau calcul « écran → case » doit passer par lui.
+    - Bâtiments : ombre portée vers le bas à droite et mur de côté qui apparaît selon la place à l'écran (parallaxe). Personnages 15 % plus grands (`PS`). Brume de profondeur en haut, lumière chaude en haut à gauche.
+    - Bug corrigé : 3 × 0,4 ne fait pas exactement 1,2 en flottant, les sprites faisaient 49 px au lieu de 48 et laissaient une ligne vide sous chaque case (la grille visible).
+    - Les chemins se raccordent aux PNJ et aux portes. Les lampadaires ne sont plus dessinés comme des arbres (`window.pmDecoAt`).
+    - `vite.config.js` : `pommon-hd.js` doit figurer dans `LEGACY`, sinon PokePom ne se charge pas après le build.
 
 ## Pomel Drive (`src/games/drive/`)
 

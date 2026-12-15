@@ -409,6 +409,21 @@ await as('Adr', 'equip', { slot: 'title', item_id: 't_pepin' }).then((r) => ok(r
 await as('Adr', 'title_show', { item_id: 't_zeste', on: false }).then((r) => ok(r.titles.length === 2, 'titres : masquer'));
 await as('Adr', 'title_show', { item_id: 'nope', on: true }, 'possèdes pas');
 await as('Zeste', 'profile_get', { id: ids.Adr }).then((r) => ok((r.titles || r.profile?.titles || []).length === 2, 'titres visibles par les autres'));
+// Fermer un jeu temporairement (admin)
+await run(`update profiles set is_admin = true where id = '${ids.Adr}'`);
+await as('Zeste', 'admin_game', { game: 'rer', open: false }, 'Réservé');
+await as('Adr', 'admin_game', { game: 'rer', open: false }).then((r) => ok(Array.isArray(r) && r.includes('rer'), 'jeu fermé'));
+await as('Zeste', 'game_start', { game: 'rer' }, 'fermé temporairement');
+await as('Zeste', 'score_submit', { game: 'rer', score: 10, token: null }).then((r) => ok(/fermé/.test(r?.error || ''), 'score refusé sur un jeu fermé'));
+await as('Zeste', 'features_state').then((r) => ok(r.games_closed?.includes('rer'), 'liste des jeux fermés'));
+for (let d = 0; d < 12; d++) {
+  await run(`update profiles set bp = jsonb_set(bp, '{today}', jsonb_build_object('day', _day()::text, 'game', 'rer', 'threshold', 5, 'done', false, 'rerolls', ${d})) where id = '${ids.Zeste}'`);
+  const t = await as('Zeste', 'bp_state');
+  if (t.today.game === 'rer') { ok(false, 'Battle Pass : défi sur un jeu fermé'); break; }
+}
+ok(true, 'Battle Pass : pas de défi sur un jeu fermé');
+await as('Adr', 'admin_game', { game: 'rer', open: true }).then((r) => ok(!r.includes('rer'), 'jeu rouvert'));
+await as('Zeste', 'game_start', { game: 'rer' }).then((r) => ok(!!r?.token, 'jeu rouvert : partie possible'));
 // Wrapped
 await as('Adr', 'wrapped', { season: 's4' }).then((r) => ok(r?.earned > 0, 'wrapped'));
 await as('Adr', 'wrapped', { season: 's3' }, 'Relie');

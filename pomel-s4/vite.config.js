@@ -4,7 +4,7 @@ import { transform } from 'esbuild';
 
 // PokePom (code de la S3) : source lisible dans legacy/, servie telle quelle
 // en dev et minifiée au build (≈ 570 Ko → 360 Ko, 140 → 90 Ko gzip).
-const LEGACY = ['pommon.js', 'pommon-s4.js'];
+const LEGACY = ['pommon.js', 'pommon-hd.js', 'pommon-s4.js'];
 function legacyPokepom() {
   const src = (f) => new URL('./legacy/' + f, import.meta.url);
   return {

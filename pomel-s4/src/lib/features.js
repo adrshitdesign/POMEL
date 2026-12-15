@@ -29,6 +29,8 @@ const row = (id) => features.state?.features.find((f) => f.id === id);
 export const isOpen = (id) => !features.loaded || !!row(id)?.open;
 export const lockedFeatureForRoute = (route) => { const f = FEATURE_BY_ROUTE[route]; return f && !isOpen(f.id) ? f : null; };
 export const isAdmin = () => !!features.state?.is_admin;
+// Jeu fermé temporairement par un admin (onglet Ouvertures)
+export const gameClosed = (g) => !!features.state?.games_closed?.includes(g);
 // Un jeu lié à une nouveauté (Pomel Drive) reste invisible tant qu'elle n'est pas ouverte
 export const gameShown = (g) => !GAMES[g]?.feature || (features.loaded && (seesAll() || !!row(GAMES[g].feature)?.open));
 export const shownGames = () => Object.entries(GAMES).filter(([g]) => gameShown(g));

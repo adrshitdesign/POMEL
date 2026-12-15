@@ -7,7 +7,7 @@ import { api } from '../api/index.js';
 import { toastGain, zestBurst, toast, confirmBox } from '../lib/ui.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
 import { GAMES, gameReward, WEEKLY_PRIZES, scoreText } from '../data/catalog.js';
-import { isPrelaunch, msToLaunch } from '../lib/features.js';
+import { isPrelaunch, msToLaunch, gameClosed } from '../lib/features.js';
 import { earnStatus, meterHtml } from '../lib/earn.js';
 
 const ENGINES = {
@@ -73,7 +73,7 @@ export default {
       const mine = all.find((r) => r.id === store.me.id);
       $('[data-best]').textContent = mine ? fmt(mine.score) : '—';
     };
-    const loadMeter = async (force = false) => { const st = await earnStatus(force); const box = $('[data-meter]'); if (box) box.innerHTML = meterHtml(st, game); };
+    const loadMeter = async (force = false) => { const st = await earnStatus(force); const box = $('[data-meter]'); if (box) box.innerHTML = gameClosed(game) ? '' : meterHtml(st, game); };
     loadMeter(true);
     const loadBp = async () => {
       bp = await api.call('bp_state').catch(() => null);
@@ -124,6 +124,7 @@ export default {
     });
     let token = null;
     const start = () => {
+      if (gameClosed(game)) { $('[data-os]').textContent = `${G.name} est fermé temporairement. Il revient bientôt !`; return; }
       // la partie est datée côté serveur : un score doit coller à sa durée
       traceStart(); token = null;
       const go = (seed) => { overlay.classList.add('hidden'); running = true; $('[data-score]').textContent = G.timeBase ? fmt(G.timeBase) : '0'; $('[data-earn]').textContent = '+0'; eng.start({ seed }); canvas.focus?.(); traceStart(); };
@@ -138,6 +139,13 @@ export default {
       api.call('game_start', { game }).then((r) => { token = r.token; }).catch(() => {});
     };
     $('[data-start]').addEventListener('click', start);
+    // Fermé par un admin : la page reste visible, le bouton Jouer est coupé
+    if (gameClosed(game)) {
+      overlay.classList.add('closed');
+      $('[data-ot]').innerHTML = `${icon('lock')} Fermé pour travaux`;
+      $('[data-os]').textContent = `${G.name} fait une petite pause. Il revient bientôt, tes records et classements sont gardés.`;
+      $('[data-start]').disabled = true;
+    }
     const onKey = (e) => {
       if (!running && (e.key === 'Enter' || e.key === ' ') && !overlay.classList.contains('hidden') && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); start(); return; }
       if (!running) return;

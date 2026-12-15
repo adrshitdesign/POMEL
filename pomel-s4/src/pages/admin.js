@@ -45,6 +45,18 @@ export default {
           <p class="muted small">Calendrier avancé de ${st.shift_days} jour${st.shift_days > 1 ? 's' : ''}.</p>
           <div class="row"><button class="btn btn-ghost btn-sm" data-shift="1">+1 jour</button><button class="btn btn-ghost btn-sm" data-shift="7">+7 jours</button><button class="btn btn-ghost btn-sm" data-bonus="500000">+500 000 Pomels collectifs</button><button class="btn btn-quiet btn-sm" data-reset>Revenir au jour J</button></div>
         </section>` : ''}
+        <section class="stack" style="--gap:12px">
+          <div class="stack" style="--gap:4px"><span class="label">Jeux</span><span class="muted small">Ferme un jeu le temps d’une correction : il reste visible, marqué « fermé pour travaux », et ne compte plus de parties. Les records et classements sont gardés.</span></div>
+          <div class="admin-list">${Object.entries(GAMES).map(([id, g]) => {
+            const closed = (st.games_closed || []).includes(id);
+            return `<div class="card admin-row ${closed ? '' : 'open'}">
+              <span class="gt-ico">${icon(g.icon)}</span>
+              <div class="stack grow" style="--gap:2px"><b>${esc(g.name)}</b><span class="mono xsmall muted">${closed ? 'FERMÉ TEMPORAIREMENT' : 'OUVERT'}</span></div>
+              <div class="pills" role="group" aria-label="${esc(g.name)}">${[[true, 'Ouvert'], [false, 'Fermé']].map(([v, l]) => `<button class="pill ${closed === !v ? 'on' : ''}" data-game-toggle="${id}" data-open="${v ? 1 : 0}">${l}</button>`).join('')}</div>
+            </div>`;
+          }).join('')}</div>
+        </section>
+        <span class="label">Nouveautés</span>
         <div class="admin-list">${list.map((f) => {
           const mode = f.forced === true ? 'open' : f.forced === false ? 'closed' : 'auto';
           return `<div class="card admin-row ${f.open ? 'open' : ''}">
@@ -129,6 +141,13 @@ export default {
       } catch (err) { box.innerHTML = `<div class="alert">${esc(err.message || 'Erreur')}</div>`; }
     };
     el.addEventListener('click', async (e) => {
+      const gt = e.target.closest('[data-game-toggle]');
+      if (gt) {
+        const open = gt.dataset.open === '1', name = GAMES[gt.dataset.gameToggle]?.name || gt.dataset.gameToggle;
+        if (!open && !(await confirmBox(`Fermer <b>${esc(name)}</b> pour tout le monde ? Les parties en cours ne seront pas comptées.`, { ok: 'Fermer le jeu' }))) return;
+        await act('admin_game', { game: gt.dataset.gameToggle, open }, { refresh: false }).then(() => toast(open ? `${esc(name)} est rouvert.` : `${esc(name)} est fermé.`, { ico: open ? 'check' : 'lock' })).catch(() => null);
+        await loadFeatures({ celebrate: false }); return;
+      }
       if (e.target.closest('[data-preview-on]')) { setPreviewAsPlayer(true); await loadFeatures({ celebrate: false }); location.hash = '#/accueil'; return; }
       const t = e.target.closest('[data-tab]');
       if (t) { tab = t.dataset.tab; draw(); return; }

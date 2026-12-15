@@ -122,7 +122,7 @@ function featuresState(u) {
     if (open && !m.announced.includes(f.id)) { m.announced.push(f.id); feed('feature', null, `${f.name} : c’est ouvert !`); }
     return { id: f.id, open, opens_at: new Date(t0 + f.day * DAY_MS).toISOString(), goal: f.goal, forced: typeof m.forced[f.id] === 'boolean' ? m.forced[f.id] : null };
   });
-  return { launch_at: m.launch_at, now: new Date(featNow()).toISOString(), collective: coll, features: list, is_admin: !!u?.is_admin, demo: true, shift_days: m.shift_days || 0, eco: eco() };
+  return { launch_at: m.launch_at, now: new Date(featNow()).toISOString(), collective: coll, games_closed: m.games_closed || [], features: list, is_admin: !!u?.is_admin, demo: true, shift_days: m.shift_days || 0, eco: eco() };
 }
 
 function feed(kind, actor, text, extra = {}) {
@@ -294,6 +294,11 @@ function assignTeam(u) {
 const H = {
   me: (ctx) => { bpToday(ctx.me); return meView(ctx.me); },
   features_state: (ctx) => featuresState(ctx.me),
+  admin_game: (ctx, { game, open }) => {
+    adminOnly(ctx.me); ensure(GAMES[game], 'Jeu inconnu.');
+    const m = meta(); m.games_closed = (m.games_closed || []).filter((g) => g !== game); if (open === false) m.games_closed.push(game);
+    adminLog(ctx.me, null, open === false ? 'jeu fermé' : 'jeu rouvert', game); return m.games_closed;
+  },
   admin_feature: (ctx, { id, mode }) => {
     ensure(ctx.me.is_admin, 'Réservé aux admins.');
     ensure(FEATURE_BY_ID[id], 'Fonctionnalité inconnue.');
@@ -530,6 +535,7 @@ const H = {
 
   game_start: (ctx, { game }) => {
     ensure(GAMES[game] || game === 'carriere', 'Jeu inconnu.');
+    ensure(!(meta().games_closed || []).includes(game), `${GAMES[game]?.name || 'Ce jeu'} est fermé temporairement. Il revient bientôt !`);
     if (GAMES[game]?.feature) need(GAMES[game].feature);
     DB.sessions = (DB.sessions || []).filter((x) => Date.now() - Date.parse(x.started_at) < 864e5);
     ensure(DB.sessions.filter((x) => x.user_id === ctx.me.id && Date.now() - Date.parse(x.started_at) < 6e4).length < 60, 'Doucement : trop de parties lancées d’un coup. Réessaie dans une minute.');
@@ -540,6 +546,7 @@ const H = {
   score_submit: (ctx, { game, score, token, trace = null, moves = null }) => {
     const u = ctx.me, g = GAMES[game];
     ensure(g, 'Jeu inconnu.');
+    if ((meta().games_closed || []).includes(game)) return { error: 'Ce jeu est fermé temporairement : la partie n’est pas comptée.' };
     score = clampInt(score, 0, 1e7);
     // trace de la partie (8 ko au plus), gardée avec les alertes pour comprendre une triche
     TRACE = trace && typeof trace === 'object' && !Array.isArray(trace) && JSON.stringify(trace).length <= 8000 ? trace : null;
@@ -1284,7 +1291,7 @@ function p2p(from, to, amount) {
 }
 function adminLog(me, target, action, detail = null) { DB.adminLog = DB.adminLog || []; DB.adminLog.unshift({ action, detail, at: nowIso(), admin_id: me.id, target_id: target?.id || null }); DB.adminLog.length = Math.min(DB.adminLog.length, 300); }
 function flag(u, game, score, secs, reason, status = null) { DB.flags = DB.flags || []; DB.flags.unshift({ id: (DB.flags[0]?.id || 0) + 1, user_id: u.id, game, score, secs, reason, details: TRACE, status, at: nowIso() }); DB.flags.length = Math.min(DB.flags.length, 300); }
-const SCORE_RATE = { snake: 2.5, rer: 1.6, flappy: 1.2, tetris: 1.2, g2048: 260, drive: 300, drivedefi: 300 };
+const SCORE_RATE = { snake: 2.5, rer: 5, flappy: 1.2, tetris: 1.2, g2048: 260, drive: 300, drivedefi: 300 };
 // Applique un score accepté (ou validé par un admin) : records, classements, défis, tournois, Pomels
 function scoreApply(u, game, score) {
   const g = GAMES[game];
@@ -1309,7 +1316,7 @@ function scoreApply(u, game, score) {
     return { reward, capped: reward < full, best: s.best, week_best: s.week_best, record, bp, balance: u.balance };
 }
 // Au-delà de ce score, la partie est gelée jusqu'à validation par un admin
-const suspectLimit = (game) => (game === 'snake' ? 150 : (SCORE_RATE[game] || 5) * 1200 + 400);
+const suspectLimit = (game) => (game === 'snake' ? 150 : game === 'rer' ? 600 : (SCORE_RATE[game] || 5) * 1200 + 400);
 // graine d'une partie (place des fruits du Serpent), tirée du jeton
 const seedOf = (tok) => { let h = 7; for (const ch of String(tok)) h = (h * 31 + ch.charCodeAt(0)) % 2147483629; return (h % 2147483646) + 1; };
 let TRACE = null; // trace de la partie en cours d'envoi (voir score_submit)

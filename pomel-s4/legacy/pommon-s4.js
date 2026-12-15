@@ -1221,6 +1221,11 @@
     const ppx = (_pmMapPlayer.c - _pmMapViewX) * T, ppy = (_pmMapPlayer.r - _pmMapViewY) * T;
     const av = PM_AVATARS.find((a) => a.id === _pmMapAvatar) || PM_AVATARS[0];
     const wf = Math.floor(Date.now() / 200) % 2;
+    if (HDON(ctx)) {
+      const moving = Date.now() - _pmMapLastStep < 260;
+      PMHD.person(ctx, ppx, ppy, { shirt: av.body, hair: av.hair, skin: av.skin, cap: '#F5CF4A', bag: '#1F3F8F', scarf: '#F6EBD3' }, window.PM_FACE == null ? 1 : window.PM_FACE, moving ? wf : 0, 0);
+      return;
+    }
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(ppx + T / 2, ppy + T - 1, 5, 2, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = av.body; ctx.fillRect(ppx + 4, ppy + 6, 8, 7);
     ctx.fillStyle = av.skin; ctx.fillRect(ppx + 4, ppy + 1, 8, 6);
@@ -1238,19 +1243,30 @@
     bois_aelmoria: ['#3E5A28', '#4A6A30', '#33491F'], cendrelande: ['#4A3028', '#583A30', '#3A241E'], glaciers_vorh: ['#DCE8F0', '#EEF5FA', '#C2D4E2'], mines_orichal: ['#5A4A34', '#685640', '#4A3C2A'],
     hauteurs_solenne: ['#CFC27A', '#DDD08C', '#B8AA62'], marais_oblivion: ['#3A3A4A', '#44445A', '#2E2E3C'],
   };
+  // HD actif quand le canvas de la carte est à l'échelle K (voir pommon-hd.js)
+  window.pmDecoAt = (mapId, r, c) => { const X = MAPX[mapId]; return X && X.deco[r] ? X.deco[r][c] : null; };
+  const HDON = (ctx) => !!(window.PMHD && ctx.canvas && +ctx.canvas.dataset.k > 1);
+  // sol sous un PNJ : se raccorde au chemin voisin, sinon herbe de la zone (plus de carré de sable isolé)
+  function groundUnder(ctx, M, x, y, mr, mc) {
+    const P = [7, 14, 16, 17, 20, 10, 11, 12, 15], g = (r, c) => (M.grid[r] ? M.grid[r][c] : -1);
+    const e = { n: P.includes(g(mr - 1, mc)), s: P.includes(g(mr + 1, mc)), w: P.includes(g(mr, mc - 1)), o: P.includes(g(mr, mc + 1)) };
+    const z = M.zones && M.zones[mr] ? M.zones[mr][mc] : null, zd = z && M.zoneDefs ? M.zoneDefs[z] : null;
+    const zf = z ? ZFLOOR[z] : null, ground = zf ? zf[0] : zd && zd.ground ? zd.ground : GBA.grass;
+    if (e.n || e.s || e.w || e.o) PMHD.path(ctx, x, y, mr, mc, e, ground); else PMHD.floor(ctx, x, y, ground, mr, mc);
+  }
   function zoneTile(ctx, x, y, cell, d, zone, r, c, t, lights) {
     const T = 16, R = (a, b, w, h, col) => { ctx.fillStyle = col; ctx.fillRect(x + a, y + b, w, h); };
     const F = ZFLOOR[zone];
-    if (F) { R(0, 0, T, T, F[0]); for (let i = 0; i < 4; i++) R(Math.floor(hsh(r, c, i) * 14), Math.floor(hsh(r, c, i + 5) * 14), 2, 1, i % 2 ? F[1] : F[2]); }
+    if (F) { if (HDON(ctx)) PMHD.floor(ctx, x, y, F[0], r, c); else { R(0, 0, T, T, F[0]); for (let i = 0; i < 4; i++) R(Math.floor(hsh(r, c, i) * 14), Math.floor(hsh(r, c, i + 5) * 14), 2, 1, i % 2 ? F[1] : F[2]); } }
     else if (d && d.startsWith('crop')) { R(0, 0, T, T, '#7A5A3A'); }
-    else if (d === 'pond2' || d === 'streetlamp') { R(0, 0, T, T, '#78C850'); R(3, 9, 2, 1, '#58A838'); R(11, 4, 2, 1, '#58A838'); }
-    const tufts = (col, dark, n = 3) => { for (let i = 0; i < n; i++) { const bx = 2 + i * (12 / n) + Math.floor(hsh(r, c, i) * 2); R(bx, 6, 2, 9, dark); R(bx + 1, 4 + (i % 2), 1, 11, col); R(bx - 1, 8, 1, 6, col); } };
+    else if (d === 'pond2' || d === 'streetlamp') { if (HDON(ctx)) PMHD.floor(ctx, x, y, GBA.grass, r, c); else { R(0, 0, T, T, '#78C850'); R(3, 9, 2, 1, '#58A838'); R(11, 4, 2, 1, '#58A838'); } }
+    const tufts = (col, dark, n = 3) => { if (HDON(ctx)) { PMHD.tuft(ctx, x, y, col, dark, r, c, t, n + 1); return; } for (let i = 0; i < n; i++) { const bx = 2 + i * (12 / n) + Math.floor(hsh(r, c, i) * 2); R(bx, 6, 2, 9, dark); R(bx + 1, 4 + (i % 2), 1, 11, col); R(bx - 1, 8, 1, 6, col); } };
     const glow = (rad, col) => lights.push([x + 8, y + 8, rad, col]);
-    const wave = (deep, light) => { R(0, 0, T, T, deep); const w = Math.floor(t / 420 + c) % 4; R(w * 3, 4, 5, 1, light); R(((w + 2) % 4) * 3, 11, 4, 1, light); };
+    const wave = (deep, light) => { if (HDON(ctx)) { PMHD.water(ctx, x, y, deep, light, t, r, c); return; } R(0, 0, T, T, deep); const w = Math.floor(t / 420 + c) % 4; R(w * 3, 4, 5, 1, light); R(((w + 2) % 4) * 3, 11, 4, 1, light); };
     switch (d) {
       // Prairie Élémentaire
       case 'grassE': tufts('#8FD86A', '#4E9A3A'); return;
-      case 'oak': R(6, 10, 4, 6, '#6B4A2A'); ctx.fillStyle = '#3E8A3A'; ctx.beginPath(); ctx.arc(x + 8, y + 7, 7, 0, 7); ctx.fill(); R(4, 3, 4, 3, '#5FAA4E'); R(10, 6, 2, 2, '#5FAA4E'); return;
+      case 'oak': if (HDON(ctx)) { PMHD.tree(ctx, x, y, 'oak', r, c); return; } R(6, 10, 4, 6, '#6B4A2A'); ctx.fillStyle = '#3E8A3A'; ctx.beginPath(); ctx.arc(x + 8, y + 7, 7, 0, 7); ctx.fill(); R(4, 3, 4, 3, '#5FAA4E'); R(10, 6, 2, 2, '#5FAA4E'); return;
       case 'lake': wave('#3E8AC8', '#8FC8F0'); return;
       case 'lily': wave('#3E8AC8', '#8FC8F0'); R(4, 6, 6, 4, '#4E9A3A'); R(7, 6, 2, 2, '#3E8AC8'); R(9, 5, 2, 2, '#FF9BB0'); return;
       case 'stoneF': case 'stoneE': case 'stoneP': case 'stoneL': { const col = { stoneF: '#E8603A', stoneE: '#3E9AE8', stoneP: '#4EB84E', stoneL: '#F5CF4A' }[d]; R(4, 2, 8, 13, '#7A7A82'); R(5, 3, 6, 11, '#8E8E96'); R(6, 5, 4, 4, col); glow(16, 'rgba(255,240,200,'); return; }
@@ -1258,7 +1274,7 @@
       // Mont des Vents
       case 'alpine': tufts('#B4C49E', '#7A8A6A'); return;
       case 'edelweiss': R(7, 8, 1, 6, '#5E7A4E'); R(5, 5, 5, 4, '#F4F4EE'); R(7, 6, 1, 2, '#F5CF4A'); return;
-      case 'pine': R(7, 12, 2, 4, '#5A3E24'); ctx.fillStyle = '#2E5A3A'; ctx.beginPath(); ctx.moveTo(x + 8, y); ctx.lineTo(x + 14, y + 13); ctx.lineTo(x + 2, y + 13); ctx.fill(); R(7, 3, 2, 2, '#4E7A5A'); return;
+      case 'pine': if (HDON(ctx)) { PMHD.tree(ctx, x, y, 'pine', r, c); return; } R(7, 12, 2, 4, '#5A3E24'); ctx.fillStyle = '#2E5A3A'; ctx.beginPath(); ctx.moveTo(x + 8, y); ctx.lineTo(x + 14, y + 13); ctx.lineTo(x + 2, y + 13); ctx.fill(); R(7, 3, 2, 2, '#4E7A5A'); return;
       case 'cliff': R(0, 0, T, T, '#6E6A60'); R(0, 0, T, 3, '#A8A496'); R(0, 13, T, 3, '#4E4A42'); R(3, 5, 4, 2, '#5E5A50'); R(9, 8, 5, 2, '#5E5A50'); return;
       case 'boulder': R(2, 5, 12, 10, '#7E7A70'); R(3, 4, 9, 3, '#9E9A8E'); R(9, 10, 4, 3, '#6A665C'); return;
       case 'cairn': { R(4, 11, 8, 4, '#8E8A80'); R(5, 7, 6, 4, '#A09C92'); R(6, 3, 4, 4, '#8E8A80'); const f = Math.sin(t / 200) > 0; R(10, 0, 1, 7, '#5A3E24'); R(11, 0, f ? 4 : 3, 3, '#E8603A'); return; }
@@ -1276,7 +1292,7 @@
       // Bois d'Aelmoria
       case 'fern2': tufts('#5FA866', '#2E5A28', 3); return;
       case 'mushroom': R(7, 9, 2, 6, '#F4EFE6'); R(4, 5, 8, 5, '#D9403A'); R(5, 6, 2, 1, '#FFFFFF'); R(9, 7, 2, 1, '#FFFFFF'); return;
-      case 'bigtree': R(5, 9, 6, 7, '#4A3420'); ctx.fillStyle = '#244A1E'; ctx.beginPath(); ctx.arc(x + 8, y + 7, 8, 0, 7); ctx.fill(); R(3, 2, 5, 4, '#346A2A'); R(10, 5, 3, 3, '#346A2A'); return;
+      case 'bigtree': if (HDON(ctx)) { PMHD.tree(ctx, x, y, 'big', r, c); return; } R(5, 9, 6, 7, '#4A3420'); ctx.fillStyle = '#244A1E'; ctx.beginPath(); ctx.arc(x + 8, y + 7, 8, 0, 7); ctx.fill(); R(3, 2, 5, 4, '#346A2A'); R(10, 5, 3, 3, '#346A2A'); return;
       case 'log': R(1, 8, 14, 6, '#6B4A2A'); R(1, 8, 14, 1, '#8A6A42'); R(12, 8, 3, 6, '#A88452'); R(13, 10, 1, 2, '#6B4A2A'); return;
       // Cendrelande
       case 'ashgrass': tufts('#A8584A', '#5A2A22'); return;
@@ -1286,7 +1302,7 @@
       // Glaciers de Vorh
       case 'snowgrass': tufts('#9DC8E8', '#5E8AAE'); return;
       case 'icecrystal': R(7, 3, 2, 11, '#BFE8FF'); R(3, 7, 10, 2, '#BFE8FF'); R(5, 5, 6, 6, '#E8F8FF'); return;
-      case 'snowpine': R(7, 12, 2, 4, '#5A3E24'); ctx.fillStyle = '#2E5A4A'; ctx.beginPath(); ctx.moveTo(x + 8, y); ctx.lineTo(x + 14, y + 13); ctx.lineTo(x + 2, y + 13); ctx.fill(); R(5, 4, 6, 2, '#F4FAFF'); R(3, 9, 10, 2, '#F4FAFF'); return;
+      case 'snowpine': if (HDON(ctx)) { PMHD.tree(ctx, x, y, 'snow', r, c); return; } R(7, 12, 2, 4, '#5A3E24'); ctx.fillStyle = '#2E5A4A'; ctx.beginPath(); ctx.moveTo(x + 8, y); ctx.lineTo(x + 14, y + 13); ctx.lineTo(x + 2, y + 13); ctx.fill(); R(5, 4, 6, 2, '#F4FAFF'); R(3, 9, 10, 2, '#F4FAFF'); return;
       case 'ice': R(0, 0, T, T, '#A8D8F0'); R(2, 3, 8, 1, '#E8F8FF'); R(6, 9, 7, 1, '#E8F8FF'); R(9, 4, 1, 6, '#88B8D4'); return;
       // Mines d'Orichal
       case 'gravel': for (let i = 0; i < 6; i++) R(1 + Math.floor(hsh(r, c, i) * 12), 3 + Math.floor(hsh(r, c, i + 3) * 10), 3, 2, i % 2 ? '#8A7A5E' : '#3A2E20'); R(4, 6, 1, 8, '#6E7A4A'); R(10, 5, 1, 9, '#6E7A4A'); return;
@@ -1303,7 +1319,7 @@
       // Marais d'Oblivion
       case 'reeds2': for (let i = 0; i < 4; i++) { const bx = 1 + i * 4; R(bx, 5 + (i % 2) * 2, 1, 11, '#2E4A3A'); R(bx, 3 + (i % 2) * 2, 2, 3, '#5A4A6A'); } return;
       case 'wisp': { const fy = Math.round(Math.sin(t / 400 + c) * 2); R(6, 5 + fy, 4, 4, '#9DE8FF'); R(7, 6 + fy, 2, 2, '#FFFFFF'); glow(22, 'rgba(140,220,255,'); return; }
-      case 'deadtree': R(7, 4, 2, 12, '#3A3040'); R(3, 5, 5, 1, '#3A3040'); R(9, 3, 4, 1, '#3A3040'); R(3, 3, 1, 3, '#3A3040'); R(12, 1, 1, 3, '#3A3040'); return;
+      case 'deadtree': if (HDON(ctx)) { PMHD.tree(ctx, x, y, 'dead', r, c); return; } R(7, 4, 2, 12, '#3A3040'); R(3, 5, 5, 1, '#3A3040'); R(9, 3, 4, 1, '#3A3040'); R(3, 3, 1, 3, '#3A3040'); R(12, 1, 1, 3, '#3A3040'); return;
       case 'swamp': wave('#2A3A30', '#4A6A50'); if ((r + c) % 3 === 0) R(4, 6, 5, 3, '#3E6A3A'); return;
       // Zones secrètes
       case 'hedge': R(0, 0, T, T, '#1E4A1E'); R(1, 1, 6, 6, '#2E6A2A'); R(9, 3, 6, 6, '#2E6A2A'); R(3, 9, 7, 6, '#2E6A2A'); R(5, 3, 2, 2, '#4E8A3A'); return;
@@ -1318,7 +1334,17 @@
       // Campagne : champs, étangs, réverbères
       case 'crop0': case 'crop1': for (let i = 0; i < 4; i++) { R(i * 4 + 1, 0, 2, T, '#5E4228'); R(i * 4 + 1, 3 + (i % 2) * 6, 2, 3, d === 'crop0' ? '#6EBB4E' : '#E8A23A'); R(i * 4 + 1, 10 - (i % 2) * 6, 2, 3, d === 'crop0' ? '#4E9A3A' : '#D9783F'); } return;
       case 'pond2': wave('#3E8AC8', '#8FC8F0'); return;
-      case 'streetlamp': R(7, 3, 2, 13, '#2E3A44'); R(5, 0, 6, 4, '#2E3A44'); R(6, 1, 4, 2, isNight() ? '#FFE08A' : '#D8D2B0'); lights.push([x + 8, y + 2, 32, 'rgba(255,224,138,']); return;
+      case 'streetlamp': if (HDON(ctx)) {
+        PMHD.at(ctx, x, y, (g) => {
+          g.fillStyle = 'rgba(10,30,20,.25)'; g.beginPath(); g.ellipse(25, 38, 9, 2.6, -0.1, 0, 7); g.fill();
+          const pg = g.createLinearGradient(17, 0, 23, 0); pg.addColorStop(0, '#4A5A66'); pg.addColorStop(1, '#232D35'); g.fillStyle = pg; g.fillRect(18, -6, 4.5, 44);
+          g.fillStyle = '#232D35'; g.fillRect(15, 34, 10.5, 4); g.fillRect(13, -10, 14.5, 4);
+          g.fillStyle = isNight() ? '#FFE08A' : '#E8E2C4'; g.beginPath(); g.moveTo(14, -6); g.lineTo(26.5, -6); g.lineTo(24, 1); g.lineTo(16.5, 1); g.closePath(); g.fill();
+          g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(16, -5, 2, 5);
+        });
+        lights.push([x + 8, y - 1, 32, 'rgba(255,224,138,']); return;
+      }
+      R(7, 3, 2, 13, '#2E3A44'); R(5, 0, 6, 4, '#2E3A44'); R(6, 1, 4, 2, isNight() ? '#FFE08A' : '#D8D2B0'); lights.push([x + 8, y + 2, 32, 'rgba(255,224,138,']); return;
     }
     // Repli : herbes/fleurs/obstacles sans habit particulier
     if (cell === 1) tufts(F ? F[1] : '#58C058', F ? F[2] : '#48A848');
@@ -1338,6 +1364,11 @@
   function drawFacade(ctx, b, T, t, pulse) {
     const x = (b.c0 - _pmMapViewX) * T, y = (b.r0 - _pmMapViewY) * T, w = (b.c1 - b.c0) * T, h = (b.r1 - b.r0) * T;
     const R = (a, bb, ww, hh, col) => { ctx.fillStyle = col; ctx.fillRect(x + a, y + bb, ww, hh); };
+    if (HDON(ctx)) {
+      const step0 = currentStep();
+      PMHD.facade(ctx, b, x, y, w, h, { night: isNight(), pulse, hot: b.kind === 'tower' && step0 && (step0.kind === 'boss' || step0.kind === 'epilogue') });
+      return;
+    }
     if (b.kind === 'house' || b.kind === 'immeuble') {
       const roof = b.kind === 'immeuble' ? '#5F6D7A' : HOUSE_ROOFS[b.hue % 4];
       const wall = b.kind === 'immeuble' ? '#E4D8BE' : ['#F4EFE6', '#EADBC0', '#F0E2D0', '#E8E4DA'][b.hue % 4];
@@ -1432,7 +1463,7 @@
     // champ de vision
     const cv = _pmMapCanvas, T = PM_TILE;
     g.strokeStyle = 'rgba(244,239,230,.8)'; g.lineWidth = 1;
-    g.strokeRect(_pmMapViewX * MINI_K + 0.5, _pmMapViewY * MINI_K + 0.5, (cv.width / T) * MINI_K, (cv.height / T) * MINI_K);
+    const kk = +cv.dataset.k || 1; g.strokeRect(_pmMapViewX * MINI_K + 0.5, _pmMapViewY * MINI_K + 0.5, (cv.width / kk / T) * MINI_K, (cv.height / kk / T) * MINI_K);
     const tg = storyTarget(M);
     const blink = Math.floor(Date.now() / 350) % 2;
     if (tg) { g.fillStyle = blink ? '#F5CF4A' : '#FF7C86'; g.fillRect(tg[1] * MINI_K - 1, tg[0] * MINI_K - 1, MINI_K + 2, MINI_K + 2); }
@@ -1590,7 +1621,7 @@
   // Particules de météo, sur tout l'écran de la carte
   const FX = Array.from({ length: 90 }, (_, i) => ({ x: Math.random(), y: Math.random(), s: 0.6 + Math.random() * 0.8, k: i }));
   function weatherFx(ctx, canvas, w, t) {
-    const W = canvas.width, H = canvas.height;
+    const kk = +canvas.dataset.k || 1, W = canvas.width / kk, H = canvas.height / kk;
     if (w === 'pluie' || w === 'orage') {
       ctx.strokeStyle = 'rgba(170,200,255,.55)'; ctx.lineWidth = 1; ctx.beginPath();
       FX.forEach((p) => { const y = ((p.y + t / (900 / p.s)) % 1) * H, x = ((p.x + t / 9000) % 1) * W; ctx.moveTo(x, y); ctx.lineTo(x - 3, y + 9); });
@@ -1713,6 +1744,7 @@
     }
   }
   function drawPerson(ctx, x, y, look, facing) {
+    if (HDON(ctx)) { PMHD.person(ctx, x, y, { shirt: look[0], hair: look[1] }, facing === 0 ? 0 : facing === 1 ? 1 : facing === 2 ? 2 : 3, Math.floor(Date.now() / 260) % 2, 0); return; }
     ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.ellipse(x + 8, y + 15, 5, 2, 0, 0, 7); ctx.fill();
     ctx.fillStyle = look[0]; ctx.fillRect(x + 4, y + 7, 8, 6);
     ctx.fillStyle = '#F0C890'; ctx.fillRect(x + 5, y + 2, 6, 5);
@@ -2248,7 +2280,10 @@
   let holdTimer = null;
   function tapMove(e) {
     const cv = e.currentTarget, r = cv.getBoundingClientRect();
-    const tx = ((e.clientX - r.left) / r.width) * cv.width / PM_TILE + _pmMapViewX, ty = ((e.clientY - r.top) / r.height) * cv.height / PM_TILE + _pmMapViewY;
+    const k = +cv.dataset.k || 1, wL = cv.width / k, hL = cv.height / k;
+    let lx = ((e.clientX - r.left) / r.width) * wL, ly = ((e.clientY - r.top) / r.height) * hL;
+    if (window.PMHD && k > 1) [lx, ly] = PMHD.untilt(lx, ly, wL, hL); // l'image est inclinée : on revient aux cases
+    const tx = lx / PM_TILE + _pmMapViewX, ty = ly / PM_TILE + _pmMapViewY;
     const dx = tx - (_pmMapPlayer.c + 0.5), dy = ty - (_pmMapPlayer.r + 0.5);
     if (Math.abs(dx) < 0.6 && Math.abs(dy) < 0.6) return null;
     return Math.abs(dx) > Math.abs(dy) ? [0, Math.sign(dx)] : [Math.sign(dy), 0];
@@ -2267,11 +2302,11 @@
 
   function r3DrawLayer(ctx, canvas, M, T) {
     const X = MAPX[M.mapId];
-    if (!X) return null;
+    if (!X) { if (window.PMHD) PMHD.flush(ctx); return null; }
     applyCleared(M);
     const t = Date.now(), lights = [], smokes = [];
     const r3 = M.mapId === 'r3';
-    const cols = Math.ceil(canvas.width / T) + 1, rows = Math.ceil(canvas.height / T) + 1;
+    const kk = +canvas.dataset.k || 1, cols = Math.ceil(canvas.width / kk / T) + 1, rows = Math.ceil(canvas.height / kk / T) + 1;
     for (let vr = 0; vr < rows; vr++) for (let vc = 0; vc < cols; vc++) {
       const mr = vr + _pmMapViewY, mc = vc + _pmMapViewX;
       if (mr < 0 || mr >= M.H || mc < 0 || mc >= M.W) continue;
@@ -2291,10 +2326,11 @@
       } else {
         const d = X.deco[mr][mc];
         if (!d && !M.zones[mr][mc]) continue; // campagne : rendu de la S3
-        if (d === 'bldg') { ctx.fillStyle = GBA.grass; ctx.fillRect(vc * T, vr * T, T, T); continue; }
+        if (d === 'bldg') { const zf = ZFLOOR[M.zones[mr][mc]], zd = M.zoneDefs && M.zoneDefs[M.zones[mr][mc]]; if (HDON(ctx)) PMHD.floor(ctx, vc * T, vr * T, zf ? zf[0] : (zd && zd.ground) || GBA.grass, mr, mc); else { ctx.fillStyle = GBA.grass; ctx.fillRect(vc * T, vr * T, T, T); } continue; }
         zoneTile(ctx, vc * T, vr * T, cell, d, M.zones[mr][mc], mr, mc, t, lights);
       }
     }
+    if (window.PMHD) PMHD.flush(ctx); // arbres et taches de lumière, une fois tout le sol posé
     // façades (débordent au-dessus de leur emprise)
     const pulse = Math.abs(Math.sin(t / 450));
     const vis = (b) => b.r1 + 2 >= _pmMapViewY && b.r0 - 2 <= _pmMapViewY + rows && b.c1 >= _pmMapViewX && b.c0 <= _pmMapViewX + cols;
@@ -2316,7 +2352,7 @@
     const cata = !!DARK[z];
     if (!cata && !night) return;
     if (!_lightCv) _lightCv = document.createElement('canvas');
-    const L = _lightCv; L.width = canvas.width; L.height = canvas.height;
+    const kk = +canvas.dataset.k || 1, L = _lightCv; L.width = canvas.width / kk; L.height = canvas.height / kk;
     const g = L.getContext('2d');
     g.fillStyle = cata ? DARK[z] : 'rgba(8,14,40,0.42)';
     g.fillRect(0, 0, L.width, L.height);
@@ -2339,7 +2375,7 @@
     const canvas = _pmMapCanvas;
     if (!canvas) return;
     const ctx = canvas.getContext('2d'), T = PM_TILE, M = pmGetActiveMapData();
-    const cols = Math.ceil(canvas.width / T) + 1, rows = Math.ceil(canvas.height / T) + 1;
+    const kk = +canvas.dataset.k || 1, cols = Math.ceil(canvas.width / kk / T) + 1, rows = Math.ceil(canvas.height / kk / T) + 1;
     const r3Light = r3DrawLayer(ctx, canvas, M, T);
     const step = currentStep();
     const dict = storyDictFor(M.mapId);
@@ -2355,6 +2391,12 @@
         ctx.fillStyle = '#F5CF4A'; ctx.fillRect(x + 7, y + 6 + Math.round(pulse * 2), 2, 2);
       } else if (cell === 20) {
         const id = dict[mr + ',' + mc], npc = NPCS[id], L = LOOKS[npc ? npc.look : 'grunt'];
+        if (HDON(ctx)) {
+          groundUnder(ctx, M, x, y, mr, mc);
+          PMHD.person(ctx, x, y, { shirt: L.body, hair: L.hair, scarf: L.accent }, 1, 0, 0);
+          if (step && step.npc === id) { ctx.fillStyle = `rgba(245,207,74,${0.7 + pulse * 0.3})`; ctx.beginPath(); ctx.arc(x + 8, y - 5 - pulse * 2, 2.4, 0, 7); ctx.fill(); ctx.fillRect(x + 7.2, y - 2 - pulse * 2, 1.6, 2); }
+          continue;
+        }
         ctx.fillStyle = GBA.path; ctx.fillRect(x, y, T, T);
         ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(x + 8, y + 15, 5, 2, 0, 0, 7); ctx.fill();
         ctx.fillStyle = L.body; ctx.fillRect(x + 4, y + 7, 8, 6);
@@ -2369,8 +2411,10 @@
       }
     }
     if (r3Light) r3Lights(ctx, canvas, M, T, r3Light);
+    if (HDON(ctx)) PMHD.tilt(canvas); // fausse 3D : caméra inclinée (après le décor, avant météo et étalonnage)
     const here = M.zones[_pmMapPlayer.r] && M.zones[_pmMapPlayer.r][_pmMapPlayer.c];
     if (here && CLIMATE[here]) weatherFx(ctx, canvas, weatherFor(here), Date.now());
+    if (window.PMHD && +canvas.dataset.k > 1) PMHD.grade(ctx, canvas.width / +canvas.dataset.k, canvas.height / +canvas.dataset.k, isNight());
     markVisited(M.mapId, here);
     if (SND.on && _pmView === 'home') musicForView();
     drawMinimap(M);
@@ -2457,7 +2501,7 @@
     // Caméra plus proche : 30 × 20 cases au lieu de toute la carte d'un coup
     const cv = document.getElementById('pm-map-canvas');
     if (cv) {
-      if (isPhone()) { cv.width = 288; cv.height = 352; } else { cv.width = 480; cv.height = 320; }
+      const KH = window.PMHD ? PMHD.K : 1; cv.dataset.k = KH; if (KH > 1) cv.style.imageRendering = 'auto'; if (isPhone()) { cv.width = 240 * KH; cv.height = 304 * KH; } else { cv.width = 384 * KH; cv.height = 256 * KH; }
       bindTouchMove(cv);
       const wrap = cv.parentElement;
       wrap.insertAdjacentHTML('beforeend', '<canvas id="pm-s4-mini" class="pm-s4-mini" title="Ouvrir la carte"></canvas>');

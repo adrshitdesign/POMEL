@@ -3,7 +3,7 @@ import { api } from '../api/index.js';
 import { store } from '../lib/store.js';
 import { nf } from '../lib/fmt.js';
 import { GAMES, scoreText } from '../data/catalog.js';
-import { lockedFeatureForRoute, roadmap, msUntil, shownName, seesAll } from '../lib/features.js';
+import { lockedFeatureForRoute, roadmap, msUntil, shownName, seesAll, gameClosed } from '../lib/features.js';
 import { esc } from '../lib/dom.js';
 import { countdown } from '../lib/fmt.js';
 import { earnStatus, meterHtml } from '../lib/earn.js';
@@ -68,14 +68,15 @@ function tile(t, group) {
     <span class="jt-ico"><b class="gt-q">?</b></span>
     <span class="jt-body"><span class="label">${esc(shownName(lf || lock).toUpperCase())} · ${lf && msUntil(lf) > 0 ? 'DANS ' + countdown(msUntil(lf)).toUpperCase() : 'BIENTÔT'}</span>
     <b class="jt-title">???</b><span class="muted xsmall"><i>${esc(lock.hint)}</i></span></span></a>`;
-  return `<a class="card hover jt ${group}" href="#/${t.to}" style="--jc:${color}">
-    <span class="jt-ico">${icon(t.icon)}</span>
+  const closed = t.game && gameClosed(t.game);
+  return `<a class="card hover jt ${group} ${closed ? 'closed' : ''}" href="#/${t.to}" style="--jc:${color}">
+    <span class="jt-ico">${icon(closed ? 'lock' : t.icon)}</span>
     <span class="jt-body">
-      <span class="label">${t.label}</span>
+      <span class="label">${closed ? 'FERMÉ TEMPORAIREMENT' : t.label}</span>
       <b class="jt-title">${t.title}</b>
       ${group === 'grands' && t.text ? `<span class="muted xsmall jt-text">${t.text}</span>` : ''}
       ${group === 'quotidien' && t.text ? `<span class="muted xsmall">${t.text}</span>` : ''}
-      ${t.game ? `<span class="xsmall muted jt-best" data-best="${t.game}">Record …</span><span data-meter="${t.game}"></span>` : ''}
+      ${t.game ? `<span class="xsmall muted jt-best" data-best="${t.game}">Record …</span>${closed ? '<span class="xsmall muted">Petite pause, il revient bientôt.</span>' : `<span data-meter="${t.game}"></span>`}` : ''}
     </span>
     <svg class="jt-deco" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">${icon(t.icon).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>
   </a>`;

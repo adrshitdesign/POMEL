@@ -6263,8 +6263,11 @@ function pmRenderMap() {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const T = PM_TILE;
-  const viewCols = Math.ceil(canvas.width / T) + 1;
-  const viewRows = Math.ceil(canvas.height / T) + 1;
+  // HD : le canvas fait K fois plus de pixels, le dessin reste en cases de 16 px logiques
+  const K = +canvas.dataset.k || 1, HD = K > 1 && window.PMHD;
+  ctx.setTransform(K, 0, 0, K, 0, 0);
+  const viewCols = Math.ceil(canvas.width / K / T) + 1;
+  const viewRows = Math.ceil(canvas.height / K / T) + 1;
 
   // Map active (R1 ou R2)
   const M = pmGetActiveMapData();
@@ -6272,7 +6275,9 @@ function pmRenderMap() {
   _pmMapViewX = Math.max(0, Math.min(M.W - viewCols + 1, _pmMapPlayer.c - Math.floor(viewCols / 2)));
   _pmMapViewY = Math.max(0, Math.min(M.H - viewRows + 1, _pmMapPlayer.r - Math.floor(viewRows / 2)));
 
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = !!HD;
+  if (HD) PMHD.begin(_pmMapViewX, _pmMapViewY, viewCols, viewRows);
+  const hdNow = Date.now();
 
   for (let vr = 0; vr < viewRows; vr++) {
     for (let vc = 0; vc < viewCols; vc++) {
@@ -6283,6 +6288,29 @@ function pmRenderMap() {
       const px = vc * T, py = vr * T;
       const seed = (mr * 97 + mc * 31) % 17;
       const zDef = zone ? M.zoneDefs[zone] : null;
+      // ── Rendu 2D HD des cases courantes (le reste garde l'ancien dessin) ──
+      if (HD && [0, 1, 6, 7, 8, 9, 13, 14].includes(cell)) {
+        const gcol = zDef ? zDef.ground : GBA.grass;
+        const gAt = (rr, cc) => (M.grid[rr] ? M.grid[rr][cc] : undefined);
+        const PJ = [7, 14, 16, 17, 20, 10, 11, 12, 15], pj = (r, c) => PJ.includes(gAt(r, c)); // chemins raccordés aux PNJ et aux portes
+        if (cell === 7) PMHD.path(ctx, px, py, mr, mc, { n: pj(mr - 1, mc), s: pj(mr + 1, mc), w: pj(mr, mc - 1), o: pj(mr, mc + 1) }, gcol);
+        else if (cell === 6) { PMHD.water(ctx, px, py, '#3E9BD0', '#CFEFFF', hdNow, mr, mc); PMHD.bank(ctx, px, py, { n: gAt(mr - 1, mc) === 6, s: gAt(mr + 1, mc) === 6, w: gAt(mr, mc - 1) === 6, o: gAt(mr, mc + 1) === 6 }); }
+        else {
+          PMHD.floor(ctx, px, py, gcol, mr, mc);
+          if (cell === 1) PMHD.tuft(ctx, px, py, zDef ? zDef.grass2 : GBA.grassLight, zDef ? zDef.grass1 : GBA.grassDark, mr, mc, hdNow);
+          else if (cell === 8) { if (!(window.pmDecoAt && pmDecoAt(M.mapId, mr, mc) === 'streetlamp')) PMHD.tree(ctx, px, py, 'oak', mr, mc); } // lampadaire : dessiné par pommon-s4
+          else if (cell === 9) PMHD.flower(ctx, px, py, null, mr, mc);
+          else if (cell === 13) PMHD.sign(ctx, px, py);
+          else if (cell === 14) {
+            { const e = { n: pj(mr - 1, mc), s: pj(mr + 1, mc), w: pj(mr, mc - 1), o: pj(mr, mc + 1) }; if (e.n || e.s || e.w || e.o) PMHD.path(ctx, px, py, mr, mc, e, gcol); else PMHD.floor(ctx, px, py, gcol, mr, mc); }
+            const sd = (mr * 13 + mc * 7) % 3;
+            PMHD.person(ctx, px, py, { shirt: ['#5B8FD6', '#E0709A', '#6FC07A'][sd], hair: ['#4A3020', '#2A2A3A', '#8A5A2A'][sd] }, 1, 0, hdNow);
+            const pu = Math.abs(Math.sin(hdNow / 600));
+            ctx.fillStyle = `rgba(255,240,100,${0.55 + pu * 0.45})`; ctx.beginPath(); ctx.arc(px + 13, py + 1, 1.6, 0, 7); ctx.fill();
+          }
+        }
+        continue;
+      }
 
       // Base grass
       ctx.fillStyle = zDef ? zDef.ground : GBA.grass;
@@ -6539,6 +6567,9 @@ function pmRenderMap() {
   const av = PM_AVATARS.find(a => a.id === _pmMapAvatar) || PM_AVATARS[0];
   const walkFrame = Math.floor(Date.now() / 200) % 2;
 
+  if (HD) {
+    // dessiné par r3Player (S4) en HD : on ne double pas
+  } else {
   // Shadow
   ctx.fillStyle = 'rgba(0,0,0,0.2)';
   ctx.beginPath(); ctx.ellipse(ppx + T/2, ppy + T - 1, 5, 2, 0, 0, Math.PI * 2); ctx.fill();
@@ -6565,6 +6596,7 @@ function pmRenderMap() {
     ctx.fillRect(ppx + 4, ppy + 13, 3, 3);
     ctx.fillRect(ppx + 10, ppy + 13, 3, 3);
   }
+  }
 
   // Zone label
   const M2 = pmGetActiveMapData();
@@ -6589,6 +6621,7 @@ function pmRenderMap() {
 
 // ── Mouvement & interactions ──
 function pmMapTryMove(dr, dc) {
+  window.PM_FACE = dr < 0 ? 0 : dr > 0 ? 1 : dc < 0 ? 2 : 3;
   const now = Date.now();
   if (now - _pmMapLastStep < PM_STEP_COOLDOWN) return;
   _pmMapLastStep = now;

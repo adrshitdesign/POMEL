@@ -166,13 +166,16 @@ create or replace function _bp_game(u uuid, d date, n int) returns text language
   select (array['snake','tetris','g2048','flappy','rer'])[1 + floor(_hash01(u::text || '|' || d::text || '|' || n) * 5)::int]
 $$;
 create or replace function _bp_today(u uuid) returns jsonb language plpgsql as $$
-declare b jsonb; g text;
+declare b jsonb; g text; n int;
 begin
   select bp into b from profiles where id = u for update;
-  if b -> 'today' is null or jsonb_typeof(b -> 'today') = 'null' or (b -> 'today' ->> 'day') <> _day()::text then
-    g := _bp_game(u, _day(), 0);
+  if b -> 'today' is null or jsonb_typeof(b -> 'today') = 'null' or (b -> 'today' ->> 'day') <> _day()::text
+     or (_game_closed(b -> 'today' ->> 'game') and not coalesce((b -> 'today' ->> 'done')::boolean, false)) then
+    n := case when (b -> 'today' ->> 'day') = _day()::text then coalesce((b -> 'today' ->> 'rerolls')::int, 0) + 1 else 0 end;
+    g := _bp_game(u, _day(), n);
+    while _game_closed(g) and n < 40 loop n := n + 1; g := _bp_game(u, _day(), n); end loop;
     b := jsonb_set(b, '{today}', jsonb_build_object('day', _day()::text, 'game', g, 'threshold', _bp_threshold(g, (b ->> 'palier')::int + 1),
-      'done', (b ->> 'last_done') = _day()::text, 'rerolls', 0));
+      'done', (b ->> 'last_done') = _day()::text, 'rerolls', n));
     update profiles set bp = b where id = u;
   end if;
   return b -> 'today';
@@ -558,11 +561,26 @@ begin
   if mi < mcount then return jsonb_build_object('error', 'virages après la fin'); end if;
   return jsonb_build_object('score', score, 'minT', mint, 'dead', dead);
 end $$;
+-- Jeux fermés temporairement par un admin (meta 'games_closed' : liste d'identifiants de jeux)
+create or replace function _game_closed(p_game text) returns boolean language sql stable as $$
+  select coalesce((select value from meta where key = 'games_closed'), '[]'::jsonb) ? p_game
+$$;
+create or replace function admin_game(p_game text, p_open boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare a uuid := _admin(); cur jsonb;
+begin
+  if not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
+  cur := (select coalesce(jsonb_agg(x), '[]'::jsonb) from jsonb_array_elements_text(coalesce((select value from meta where key = 'games_closed'), '[]'::jsonb)) x where x <> p_game);
+  if not coalesce(p_open, true) then cur := cur || to_jsonb(p_game); end if;
+  insert into meta (key, value) values ('games_closed', cur) on conflict (key) do update set value = excluded.value;
+  insert into admin_log (admin_id, action, detail) values (a, case when coalesce(p_open, true) then 'jeu rouvert' else 'jeu fermé' end, p_game);
+  return cur;
+end $$;
 create or replace function game_start(p_game text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); t uuid;
 begin
   if p_game <> 'snake' then perform _live(); end if; -- le Serpent est jouable dès la veille de l'ouverture
   if p_game <> 'carriere' and not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
+  if _game_closed(p_game) then perform _err((select name from games where id = p_game) || ' est fermé temporairement. Il revient bientôt !'); end if;
   if (select feature from games where id = p_game) is not null then perform _need((select feature from games where id = p_game)); end if;
   delete from game_sessions where user_id = u and started_at < now() - interval '1 day';
   -- Au plus une partie par seconde en moyenne : évite qu'un script remplisse la base
@@ -575,7 +593,7 @@ end $$;
 -- Rythme maximum crédible par jeu (points par seconde), avec une petite marge au démarrage
 -- (Drive : score = base − chrono ; un tour prend au moins 30 s, d'où 9 000 au plus en 30 s)
 create or replace function _score_rate(p_game text) returns numeric language sql immutable as $$
-  select case p_game when 'snake' then 2.5 when 'rer' then 8 when 'flappy' then 1.2 when 'tetris' then 1.2 when 'g2048' then 260 when 'drive' then 300 when 'drivedefi' then 300 else 5 end
+  select case p_game when 'snake' then 2.5 when 'rer' then 5 when 'flappy' then 1.2 when 'tetris' then 1.2 when 'g2048' then 260 when 'drive' then 300 when 'drivedefi' then 300 else 5 end
 $$;
 -- Score lisible : chrono « 2:58,40 » pour les contre-la-montre, « 1 234 fruits » sinon
 create or replace function _score_txt(p_game text, p_score bigint) returns text language plpgsql stable as $$
@@ -604,7 +622,7 @@ begin
 end $$;
 -- Au-delà de ce score, la partie est gelée : rien n'est payé ni classé tant qu'un admin n'a pas validé
 create or replace function _suspect_limit(p_game text) returns bigint language sql immutable as $$
-  select case p_game when 'snake' then 150 else (_score_rate(p_game) * 1200 + 400)::bigint end
+  select case p_game when 'snake' then 150 when 'rer' then 600 else (_score_rate(p_game) * 1200 + 400)::bigint end
 $$;
 create or replace function _session_check(u uuid, p_game text, p_token uuid, p_score bigint, p_min int default 0) returns text language plpgsql security definer set search_path = public as $$
 declare gs game_sessions; secs int;
@@ -658,6 +676,7 @@ begin
   perform _live();
   if p_to is null or p_to = u or not exists (select 1 from profiles where id = p_to) then perform _err('Choisis un·e collègue.'); end if;
   if not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
+  if _game_closed(p_game) then perform _err('Ce jeu est fermé temporairement.'); end if;
   if (select feature from games where id = p_game) is not null then perform _need((select feature from games where id = p_game)); end if;
   best := coalesce((select (scores -> p_game ->> 'best')::bigint from profiles where id = u), 0);
   if best <= 0 then perform _err('Fais d’abord un score à ce jeu.'); end if;
@@ -696,6 +715,7 @@ create or replace function score_submit(p_game text, p_score bigint, p_token uui
 declare u uuid := _uid(); bad text; g games; fid bigint; rp jsonb; el numeric;
 begin
   if p_game <> 'snake' then perform _live(); end if; -- le Serpent est jouable dès la veille de l'ouverture
+  if _game_closed(p_game) then return jsonb_build_object('error', 'Ce jeu est fermé temporairement : la partie n’est pas comptée.'); end if;
   select * into g from games where id = p_game;
   if g.id is null then perform _err('Jeu inconnu.'); end if;
   p_score := greatest(0, least(coalesce(p_score, 0), 10000000));
@@ -798,7 +818,7 @@ begin
   if (t ->> 'done')::boolean then perform _err('Défi déjà validé aujourd’hui.'); end if;
   b := _credit(u, -500, 'battlepass', 'Battle Pass — nouveau défi');
   n := (t ->> 'rerolls')::int; g := t ->> 'game';
-  while g = t ->> 'game' loop n := n + 1; g := _bp_game(u, _day(), n); end loop;
+  while (g = t ->> 'game' or _game_closed(g)) and n < 60 loop n := n + 1; g := _bp_game(u, _day(), n); end loop;
   select (bp ->> 'palier')::int into pal from profiles where id = u;
   t := t || jsonb_build_object('game', g, 'threshold', _bp_threshold(g, pal + 1), 'rerolls', n);
   update profiles set bp = jsonb_set(bp, '{today}', t) where id = u;
@@ -2037,7 +2057,7 @@ begin
   end loop;
   insert into meta (key, value) values ('features_announced', ann) on conflict (key) do update set value = excluded.value;
   return jsonb_build_object('launch_at', launch, 'now', now(), 'collective', coll, 'features', out,
-    'is_admin', coalesce((select is_admin from profiles where id = u), false), 'eco', _eco());
+    'is_admin', coalesce((select is_admin from profiles where id = u), false), 'games_closed', coalesce((select value from meta where key = 'games_closed'), '[]'::jsonb), 'eco', _eco());
 end $$;
 
 create or replace function admin_feature(p_id text, p_mode text) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -2068,6 +2088,7 @@ begin
   -- Tournoi du vendredi : chaque semaine, sur un jeu qui tourne
   fri := d + ((5 - extract(isodow from d)::int + 7) % 7);
   g := (array['snake', 'tetris', 'g2048', 'flappy', 'rer'])[1 + (extract(week from fri)::int % 5)];
+  if _game_closed(g) then g := (select x from unnest(array['snake', 'tetris', 'g2048', 'flappy', 'rer']) x where not _game_closed(x) limit 1); end if;
   insert into events (kind, title, game, starts_at, ends_at, prize, auto)
   values ('tournoi', 'Tournoi du vendredi', g, (fri::timestamp at time zone 'Europe/Paris'), ((fri + 1)::timestamp at time zone 'Europe/Paris') - interval '1 second', 3000, 'fri-' || fri)
   on conflict (auto) do nothing;
