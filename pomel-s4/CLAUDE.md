@@ -204,6 +204,13 @@ Pas de variables `vars.*` sur GitHub : l'URL et la clé sont écrites directemen
     - Qui avait fini l'histoire reprend à l'étape suivante (`story()`). Les étapes insérées plus tôt comptent comme passées.
     - Les nouveaux personnages sont posés par `lateStory` sur les cartes figées (sol libre, jamais sur un passage d'une case, près du centre de la zone), puis la photo `pommon-maps.js` a été réécrite **sans changer de version** : aucune remise à zéro chez les joueurs. Script : `scripts/rebake-maps.cjs` (site de test sur le port 4192), qui exporte les cartes chargées au lieu de les regénérer.
 
+21. **Retours d'Adr du 16 déc. 2026** :
+    - **Missions** (`src/pages/missions.js`) : Quêtes et Missions fusionnées en une page. Une mission est pour tout le monde (table `missions`) ou pour un joueur (table `quetes`). **1 nouvelle par jour** en tout (`profiles.mission_day`), plus d'étape « accepter » : on clique « C'est fait » (`mission_complete` depuis `open`, `quete_done`), le créateur valide. Bonus créateur 50 % partout, plafonds du jour partagés (`m_quete`, `m_quete_bonus`). La route `#/quetes` mène à la même page.
+    - **Social** : 5 onglets (Classement d'abord, Chat, En direct, Missions, Paris & Groupes). `parent` dans `routes.js` rattache une page cachée à un onglet (Joueurs → Classement, Proverbe → En direct, Groupes → Paris). `pair`/`pairLabel` fusionne deux onglets ; `lib/pageswitch.js` affiche les boutons Paris / Groupes. Sur téléphone, un sous-menu de 5 onglets ou moins tient en entier (`.subnav.few`).
+    - **Plein écran des jeux** (`game.js`) : bouton dans la barre des scores (et « Plein écran » sur l'écran de départ sur téléphone). Vrai plein écran quand le navigateur le permet, sinon le plateau couvre la page (iPhone). Les touches sont dans le plein écran ; en paysage, elles passent à côté du jeu. Correction : sur téléphone, le bouton Jouer du RER était caché sous le texte d'intro.
+    - **Monop'** (ex-« Marché ») : raretés (`lib/rarity.js`, d'après le prix : commun ≤ 5 k, rare ≤ 30 k, épique ≤ 90 k, légendaire au-delà ; Battle Pass = exclusif ; titres inventés = unique), visibles sur les titres et badges partout sur le site. Vitrine du jour (`_shop_deals`, 3 objets de types différents à -25 %, appliqué par `shop_buy`) et colis mystère (`shop_mystery`, 7 500, un objet de 3 000 à 25 000 que tu n'as pas, 1 par jour). Animation d'achat : `lib/unbox.js` (colis qui tombe, tremble, s'ouvre).
+    - SQL à coller : `maj-16-dec.sql`.
+
 ## Prochaines améliorations possibles
 
 1. Une vraie ouverture de l'Archipel sur le site : texte dans le guide et l'écran d'accueil PokePom.

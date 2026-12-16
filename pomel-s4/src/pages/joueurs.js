@@ -7,6 +7,7 @@ import { avatarHtml, nameHtml, titleHtml, bannerClass } from '../lib/people.js';
 export default {
   async mount(el) {
     el.innerHTML = `<div class="page">
+      <a class="btn btn-quiet btn-sm" href="#/classements" style="align-self:flex-start">${icon('back')}Retour au classement</a>
       <div class="page-head"><span class="eyebrow">Joueurs</span><h1 class="h1">Tout l’étage,<br><b>en un coup d’œil.</b></h1></div>
       <label class="field" style="max-width:420px"><span>Rechercher</span><input class="input" data-q placeholder="Pseudo…"></label>
       <div class="grid" style="--min:260px" data-list></div>

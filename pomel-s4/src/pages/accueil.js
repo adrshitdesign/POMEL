@@ -65,7 +65,7 @@ export default {
         <div class="txt">
           <span class="eyebrow">Banque</span>
           <h2 class="h1">Ton bocal,<br><b data-bal>${nf(me.balance)} Pomels.</b></h2>
-          <p class="lead">Chaque gain tombe dans le bocal. Roulette, jeux, quêtes, paris : tout finit ici.</p>
+          <p class="lead">Chaque gain tombe dans le bocal. Roulette, jeux, missions, paris : tout finit ici.</p>
           <div class="row"><a class="btn btn-primary" href="#/banque">${icon('jar')}Voir la banque</a><a class="btn btn-ghost" href="#/boutique">${icon('bag')}Dépenser</a></div>
         </div>
         <div class="jar-wrap">${jarHtml(me.balance)}</div>
@@ -179,7 +179,7 @@ function briefing(me, n, bp, conq, carr) {
   if (bp && bp.palier < 100) L.push({ t: bp.today.done ? `› Battle Pass : palier ${bp.palier} validé` : `› Battle Pass : ${bp.today.threshold} ${GAMES[bp.today.game].unit} au ${GAMES[bp.today.game].name}`, c: bp.today.done ? C.m : C.t });
   if (conq?.my_team) L.push({ t: `› Conquête : ${TEAMS[conq.my_team].name} tiennent ${conq.held[conq.my_team]} gares sur 36`, c: C.m });
   const todo = (n.quetes || 0) + (n.missions || 0) + (n.pfc || 0) + (n.marche || 0) + (n.proverbe || 0);
-  if (todo) L.push({ t: `› ${todo} chose${todo > 1 ? 's' : ''} t’attend${todo > 1 ? 'ent' : ''} (quêtes, défis, ventes)`, c: C.p });
+  if (todo) L.push({ t: `› ${todo} chose${todo > 1 ? 's' : ''} t’attend${todo > 1 ? 'ent' : ''} (missions, défis, ventes)`, c: C.p });
   const nx = null;
   if (nx) L.push({ t: `› Prochaine ouverture : ${shownName(nx).toLowerCase()} (${nx.hint})`, c: C.z });
   L.push({ t: 'Branché. Bonne journée.', c: C.p });
@@ -198,7 +198,7 @@ function card({ icon: ic, color = 'var(--zest)', label, title, text = '', action
 function todayCards(me, n, bp, conq, carr) {
   const out = [];
   if (n.pfc) out.push(card({ icon: 'rock', color: 'var(--flesh)', label: 'PIERRE-FEUILLE-CISEAUX', title: 'Défi <b>reçu</b>', text: 'Quelqu’un t’attend pour un duel.', action: '<a class="btn btn-pink" href="#/pfc">Répondre</a>', urgent: true }));
-  if (n.quetes) out.push(card({ icon: 'sword', color: 'var(--flesh)', label: 'QUÊTES', title: `${n.quetes} quête${n.quetes > 1 ? 's' : ''} <b>à traiter</b>`, action: '<a class="btn btn-pink" href="#/quetes">Voir</a>', urgent: true }));
+  if (n.quetes) out.push(card({ icon: 'sword', color: 'var(--flesh)', label: 'MISSIONS', title: `${n.quetes} mission${n.quetes > 1 ? 's' : ''} <b>à traiter</b>`, action: '<a class="btn btn-pink" href="#/missions">Voir</a>', urgent: true }));
   if (n.missions) out.push(card({ icon: 'target', color: 'var(--flesh)', label: 'MISSIONS', title: `${n.missions} mission${n.missions > 1 ? 's' : ''} <b>en cours</b>`, action: '<a class="btn btn-pink" href="#/missions">Voir</a>', urgent: true }));
   if (n.marche) out.push(card({ icon: 'shades', color: 'var(--flesh)', label: 'MARCHÉ NOIR', title: 'Demande <b>d’achat</b>', text: 'Quelqu’un veut un de tes titres.', action: '<a class="btn btn-pink" href="#/marche-noir">Répondre</a>', urgent: true }));
   if (n.proverbe) out.push(card({ icon: 'quote', color: 'var(--flesh)', label: 'PROVERBE DU JOUR', title: 'C’est <b>ton tour</b>', text: 'Tu as été tiré au sort pour écrire le proverbe.', action: '<a class="btn btn-pink" href="#/proverbe">Écrire</a>', urgent: true }));

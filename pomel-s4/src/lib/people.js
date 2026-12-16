@@ -1,4 +1,5 @@
 // Affichage des joueurs : pseudo stylé, avatar, titre, badge.
+import { rarityOf, titleRarity } from './rarity.js';
 import { esc } from './dom.js';
 import { icon } from './icons.js';
 import { SHOP_BY_ID, NAME_STYLES, BANNERS, BADGES, GROUP_SHOP_BY_ID, FRAMES } from '../data/catalog.js';
@@ -15,7 +16,7 @@ export function bannerClass(p) {
 export function badgeHtml(p, size = 16) {
   const it = p?.equip?.badge ? SHOP_BY_ID[p.equip.badge] : null;
   const b = it ? BADGES[it.badge] : null;
-  return b ? `<span class="pbadge" style="color:${b.color};width:${size}px;height:${size}px" title="${esc(it.name)}">${icon(b.icon)}</span>` : '';
+  return b ? `<span class="pbadge rb-${rarityOf(it)}" style="color:${b.color};width:${size}px;height:${size}px" title="${esc(it.name)}">${icon(b.icon)}</span>` : '';
 }
 
 // Pseudo cliquable avec style
@@ -27,12 +28,12 @@ export function nameHtml(p, { link = true, badge = true, cls = '' } = {}) {
 }
 
 export function titleHtml(p) {
-  return p?.title ? `<span class="title-badge">${esc(p.title)}</span>` : '';
+  return p?.title ? `<span class="title-badge r-${titleRarity(p.title)}">${esc(p.title)}</span>` : '';
 }
 // Tous les titres affichés (profil) : le principal en premier, mis en avant
 export function titlesHtml(p) {
   const list = p?.titles?.length ? p.titles : p?.title ? [p.title] : [];
-  return list.map((t, i) => `<span class="title-badge ${i === 0 && p.title === t ? 'main' : ''}">${esc(t)}</span>`).join('');
+  return list.map((t, i) => `<span class="title-badge r-${titleRarity(t)} ${i === 0 && p.title === t ? 'main' : ''}">${esc(t)}</span>`).join('');
 }
 
 // Avatar : SVG composé de formes simples (éditeur dans « Moi »)

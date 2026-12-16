@@ -104,7 +104,7 @@ function lightsStrip() {
 
 export default {
   title: 'RER <b>Runner</b>', kicker: 'Arcade · de Versailles à Paris', width: 720, height: H, mobileWidth: 480,
-  intro: 'Tu cours le long du RER C, de Versailles à Paris. Le score, c’est la distance parcourue (1 point tous les quelques mètres), comme le jeu du dinosaure : 250, c’est bien, 450, c’est un record. Rose : saute par-dessus (appui court = petit saut). Bleu : glisse dessous. Violet (pigeon) : reste au sol. Ça part vite et les obstacles se resserrent : une partie dure une minute ou deux. Tranche de pomelo = +1. C = café (3 s invincible), N = pass Navigo (bouclier).',
+  intro: 'Rose : saute. Bleu : glisse dessous. Violet (pigeon) : reste au sol. Le score, c’est la distance, +1 par tranche de pomelo. C = café (invincible 3 s), N = Navigo (bouclier).',
   controls: 'ESPACE / ↑ : SAUTER (APPUI COURT = PETIT SAUT, MAINTENIR = PLUS HAUT) · ↓ : GLISSER · TACTILE : TOUCHER = SAUTER, GLISSER VERS LE BAS',
   rewardText: '1 Pomel par point (la distance parcourue, +1 par tranche attrapée).',
   dpad: `<button data-k="ArrowDown" aria-label="Glisser" style="grid-column:1">${icon('chevron').replace('<svg', '<svg style="transform:rotate(90deg)"')}</button><span></span><button data-k="ArrowUp" aria-label="Sauter" style="grid-column:3">${icon('chevron').replace('<svg', '<svg style="transform:rotate(-90deg)"')}</button>`,

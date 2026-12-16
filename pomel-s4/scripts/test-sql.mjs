@@ -226,15 +226,18 @@ ok((await as('Zeste', 'me')).balance === z0 + 130, 'gain pari ×1.3');
 await as('Adr', 'bets_list').then((r) => ok(r?.length === 1, 'liste paris'));
 // Quêtes
 const q = await as('Adr', 'quete_create', { target: ids.Zeste, text: 'Chanter', reward: 1000 });
-await as('Zeste', 'quete_respond', { id: q.id, accept: true });
+ok(q?.status === 'accepted', 'mission pour un joueur : pas besoin d’accepter');
+await as('Adr', 'mission_create', { text: 'Encore une', reward: 10 }, 'Une mission par jour');
 await as('Zeste', 'quete_done', { id: q.id });
 await as('Adr', 'quete_validate', { id: q.id, ok: true }).then((r) => ok(r?.status === 'validated', 'quête validée'));
 await as('Adr', 'quetes_list').then((r) => ok(r?.length === 1, 'liste quêtes'));
 // Missions
+await run(`update profiles set mission_day = null where id = '${ids.Adr}'`);
 const mi = await as('Adr', 'mission_create', { text: 'Croissants', reward: 2000 });
 await as('Adr', 'mission_create', { text: 'Encore', reward: 10 }, 'Une mission par jour');
-await as('Moka', 'mission_accept', { id: mi.id });
+await as('Adr', 'quete_create', { target: ids.Zeste, text: 'Et une quête', reward: 10 }, 'Une mission par jour');
 await as('Moka', 'mission_complete', { id: mi.id });
+await as('Zeste', 'mission_complete', { id: mi.id }, 'déjà faite');
 await as('Adr', 'mission_validate', { id: mi.id, ok: true }).then((r) => ok(r?.status === 'validated', 'mission validée'));
 await as('Adr', 'missions_list').then((r) => ok(Array.isArray(r), 'liste missions'));
 // Hôtel & Marché noir
@@ -521,13 +524,13 @@ ok(await txSum('Zeste', `type = 'duel' and label = 'Défi relevé'`) === 7100, '
   ok((await as('Zeste', 'me')).balance === z1 + 5000, 'paris : gain plafonné à 5 000 par jour, la mise revient');
   ok(await txSum('Moka', `label like 'Commission pari%'`) === 2000, 'paris : commission plafonnée à 2 000 par jour'); }
 for (let i = 0; i < 2; i++) {
+  await run(`update profiles set mission_day = null where id = '${ids.Moka}'`);
   const q = await as('Moka', 'quete_create', { target: ids.Zeste, text: 'Quête ' + i, reward: 5000 });
-  await as('Zeste', 'quete_respond', { id: q.id, accept: true });
   await as('Zeste', 'quete_done', { id: q.id });
   await as('Moka', 'quete_validate', { id: q.id, ok: true });
 }
-ok(await txSum('Zeste', `label like 'Quête réussie%'`) === 5000, 'quêtes : récompenses plafonnées à 5 000 par jour');
-ok(await txSum('Moka', `label = 'Bonus créateur de quête'`) === 2500, 'quêtes : bonus créateur plafonné à 2 500 par jour');
+ok(await txSum('Zeste', `label like 'Mission réussie%'`) === 5000, 'quêtes : récompenses plafonnées à 5 000 par jour');
+ok(await txSum('Moka', `label = 'Bonus créateur de mission'`) === 2500, 'quêtes : bonus créateur plafonné à 2 500 par jour');
 // Verger : appeler la synchro en boucle ne fabrique plus de pépins ; échange plafonné
 await as('Moka', 'jardin_sync', { gained: 0 });
 { const s0 = (await as('Moka', 'jardin_get')).seeds;
@@ -598,11 +601,19 @@ for (const n of ['Mis1', 'Mis2', 'Mis3', 'Preneur']) await signup(n);
 { const b0 = await bal('Preneur');
   for (const c of ['Mis1', 'Mis2', 'Mis3']) {
     const m = await as(c, 'mission_create', { text: 'Apporte un café', reward: 5000 });
-    await as('Preneur', 'mission_accept', { id: m.id });
     await as('Preneur', 'mission_complete', { id: m.id });
     await as(c, 'mission_validate', { id: m.id, ok: true });
   }
   ok(await bal('Preneur') - b0 === 5000, 'missions : 5 000 Pomels par jour au plus pour qui les réalise'); }
+// Monop' : vitrine du jour à -25 %, colis mystère une fois par jour
+{ await signup('Client'); await run(`update profiles set balance = 300000 where pseudo = 'Client'`);
+  const d = await as('Client', 'shop_deals'); ok(d?.ids?.length === 3 && d.off === 25, 'vitrine : 3 objets à -25 %');
+  const it = (await db.query(`select price from catalog where id = $1`, [d.ids[0]])).rows[0];
+  const b0 = await bal('Client'); await as('Client', 'shop_buy', { id: d.ids[0] });
+  ok(b0 - await bal('Client') === Math.ceil(Number(it.price) * 0.75 / 50) * 50, 'vitrine : le prix réduit est appliqué par le serveur');
+  const m = await as('Client', 'shop_mystery'); ok(m?.item && m.me.owned.includes(m.item), 'colis mystère : un objet reçu');
+  await as('Client', 'shop_mystery', {}, 'Un colis mystère par jour');
+  ok((await as('Client', 'shop_deals')).mystery_done === true, 'colis mystère : marqué comme ouvert'); }
 // Virements : 20 par heure, 10 000 envoyés et 20 000 reçus par jour au plus (contre les comptes secondaires vidés vers un seul)
 for (const n of ['Alt1', 'Alt2', 'Alt3', 'Principal']) await signup(n);
 await run(`update profiles set balance = 50000 where pseudo in ('Alt1', 'Alt2', 'Alt3')`);

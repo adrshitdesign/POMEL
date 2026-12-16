@@ -6,6 +6,7 @@ import { api } from '../api/index.js';
 import { toast, confirmBox, modal, zestBurst } from '../lib/ui.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
 import { SHOP_BY_ID } from '../data/catalog.js';
+import { rarityOfId, rarityTag } from '../lib/rarity.js';
 
 const ST = { active: ['En vente', 'leaf'], reserved: ['Demande en cours', 'zest'], sold: ['Vendu', ''], cancelled: ['Retiré', ''] };
 
@@ -28,7 +29,7 @@ export default {
       if (req && l.status === 'reserved') actions = `<span class="muted xsmall">En attente du vendeur</span><button class="btn btn-quiet btn-sm" data-do="cancel" data-id="${l.id}">Retirer ma demande</button>`;
       return `<article class="card ${mine && l.status === 'reserved' ? 'urgent' : ''}">
         <div class="row-between"><div class="row">${avatarHtml(l.seller, 'sm')}${nameHtml(l.seller)}</div><span class="tag ${cls}">${label}</span></div>
-        <div class="shop-preview" style="background:#05090A"><span class="title-badge" style="font-size:16px;height:34px">${esc(l.name)}</span></div>
+        <div class="shop-preview" style="background:#05090A">${rarityTag(rarityOfId(l.item_id))}<span class="title-badge r-${rarityOfId(l.item_id)}" style="font-size:16px;height:34px">${esc(l.name)}</span></div>
         <div class="row-between"><span class="muted xsmall">${timeAgo(l.created_at)}</span><div class="row"><b class="tnum zest">${nf(l.price)}</b>${actions}</div></div>
       </article>`;
     };

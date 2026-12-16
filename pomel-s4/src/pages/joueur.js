@@ -33,7 +33,7 @@ export default {
           <button class="btn btn-primary" data-gift ${store.me.gift_today ? 'disabled' : ''}>${icon('gift')}Cadeau surprise</button>
           <button class="btn btn-ghost" data-duel>${icon('trophy')}Défier sur un jeu</button>
           ${isOpen('pfc') ? `<a class="btn btn-ghost" href="#/pfc/${esc(p.id)}">${icon('rock')}Défier au PFC</a>` : ''}
-          ${isOpen('quetes') ? `<a class="btn btn-ghost" href="#/quetes/${esc(p.id)}">${icon('sword')}Lui donner une quête</a>` : ''}
+          ${isOpen('quetes') ? `<a class="btn btn-ghost" href="#/missions/${esc(p.id)}">${icon('target')}Lui confier une mission</a>` : ''}
         </div>
       </section>
       ${showcaseHtml(p, SHOP_BY_ID) ? `<section class="section"><span class="eyebrow">Sa vitrine</span>${showcaseHtml(p, SHOP_BY_ID)}</section>` : ''}

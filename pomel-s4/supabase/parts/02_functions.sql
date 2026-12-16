@@ -323,7 +323,7 @@ declare u uuid := _uid(); p profiles;
 begin
   select * into p from profiles where id = u;
   return jsonb_build_object(
-    'quetes', (select count(*) from quetes where (target_id = u and status = 'pending') or (creator_id = u and status = 'done')),
+    'quetes', (select count(*) from quetes where (target_id = u and status in ('pending', 'accepted')) or (creator_id = u and status = 'done')),
     'missions', (select count(*) from missions where (creator_id = u and status = 'done') or (taker_id = u and status = 'taken')),
     'marche', (select count(*) from marche where seller_id = u and status = 'reserved'),
     'pfc', (select count(*) from pfc where to_id = u and status = 'pending'),
@@ -479,8 +479,38 @@ create or replace function history(p_limit int default 60) returns jsonb languag
   from (select * from tx where user_id = auth.uid() order by at desc limit least(coalesce(p_limit, 60), 200)) t
 $$;
 
-create or replace function shop_buy(p_id text) returns jsonb language plpgsql security definer set search_path = public as $$
+-- ── Vitrine du jour et colis mystère (déc. 2026) ──
+-- Vitrine : 3 objets de types différents, -25 %, tirés chaque jour (le même pour tout le monde, sans rien stocker)
+create or replace function _shop_deals(d date) returns text[] language sql stable as $$
+  select coalesce(array_agg(id order by k), '{}') from (
+    select id, k from (
+      select id, md5(id || d::text) k, row_number() over (partition by type order by md5(id || d::text)) rn
+      from catalog where not hidden and bp is null and req is null and req_game is null and type in ('title', 'name', 'banner', 'frame', 'badge') and price between 3000 and 200000
+    ) x where rn = 1 order by k limit 3) y
+$$;
+create or replace function shop_deals() returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  perform _uid();
+  return jsonb_build_object('day', _day()::text, 'ids', to_jsonb(_shop_deals(_day())), 'off', 25,
+    'mystery_price', 7500, 'mystery_done', exists (select 1 from tx where user_id = _uid() and label = 'Colis mystère' and (at at time zone 'Europe/Paris')::date = _day()));
+end $$;
+-- Colis mystère : 7 500 Pomels, un objet au hasard que tu n'as pas (valeur 3 000 à 25 000), une fois par jour
+create or replace function shop_mystery() returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); it catalog;
+begin
+  perform _live();
+  perform 1 from profiles where id = u for update;
+  if exists (select 1 from tx where user_id = u and label = 'Colis mystère' and (at at time zone 'Europe/Paris')::date = _day()) then perform _err('Un colis mystère par jour : reviens demain.'); end if;
+  select * into it from catalog c where not c.hidden and c.bp is null and c.req is null and c.req_game is null and c.type in ('title', 'name', 'banner', 'frame', 'badge')
+    and c.price between 3000 and 25000 and not exists (select 1 from profiles where id = u and owned @> jsonb_build_array(c.id)) order by random() limit 1;
+  if it.id is null then perform _err('Tu as déjà tout ce que le colis peut contenir. Bravo !'); end if;
+  perform _credit(u, -7500, 'shop', 'Colis mystère');
+  update profiles set owned = owned || jsonb_build_array(it.id) where id = u;
+  if it.price >= 20000 then perform _feed('shop', u, 'a trouvé « ' || it.name || ' » dans un colis mystère.'); end if;
+  return jsonb_build_object('item', it.id, 'me', _me_view(u));
+end $$;
+create or replace function shop_buy(p_id text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); it catalog; k numeric;
 begin
   perform _live();
   select * into it from catalog where id = p_id;
@@ -493,7 +523,8 @@ begin
   if it.req_game is not null and coalesce((select (scores -> it.req_game ->> 'best')::bigint from profiles where id = u), 0) < it.req_score then
     perform _err('Permis requis : ' || (select name from games where id = it.req_game) || ' en ' || _score_txt(it.req_game, it.req_score) || ' ou mieux.');
   end if;
-  perform _credit(u, -(ceil(it.price * greatest(0.1, least(5, coalesce((_eco() ->> 'shop')::numeric, 1))) / 50) * 50)::bigint, 'shop', 'Boutique — ' || it.name);
+  k := case when p_id = any(_shop_deals(_day())) then 0.75 else 1 end; -- vitrine du jour : -25 %
+  perform _credit(u, -(ceil(it.price * k * greatest(0.1, least(5, coalesce((_eco() ->> 'shop')::numeric, 1))) / 50) * 50)::bigint, 'shop', 'Boutique — ' || it.name || case when k < 1 then ' (vitrine)' else '' end);
   update profiles set owned = owned || jsonb_build_array(p_id) where id = u;
   if it.price >= 50000 then perform _feed('shop', u, 's’est offert « ' || it.name || ' ».'); end if;
   return _me_view(u);
@@ -1043,14 +1074,18 @@ begin
   return true;
 end $$;
 
--- ── Quêtes ──────────────────────────────────────────────────────
+-- ── Missions (déc. 2026 : Quêtes et Missions fusionnées côté site) ──
+-- Une seule page « Missions ». Deux sortes : pour un joueur précis (table quetes) ou pour tout le monde (table missions).
+-- 1 nouvelle mission par jour et par joueur, toutes sortes confondues (profiles.mission_day).
+-- Plus d'étape « accepter » : on dit « C'est fait », le créateur valide. Gains plafonnés par jour (5 000 / 2 500 de bonus).
+-- ── Quêtes (missions pour un joueur) ─────────────────────────────
 create or replace function _quete_view(q quetes) returns jsonb language sql stable as $$
   select to_jsonb(q) || jsonb_build_object('creator', _pubid(q.creator_id), 'target', _pubid(q.target_id))
 $$;
 create or replace function quetes_list() returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid();
 begin
-  update quetes set status = 'cancelled' where status in ('pending', 'accepted', 'done') and created_at < now() - interval '3 days';
+  update quetes set status = 'cancelled' where status in ('pending', 'accepted') and created_at < now() - interval '3 days';
   return (select coalesce(jsonb_agg(_quete_view(q) order by q.created_at desc), '[]') from (
     select * from quetes where creator_id = u or target_id = u or status = 'validated' order by created_at desc limit 60) q);
 end $$;
@@ -1062,16 +1097,18 @@ begin
   p_text := trim(coalesce(p_text, ''));
   if length(p_text) < 3 then perform _err('Décris la quête.'); end if;
   if p_reward is null or p_reward < 10 or p_reward > 5000 then perform _err('Récompense entre 10 et 5 000.'); end if;
-  if (select count(*) from quetes where creator_id = u and status in ('pending', 'accepted', 'done')) >= 3 then perform _err('Tu as déjà 3 quêtes en cours.'); end if;
-  insert into quetes (creator_id, target_id, text, reward) values (u, p_target, left(p_text, 200), p_reward) returning * into q;
-  perform _notify(p_target, 'quete', (select pseudo from profiles where id = u) || ' te propose une quête : « ' || left(p_text, 80) || ' »', '#/quetes');
+  perform 1 from profiles where id = u for update; -- deux envois simultanés ne font pas deux missions
+  if (select mission_day from profiles where id = u) = _day() then perform _err('Une mission par jour : reviens demain.'); end if;
+  update profiles set mission_day = _day() where id = u;
+  insert into quetes (creator_id, target_id, text, reward, status) values (u, p_target, left(p_text, 200), p_reward, 'accepted') returning * into q;
+  perform _notify(p_target, 'quete', (select pseudo from profiles where id = u) || ' te confie une mission : « ' || left(p_text, 80) || ' »', '#/missions');
   return _quete_view(q);
 end $$;
 create or replace function quete_respond(p_id uuid, p_accept boolean) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); q quetes;
 begin
   perform _need('quetes');
-  update quetes set status = case when p_accept then 'accepted' else 'refused' end where id = p_id and target_id = u and status = 'pending' returning * into q;
+  update quetes set status = case when p_accept then 'accepted' else 'refused' end where id = p_id and target_id = u and status in ('pending', 'accepted') returning * into q;
   if q.id is null then perform _err('Quête introuvable.'); end if;
   return _quete_view(q);
 end $$;
@@ -1079,25 +1116,26 @@ create or replace function quete_done(p_id uuid) returns jsonb language plpgsql 
 declare u uuid := _uid(); q quetes;
 begin
   perform _need('quetes');
-  update quetes set status = 'done', done_at = now() where id = p_id and target_id = u and status = 'accepted' returning * into q;
+  update quetes set status = 'done', done_at = now() where id = p_id and target_id = u and status in ('pending', 'accepted') returning * into q;
   if q.id is null then perform _err('Impossible.'); end if;
+  perform _notify(q.creator_id, 'quete', (select pseudo from profiles where id = u) || ' a terminé ta mission : à toi de valider.', '#/missions');
   return _quete_view(q);
 end $$;
 create or replace function quete_validate(p_id uuid, p_ok boolean) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); q quetes; cps text;
 begin
   perform _need('quetes');
-  select * into q from quetes where id = p_id and creator_id = u and status in ('accepted', 'done') for update;
+  select * into q from quetes where id = p_id and creator_id = u and status in ('pending', 'accepted', 'done') for update;
   if q.id is null then perform _err('Impossible.'); end if;
   if not p_ok then update quetes set status = 'accepted' where id = p_id returning * into q; return _quete_view(q); end if;
   update quetes set status = 'validated', validated_at = now() where id = p_id returning * into q;
   -- Récompenses payées par la maison : plafonnées par jour (5 000 pour qui réussit, 2 500 de bonus créateur),
   -- sinon deux complices enchaîneraient les quêtes à 5 000 Pomels sans limite
-  perform _credit(q.target_id, _house_cap(q.target_id, 'm_quete', q.reward, 5000), 'quete', 'Quête réussie : « ' || q.text || ' »');
-  perform _credit(u, _house_cap(u, 'm_quete_bonus', q.reward / 2, 2500), 'quete', 'Bonus créateur de quête');
+  perform _credit(q.target_id, _house_cap(q.target_id, 'm_quete', q.reward, 5000), 'quete', 'Mission réussie : « ' || q.text || ' »');
+  perform _credit(u, _house_cap(u, 'm_quete_bonus', q.reward / 2, 2500), 'quete', 'Bonus créateur de mission');
   update profiles set stats = jsonb_set(stats, '{quetes_done}', to_jsonb(coalesce((stats ->> 'quetes_done')::int, 0) + 1)) where id = q.target_id;
   select pseudo into cps from profiles where id = u;
-  perform _feed('quete', q.target_id, 'a réussi la quête de ' || cps || '.');
+  perform _feed('quete', q.target_id, 'a réussi la mission de ' || cps || '.');
   return _quete_view(q);
 end $$;
 create or replace function quete_cancel(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -1116,8 +1154,8 @@ create or replace function missions_list() returns jsonb language plpgsql securi
 begin
   perform _uid();
   -- Délai de 24 h dépassé : la mission redevient libre, l'ancien preneur est exclu
-  update missions set banned = banned || to_jsonb(taker_id::text), status = 'open', taker_id = null, taken_at = null where status = 'taken' and taken_at < now() - interval '24 hours';
   update missions set status = 'cancelled' where status = 'open' and created_at < now() - interval '3 days';
+  update missions set status = 'open', taker_id = null, taken_at = null where status = 'taken' and taken_at < now() - interval '24 hours'; -- anciennes missions « prises »
   delete from missions where status = 'validated' and validated_at < now() - interval '1 day';
   return (select coalesce(jsonb_agg(_mission_view(m) order by m.created_at desc), '[]') from (select * from missions where status <> 'cancelled' order by created_at desc limit 60) m);
 end $$;
@@ -1126,7 +1164,7 @@ declare u uuid := _uid(); m missions;
 begin
   perform _need('quetes');
   perform 1 from profiles where id = u for update; -- deux envois simultanés ne font pas deux missions
-  if (select mission_day from profiles where id = u) = _day() then perform _err('Une mission par jour.'); end if;
+  if (select mission_day from profiles where id = u) = _day() then perform _err('Une mission par jour : reviens demain.'); end if;
   p_text := trim(coalesce(p_text, ''));
   if length(p_text) < 3 then perform _err('Décris la mission.'); end if;
   if p_reward is null or p_reward < 10 or p_reward > 5000 then perform _err('Récompense entre 10 et 5 000.'); end if;
@@ -1151,8 +1189,13 @@ create or replace function mission_complete(p_id uuid) returns jsonb language pl
 declare u uuid := _uid(); m missions;
 begin
   perform _need('quetes');
-  update missions set status = 'done', done_at = now() where id = p_id and status = 'taken' and taker_id = u returning * into m;
-  if m.id is null then perform _err('Impossible.'); end if;
+  -- plus besoin de prendre la mission : le premier qui dit « C'est fait » la soumet au créateur
+  select * into m from missions where id = p_id for update;
+  if m.id is null or not (m.status = 'open' or (m.status = 'taken' and m.taker_id = u)) then perform _err('Quelqu’un l’a déjà faite : attends la réponse du créateur.'); end if;
+  if m.creator_id = u then perform _err('C’est ta propre mission.'); end if;
+  if m.banned @> to_jsonb(u::text) then perform _err('Le créateur a déjà refusé ta réalisation.'); end if;
+  update missions set status = 'done', taker_id = u, taken_at = coalesce(taken_at, now()), done_at = now() where id = p_id returning * into m;
+  perform _notify(m.creator_id, 'mission', (select pseudo from profiles where id = u) || ' a terminé ta mission : à toi de valider.', '#/missions');
   return _mission_view(m);
 end $$;
 create or replace function mission_validate(p_id uuid, p_ok boolean) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -1168,8 +1211,10 @@ begin
   update missions set status = 'validated', validated_at = now() where id = p_id returning * into m;
   -- Récompense payée par la maison : 5 000 Pomels par jour au plus pour qui réalise les missions
   -- (sinon un joueur prendrait les missions de plusieurs complices et encaisserait sans limite)
-  perform _credit(m.taker_id, _house_cap(m.taker_id, 'm_mission', m.reward, 5000), 'mission', 'Mission accomplie : « ' || m.text || ' »');
-  perform _credit(u, floor(m.reward * 0.75)::bigint, 'mission', 'Bonus créateur de mission');
+  -- mêmes plafonds que les missions pour un joueur (on partage le compteur du jour)
+  perform _credit(m.taker_id, _house_cap(m.taker_id, 'm_quete', m.reward, 5000), 'mission', 'Mission accomplie : « ' || m.text || ' »');
+  perform _credit(u, _house_cap(u, 'm_quete_bonus', m.reward / 2, 2500), 'mission', 'Bonus créateur de mission');
+  update profiles set stats = jsonb_set(stats, '{quetes_done}', to_jsonb(coalesce((stats ->> 'quetes_done')::int, 0) + 1)) where id = m.taker_id;
   select pseudo into cps from profiles where id = u;
   perform _feed('mission', m.taker_id, 'a accompli la mission de ' || cps || '.');
   return _mission_view(m);

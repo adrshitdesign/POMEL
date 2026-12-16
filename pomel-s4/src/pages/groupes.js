@@ -6,6 +6,7 @@ import { api } from '../api/index.js';
 import { toast, confirmBox, modal } from '../lib/ui.js';
 import { avatarHtml, nameHtml, groupEmblem, groupBannerClass, groupNameClass } from '../lib/people.js';
 import { GROUP_SHOP, BANNERS, BADGES, NAME_STYLES } from '../data/catalog.js';
+import { pageSwitch } from '../lib/pageswitch.js';
 
 export default {
   async mount(el) {
@@ -13,6 +14,7 @@ export default {
       const groups = await api.call('groups_list');
       const mine = groups.find((g) => g.members.some((m) => m.id === store.me.id));
       el.innerHTML = `<div class="page">
+        ${pageSwitch('groupes')}
         <div class="page-head"><span class="eyebrow">Groupes</span><h1 class="h1">Six collègues max,<br><b>un score commun.</b></h1>
         <p class="lead">Chaque semaine, ton groupe marque des points avec vos places dans les classements des jeux et vos duels de PFC. La cagnotte du groupe sert à acheter bannières, emblèmes et couleurs.</p></div>
         ${mine ? mineHtml(mine) : `<section class="card pad-lg row-between"><div class="stack" style="--gap:6px"><span class="label">Tu n’as pas de groupe</span><b style="font-size:20px">Fonde le tien ou rejoins-en un.</b></div><button class="btn btn-primary" data-create>${icon('plus')}Fonder un groupe</button></section>`}

@@ -5,10 +5,12 @@ import { act, store } from '../lib/store.js';
 import { api } from '../api/index.js';
 import { toast, confirmBox, modal, zestBurst } from '../lib/ui.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
+import { pageSwitch } from '../lib/pageswitch.js';
 
 export default {
   async mount(el) {
     el.innerHTML = `<div class="page">
+      ${pageSwitch('paris')}
       <div class="page-head"><span class="eyebrow">Paris</span><h1 class="h1">Le RER C sera à l’heure ?<br><b>Parie.</b></h1>
       <p class="lead">Un pari à deux choix, des cotes fixées à la création (entre 1,20 et 3,00). Les gains sont versés par le système. Le créateur touche 20 % du pot à la clôture. Si personne n’a misé sur le bon choix, tout le monde est remboursé.</p></div>
       <div class="row"><button class="btn btn-primary" data-new>${icon('plus')}Créer un pari</button></div>

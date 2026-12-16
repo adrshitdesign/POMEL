@@ -18,15 +18,17 @@ export const ROUTES = {
   verger: { u: 'jouer', label: 'Verger', icon: 'sprout', load: () => import('./pages/verger.js') },
   pfc: { u: 'jouer', label: 'PFC', icon: 'rock', load: () => import('./pages/pfc.js') },
 
-  fil: { u: 'social', label: 'En direct', icon: 'feed', load: () => import('./pages/fil.js') },
+  // Social simplifié (déc. 2026) : 5 onglets. Classement en premier (les joueurs ne le trouvaient pas, 9e sur 9).
+  // parent = page « cachée » rattachée à un onglet (l'onglet reste allumé quand on y est)
+  classements: { u: 'social', label: 'Classement', icon: 'podium', load: () => import('./pages/classements.js') },
   chat: { u: 'social', label: 'Chat', icon: 'chat', load: () => import('./pages/chat.js') },
-  proverbe: { u: 'social', label: 'Proverbe', icon: 'quote', load: () => import('./pages/proverbe.js') },
-  joueurs: { u: 'social', label: 'Joueurs', icon: 'users', load: () => import('./pages/joueurs.js') },
-  quetes: { u: 'social', label: 'Quêtes', icon: 'sword', load: () => import('./pages/quetes.js') },
+  fil: { u: 'social', label: 'En direct', icon: 'feed', load: () => import('./pages/fil.js') },
   missions: { u: 'social', label: 'Missions', icon: 'target', load: () => import('./pages/missions.js') },
-  paris: { u: 'social', label: 'Paris', icon: 'dice', load: () => import('./pages/paris.js') },
-  groupes: { u: 'social', label: 'Groupes', icon: 'group', load: () => import('./pages/groupes.js') },
-  classements: { u: 'social', label: 'Classements', icon: 'podium', load: () => import('./pages/classements.js') },
+  paris: { u: 'social', label: 'Paris', icon: 'dice', load: () => import('./pages/paris.js'), pair: 'groupes', pairLabel: 'Paris & Groupes' },
+  groupes: { u: 'social', label: 'Groupes', icon: 'group', hidden: true, parent: 'paris', load: () => import('./pages/groupes.js') },
+  joueurs: { u: 'social', label: 'Joueurs', icon: 'users', hidden: true, parent: 'classements', load: () => import('./pages/joueurs.js') },
+  proverbe: { u: 'social', label: 'Proverbe', icon: 'quote', hidden: true, parent: 'fil', load: () => import('./pages/proverbe.js') },
+  quetes: { u: 'social', label: 'Missions', icon: 'target', hidden: true, parent: 'missions', load: () => import('./pages/missions.js') },
 
   boutique: { u: 'marche', label: 'Boutique', icon: 'bag', load: () => import('./pages/boutique.js') },
   hotel: { u: 'marche', label: 'Hôtel des Ventes', icon: 'gavel', load: () => import('./pages/hotel.js') },
@@ -37,7 +39,7 @@ export const ROUTES = {
   wrapped: { u: 'moi', label: 'Wrapped', icon: 'wrapped', load: () => import('./pages/wrapped.js') },
   regles: { u: 'moi', label: 'Règles', icon: 'info', load: () => import('./pages/regles.js') },
 
-  joueur: { u: 'social', label: 'Profil', icon: 'user', hidden: true, load: () => import('./pages/joueur.js') },
+  joueur: { u: 'social', label: 'Profil', icon: 'user', hidden: true, parent: 'classements', load: () => import('./pages/joueur.js') },
   saison: { u: 'accueil', label: 'La saison', icon: 'map', hidden: true, load: () => import('./pages/saison.js') },
   admin: { u: 'moi', label: 'Admin', icon: 'gear', hidden: true, load: () => import('./pages/admin.js') },
 };
@@ -45,8 +47,8 @@ export const ROUTES = {
 export const UNIVERS = [
   { id: 'accueil', label: 'Accueil', icon: 'home', home: 'accueil' },
   { id: 'jouer', label: 'Jouer', icon: 'games', home: 'jouer' },
-  { id: 'social', label: 'Social', icon: 'users', home: 'fil' },
-  { id: 'marche', label: 'Marché', icon: 'bag', home: 'boutique' },
+  { id: 'social', label: 'Social', icon: 'users', home: 'classements' },
+  { id: 'marche', label: 'Monop’', icon: 'bag', home: 'boutique' }, // ex-« Marché » (déc. 2026)
   { id: 'moi', label: 'Moi', icon: 'user', home: 'profil' },
 ];
 

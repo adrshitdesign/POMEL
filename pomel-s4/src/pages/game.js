@@ -35,11 +35,12 @@ export default {
     el.innerHTML = `<div class="page" style="gap:32px">
       <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">${esc(E.kicker || 'Arcade')}</span><h1 class="h2">${E.title}</h1>${MODES[game] ? `<div class="pills" role="tablist">${MODES[game].map(([r, g, l]) => `<a class="pill ${g === game ? 'on' : ''}" role="tab" aria-selected="${g === game}" href="#/${r}">${l}</a>`).join('')}</div>` : ''}</div><div data-bpslot></div></div>
       <div class="game-layout">
-        <div class="game-stage ${E.width / E.height > 1.6 ? 'wide' : ''}" style="--gw:${E.width}px;--ar:${(E.width / E.height).toFixed(4)}">
+        <div class="game-stage ${E.width / E.height >= 1.5 ? 'wide' : ''}" style="--gw:${E.width}px;--ar:${(E.width / E.height).toFixed(4)}">
           <div class="game-hud">
             <div class="kpi"><span class="label">${esc(G.unit)}</span><span class="v" data-score>${G.timeBase ? fmt(G.timeBase) : '0'}</span></div>
             <div class="kpi"><span class="label">Pomels</span><span class="v leaf" data-earn>+0</span></div>
             <div class="kpi"><span class="label">Record</span><span class="v" data-best>—</span></div>
+            <button class="game-fsbtn" data-fs aria-label="Plein écran" title="Plein écran">${icon('expand')}</button>
           </div>
           <div class="game-frame" data-frame>
             <canvas width="${E.width * 3}" height="${E.height * 3}" data-w="${E.width}" style="aspect-ratio:${E.width}/${E.height}" aria-label="${esc(G.name)}"></canvas>
@@ -47,7 +48,7 @@ export default {
               ${E.height >= 360 ? `<span class="icon-tile" style="width:64px;height:64px;color:var(--zest)">${icon(G.icon)}</span>` : ''}
               <h2 class="h3" data-ot>${E.title}</h2>
               <p class="muted small" data-os style="max-width:320px">${E.intro}</p>
-              <div class="row" style="gap:10px;justify-content:center"><button class="btn btn-primary btn-lg" data-start>${icon('play')}Jouer</button>${E.garage ? `<button class="btn btn-ghost btn-lg" data-garage-open>${icon('car')}Garage</button>` : ''}</div>
+              <div class="row" style="gap:10px;justify-content:center"><button class="btn btn-primary btn-lg" data-start>${icon('play')}Jouer</button><button class="btn btn-ghost btn-lg game-fs-offer" data-fs>${icon('expand')}Plein écran</button>${E.garage ? `<button class="btn btn-ghost btn-lg" data-garage-open>${icon('car')}Garage</button>` : ''}</div>
               ${E.height >= 360 ? `<span class="mono xsmall faint">${esc(E.controls)}</span>` : ''}
             </div>
             ${E.garage ? '<div data-garage class="hidden"></div>' : ''}
@@ -139,6 +140,23 @@ export default {
       api.call('game_start', { game }).then((r) => { token = r.token; }).catch(() => {});
     };
     $('[data-start]').addEventListener('click', start);
+    // ── Plein écran (déc. 2026) : le plateau prend tout l'écran, avec les touches dedans.
+    // Vrai plein écran du navigateur quand il existe (ordinateur, Android) ; sinon (iPhone) le plateau couvre la page.
+    const stage = $('.game-stage');
+    const setFs = (on) => {
+      stage.classList.toggle('fs', on);
+      document.documentElement.classList.toggle('game-fs-on', on);
+      el.querySelectorAll('[data-fs]').forEach((b) => { b.setAttribute('aria-label', on ? 'Quitter le plein écran' : 'Plein écran'); });
+      const hb = $('.game-fsbtn'); if (hb) hb.innerHTML = icon(on ? 'shrink' : 'expand');
+      if (on) {
+        try { const p = stage.requestFullscreen?.({ navigationUI: 'hide' }) || stage.webkitRequestFullscreen?.(); p?.then?.(() => { if (E.width > E.height * 1.3) screen.orientation?.lock?.('landscape').catch(() => {}); }).catch?.(() => {}); } catch {}
+      } else if (document.fullscreenElement || document.webkitFullscreenElement) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document)?.catch?.(() => {}); } catch {} }
+      window.dispatchEvent(new Event('resize'));
+    };
+    el.querySelectorAll('[data-fs]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); setFs(!stage.classList.contains('fs')); }));
+    const onFsChange = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement) && stage.classList.contains('fs')) setFs(false); };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
     // Fermé par un admin : la page reste visible, le bouton Jouer est coupé
     if (gameClosed(game)) {
       overlay.classList.add('closed');
@@ -148,6 +166,7 @@ export default {
     }
     const onKey = (e) => {
       if (!running && (e.key === 'Enter' || e.key === ' ') && !overlay.classList.contains('hidden') && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); start(); return; }
+      if (!running && e.key === 'Escape' && stage.classList.contains('fs') && e.type === 'keydown') { setFs(false); return; }
       if (!running) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
       // pause : seulement à l'appui (sinon le relâchement la remettait aussitôt, et la partie avançait image par image)
@@ -174,6 +193,6 @@ export default {
       onClose: (toRace) => { if (!toRace) { overlay.classList.remove('hidden'); $('[data-garage-open]')?.focus({ preventScroll: true }); } },
     }) : null;
     $('[data-garage-open]')?.addEventListener('click', () => { overlay.classList.add('hidden'); garage?.open(); });
-    return () => { garage?.dispose(); window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); document.removeEventListener('visibilitychange', vis); eng.dispose(); };
+    return () => { setFs(false); document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange); garage?.dispose(); window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); document.removeEventListener('visibilitychange', vis); eng.dispose(); };
   },
 };

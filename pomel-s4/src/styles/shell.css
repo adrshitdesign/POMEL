@@ -227,3 +227,11 @@
 .banner-slice::before { width: 260px; aspect-ratio: 1; right: -70px; top: 50%; margin-top: -130px; border-radius: 50%; background: radial-gradient(circle, rgba(246, 235, 211, .9) 0 6%, transparent 6.5%), repeating-conic-gradient(from 0deg, rgba(255, 124, 134, .75) 0 27deg, rgba(246, 235, 211, .85) 27deg 30deg); box-shadow: 0 0 0 7px rgba(246, 235, 211, .8), 0 0 0 13px rgba(245, 207, 74, .9); opacity: .55; animation: pmSpin 40s linear infinite; }
 .banner-sunset::before { inset: 0; background: repeating-linear-gradient(90deg, transparent 0 90px, rgba(13, 23, 18, .7) 90px 93px), linear-gradient(0deg, rgba(13, 23, 18, .75) 0 18%, transparent 18.5%), radial-gradient(60% 90% at 70% 100%, rgba(245, 207, 74, .65), transparent 70%), linear-gradient(180deg, rgba(120, 70, 140, .35), rgba(255, 124, 134, .45) 70%); }
 .banner-blueprint::before { inset: 0; background: linear-gradient(rgba(157, 182, 255, .22) 1px, transparent 1px) 0 0 / 60px 60px, linear-gradient(90deg, rgba(157, 182, 255, .22) 1px, transparent 1px) 0 0 / 60px 60px, linear-gradient(rgba(157, 182, 255, .08) 1px, transparent 1px) 0 0 / 12px 12px, linear-gradient(90deg, rgba(157, 182, 255, .08) 1px, transparent 1px) 0 0 / 12px 12px, rgba(30, 60, 140, .25); }
+/* 5 onglets ou moins (Social) : sur téléphone, tous visibles d'un coup, icône au-dessus du nom */
+@media (max-width: 640px) {
+  .subnav.few .subnav-inner { gap: 4px; padding-left: 8px; padding-right: 8px; -webkit-mask-image: none !important; mask-image: none !important; }
+  .subnav.few .subnav-link { border-radius: 14px; flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; height: auto; padding: 7px 2px; font-size: 11px; line-height: 1.1; text-align: center; white-space: normal; position: relative; }
+  .subnav.few .subnav-link span:not(.nbadge) { overflow-wrap: anywhere; }
+  .subnav.few .subnav-link .nbadge.on { position: absolute; top: 3px; right: 6px; margin: 0; }
+  .subnav.few .subnav-arrow { display: none !important; }
+}

@@ -16,8 +16,9 @@ export default {
     let tab = TABS.some(([k]) => k === arg) ? arg : 'general';
     let game = 'snake', period = 'week', by = 'balance';
     el.innerHTML = `<div class="page">
-      <div class="page-head"><span class="eyebrow">Classements</span><h1 class="h1">Qui remplit<br><b>le plus son bocal ?</b></h1></div>
-      <div class="pills" role="tablist">${TABS.map(([k, l]) => `<button class="pill ${k === tab ? 'on' : ''}" data-tab="${k}" role="tab">${l}</button>`).join('')}</div>
+      <div class="page-head"><span class="eyebrow">Classement</span><h1 class="h1">Qui remplit<br><b>le plus son bocal ?</b></h1></div>
+      <div class="row-between"><div class="pills" role="tablist">${TABS.map(([k, l]) => `<button class="pill ${k === tab ? 'on' : ''}" data-tab="${k}" role="tab">${l}</button>`).join('')}</div>
+        <a class="btn btn-ghost btn-sm" href="#/joueurs">${icon('search')}Chercher un joueur</a></div>
       <div data-sub></div>
       <ol class="list" data-list></ol>
     </div>`;

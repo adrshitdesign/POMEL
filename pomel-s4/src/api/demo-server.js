@@ -105,7 +105,7 @@ function featureOpen(id, coll = null) {
 }
 function need(id) { if (!featureOpen(id)) err(`${FEATURE_BY_ID[id].name} n’est pas encore ouvert. Patience, ça arrive.`); }
 const PRE_OK = new Set(['game_start', 'score_submit']); // le Serpent est jouable dès la veille de l'ouverture
-const LIVE_ONLY = new Set(['gift_send', 'transfer', 'shop_buy', 'game_start', 'score_submit', 'duel_create', 'chat_send', 'chat_react', 'feed_react', 'proverbe_publish', 'proverbe_react']);
+const LIVE_ONLY = new Set(['gift_send', 'transfer', 'shop_buy', 'shop_mystery', 'game_start', 'score_submit', 'duel_create', 'chat_send', 'chat_react', 'feed_react', 'proverbe_publish', 'proverbe_react']);
 const GATE = {
   quete_create: 'quetes', quete_respond: 'quetes', quete_done: 'quetes', quete_validate: 'quetes',
   mission_create: 'quetes', mission_accept: 'quetes', mission_complete: 'quetes', mission_validate: 'quetes',
@@ -175,6 +175,12 @@ function payWeekly(prevWeek) {
 // ── Accès aux jeux ─────────────────────────────
 const eco = () => ({ gain: 1, shop: 1, daily_total: 0, ...(meta().eco || {}) });
 const isDouble = (game) => (DB.events || []).some((e) => e.kind === 'double' && Date.now() >= Date.parse(e.starts_at) && Date.now() <= Date.parse(e.ends_at) && (!e.game || e.game === game));
+function shopDeals() {
+  const R = seeded('vitrine|' + dayKey()), seen = new Set();
+  const pool = SHOP.filter((i) => !i.hidden && !i.bp && !i.req && !i.reqGame && ['title', 'name', 'banner', 'frame', 'badge'].includes(i.type) && i.price >= 3000 && i.price <= 200000)
+    .map((i) => ({ i, k: R() })).sort((a, b) => a.k - b.k);
+  return pool.filter(({ i }) => !seen.has(i.type) && seen.add(i.type)).slice(0, 3).map(({ i }) => i.id);
+}
 const shopPrice = (it) => Math.ceil((it.price * Math.min(5, Math.max(0.1, eco().shop))) / 50) * 50;
 function earnToday(u, game, amount) {
   const d = dayKey(), E = eco();
@@ -392,7 +398,7 @@ const H = {
     const id = ctx.me.id, d = dayKey();
     const p = DB.proverbes[d];
     return {
-      quetes: DB.quetes.filter((q) => (q.target_id === id && q.status === 'pending') || (q.creator_id === id && q.status === 'done')).length,
+      quetes: DB.quetes.filter((q) => (q.target_id === id && ['pending', 'accepted'].includes(q.status)) || (q.creator_id === id && q.status === 'done')).length,
       missions: DB.missions.filter((m) => (m.creator_id === id && m.status === 'done') || (m.taker_id === id && m.status === 'taken')).length,
       marche: DB.marche.filter((l) => l.seller_id === id && l.status === 'reserved').length,
       pfc: DB.pfc.filter((c) => c.to_id === id && c.status === 'pending').length,
@@ -523,6 +529,19 @@ const H = {
   },
   history: (ctx, { limit = 60 } = {}) => DB.tx.filter((t) => t.user_id === ctx.me.id).slice(0, limit),
 
+  // Vitrine du jour (3 objets de types différents, -25 %) et colis mystère : mêmes règles que le SQL
+  shop_deals: (ctx) => ({ day: dayKey(), ids: shopDeals(), off: 25, mystery_price: 7500, mystery_done: DB.tx.some((t) => t.user_id === ctx.me.id && t.label === 'Colis mystère' && t.at.slice(0, 10) === new Date().toISOString().slice(0, 10)) }),
+  shop_mystery: (ctx) => {
+    const u = ctx.me;
+    ensure(!H.shop_deals(ctx).mystery_done, 'Un colis mystère par jour : reviens demain.');
+    const pool = SHOP.filter((i) => !i.hidden && !i.bp && !i.req && !i.reqGame && ['title', 'name', 'banner', 'frame', 'badge'].includes(i.type) && i.price >= 3000 && i.price <= 25000 && !u.owned.includes(i.id));
+    ensure(pool.length, 'Tu as déjà tout ce que le colis peut contenir. Bravo !');
+    const it = pool[Math.floor(Math.random() * pool.length)];
+    credit(u, -7500, 'shop', 'Colis mystère');
+    u.owned.push(it.id);
+    if (it.price >= 20000) feed('shop', u, `a trouvé « ${it.name} » dans un colis mystère.`);
+    return { item: it.id, me: meView(u) };
+  },
   shop_buy: (ctx, { id }) => {
     const u = ctx.me, it = SHOP_BY_ID[id];
     ensure(it && !it.hidden, 'Objet introuvable.');
@@ -530,7 +549,8 @@ const H = {
     if (it.type === 'car') need('drive');
     if (it.req) ensure(u.owned.includes(it.req), `Il te faut d’abord « ${SHOP_BY_ID[it.req]?.name || it.req} ».`);
     if (it.reqGame) ensure((u.scores[it.reqGame]?.best || 0) >= it.reqScore, `Permis requis : ${GAMES[it.reqGame].name} en ${scoreText(it.reqGame, it.reqScore)} ou mieux.`);
-    credit(u, -shopPrice(it), 'shop', `Boutique — ${it.name}`);
+    const deal = shopDeals().includes(id);
+    credit(u, -(deal ? Math.ceil((it.price * 0.75 * Math.min(5, Math.max(0.1, eco().shop))) / 50) * 50 : shopPrice(it)), 'shop', `Boutique — ${it.name}${deal ? ' (vitrine)' : ''}`);
     u.owned.push(id);
     if (it.price >= 50000) feed('shop', u, `s’est offert « ${it.name} ».`);
     return meView(u);
@@ -736,34 +756,36 @@ const H = {
     const t = userById(target); ensure(t && t.id !== ctx.me.id, 'Choisis un·e joueur·se.');
     text = String(text || '').trim(); ensure(text.length >= 3, 'Décris la quête.');
     reward = clampInt(reward, 0, QUETE_MAX); ensure(reward >= 10, `Récompense entre 10 et ${QUETE_MAX.toLocaleString('fr-FR')}.`);
-    const open = DB.quetes.filter((q) => q.creator_id === ctx.me.id && ['pending', 'accepted', 'done'].includes(q.status)).length;
-    ensure(open < 3, 'Tu as déjà 3 quêtes en cours.');
-    const q = { id: uid('q'), creator_id: ctx.me.id, target_id: t.id, text: text.slice(0, 200), reward, status: 'pending', created_at: nowIso() };
+    const d = dayKey(); ensure(ctx.me.mission_day !== d, 'Une mission par jour : reviens demain.');
+    ctx.me.mission_day = d;
+    // plus d'étape « accepter » : la mission est tout de suite en cours
+    const q = { id: uid('q'), creator_id: ctx.me.id, target_id: t.id, text: text.slice(0, 200), reward, status: 'accepted', created_at: nowIso() };
     DB.quetes.unshift(q);
-    notify(t.id, 'quete', `${ctx.me.pseudo} te propose une quête : « ${text.slice(0, 80)} »`, '#/quetes');
+    notify(t.id, 'quete', `${ctx.me.pseudo} te confie une mission : « ${text.slice(0, 80)} »`, '#/missions');
     return q;
   },
   quete_respond: (ctx, { id, accept }) => {
-    const q = DB.quetes.find((x) => x.id === id); ensure(q && q.target_id === ctx.me.id && q.status === 'pending', 'Quête introuvable.');
+    const q = DB.quetes.find((x) => x.id === id); ensure(q && q.target_id === ctx.me.id && ['pending', 'accepted'].includes(q.status), 'Mission introuvable.');
     q.status = accept ? 'accepted' : 'refused';
     return q;
   },
   quete_done: (ctx, { id }) => {
-    const q = DB.quetes.find((x) => x.id === id); ensure(q && q.target_id === ctx.me.id && q.status === 'accepted', 'Impossible.');
+    const q = DB.quetes.find((x) => x.id === id); ensure(q && q.target_id === ctx.me.id && ['pending', 'accepted'].includes(q.status), 'Impossible.');
     q.status = 'done'; q.done_at = nowIso();
+    notify(q.creator_id, 'quete', `${ctx.me.pseudo} a terminé ta mission : à toi de valider.`, '#/missions');
     return q;
   },
   quete_validate: (ctx, { id, ok }) => {
-    const q = DB.quetes.find((x) => x.id === id); ensure(q && q.creator_id === ctx.me.id && ['accepted', 'done'].includes(q.status), 'Impossible.');
+    const q = DB.quetes.find((x) => x.id === id); ensure(q && q.creator_id === ctx.me.id && ['pending', 'accepted', 'done'].includes(q.status), 'Impossible.');
     if (!ok) { q.status = 'accepted'; return q; }
     q.status = 'validated'; q.validated_at = nowIso();
     const t = userById(q.target_id);
     // récompenses payées par la maison : plafonnées par jour (5 000 et 2 500 de bonus créateur)
     const gT = houseCap(t, 'm_quete', q.reward, 5000), gC = houseCap(ctx.me, 'm_quete_bonus', Math.floor(q.reward / 2), 2500);
-    if (gT > 0) credit(t, gT, 'quete', `Quête réussie : « ${q.text} »`);
-    if (gC > 0) credit(ctx.me, gC, 'quete', `Bonus créateur de quête`);
+    if (gT > 0) credit(t, gT, 'quete', `Mission réussie : « ${q.text} »`);
+    if (gC > 0) credit(ctx.me, gC, 'quete', `Bonus créateur de mission`);
     t.stats.quetes_done++;
-    feed('quete', t, `a réussi la quête de ${ctx.me.pseudo}.`);
+    feed('quete', t, `a réussi la mission de ${ctx.me.pseudo}.`);
     return q;
   },
   quete_cancel: (ctx, { id }) => {
@@ -777,7 +799,7 @@ const H = {
     .map((m) => ({ ...m, creator: pub(userById(m.creator_id)), taker: m.taker_id ? pub(userById(m.taker_id)) : null })),
   mission_create: (ctx, { text, reward }) => {
     const d = dayKey();
-    ensure(ctx.me.mission_day !== d, 'Une mission par jour.');
+    ensure(ctx.me.mission_day !== d, 'Une mission par jour : reviens demain.');
     text = String(text || '').trim(); ensure(text.length >= 3, 'Décris la mission.');
     reward = clampInt(reward, 0, MISSION_MAX); ensure(reward >= 10, `Récompense entre 10 et ${MISSION_MAX.toLocaleString('fr-FR')}.`);
     ctx.me.mission_day = d;
@@ -795,8 +817,13 @@ const H = {
     return m;
   },
   mission_complete: (ctx, { id }) => {
-    const m = DB.missions.find((x) => x.id === id); ensure(m && m.status === 'taken' && m.taker_id === ctx.me.id, 'Impossible.');
-    m.status = 'done'; m.done_at = nowIso();
+    // plus besoin de prendre la mission : le premier qui dit « C'est fait » la soumet au créateur
+    const m = DB.missions.find((x) => x.id === id);
+    ensure(m && (m.status === 'open' || (m.status === 'taken' && m.taker_id === ctx.me.id)), 'Quelqu’un l’a déjà faite : attends la réponse du créateur.');
+    ensure(m.creator_id !== ctx.me.id, 'C’est ta propre mission.');
+    ensure(!m.banned.includes(ctx.me.id), 'Le créateur a déjà refusé ta réalisation.');
+    m.status = 'done'; m.taker_id = ctx.me.id; m.taken_at = m.taken_at || nowIso(); m.done_at = nowIso();
+    notify(m.creator_id, 'mission', `${ctx.me.pseudo} a terminé ta mission : à toi de valider.`, '#/missions');
     return m;
   },
   mission_validate: (ctx, { id, ok }) => {
@@ -805,8 +832,9 @@ const H = {
     m.status = 'validated'; m.validated_at = nowIso();
     const t = userById(m.taker_id);
     // payé par la maison : 5 000 Pomels par jour au plus pour qui réalise les missions
-    credit(t, houseCap(t, 'm_mission', m.reward, 5000), 'mission', `Mission accomplie : « ${m.text} »`);
-    credit(ctx.me, Math.floor(m.reward * 0.75), 'mission', 'Bonus créateur de mission');
+    credit(t, houseCap(t, 'm_quete', m.reward, 5000), 'mission', `Mission accomplie : « ${m.text} »`);
+    credit(ctx.me, houseCap(ctx.me, 'm_quete_bonus', Math.floor(m.reward / 2), 2500), 'mission', 'Bonus créateur de mission');
+    t.stats.quetes_done++;
     feed('mission', t, `a accompli la mission de ${ctx.me.pseudo}.`);
     return m;
   },

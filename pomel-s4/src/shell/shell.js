@@ -151,7 +151,7 @@ function updateBadges() {
   notifs = Object.fromEntries(Object.entries(notifs).map(([k, v]) => [k, NB_FEATURE[k] && !isOpen(NB_FEATURE[k]) ? 0 : v]));
   const per = { social: (notifs.quetes || 0) + (notifs.missions || 0) + (notifs.proverbe || 0) + (notifs.chat || 0), jouer: (notifs.pfc || 0) + (notifs.bp || 0) + (notifs.roulette || 0) + (notifs.carriere || 0), marche: notifs.marche || 0 };
   document.querySelectorAll('[data-nb]').forEach((el) => { const n = per[el.dataset.nb] || 0; el.textContent = n ? String(n) : ''; el.classList.toggle('on', n > 0); });
-  document.querySelectorAll('[data-sub-nb]').forEach((el) => { const n = notifs[el.dataset.subNb] || 0; el.textContent = n ? String(n) : ''; el.classList.toggle('on', n > 0); });
+  document.querySelectorAll('[data-sub-nb]').forEach((el) => { const n = el.dataset.subNb.split(',').reduce((t, k) => t + (notifs[k] || 0), 0); el.textContent = n ? String(n) : ''; el.classList.toggle('on', n > 0); });
   // Messages et notifications non lus : sur l'onglet du navigateur et sur l'icône de l'appli installée
   const unread = (notifs.chat || 0) + (notifs.inbox || 0);
   document.title = (unread ? `(${unread}) ` : '') + document.title.replace(/^\(\d+\) /, '');
@@ -187,8 +187,15 @@ function renderSubnav(name) {
   if (!r || r.u === 'accueil') { nav.classList.add('hidden'); el.innerHTML = ''; return; }
   nav.classList.remove('hidden');
   const pages = Object.entries(ROUTES).filter(([k, x]) => x.u === r.u && !x.hidden && routeAllowed(k) && (!lockedFeatureForRoute(k) || (seesAll() && k === name)));
-  const nbKey = { chat: 'chat', quetes: 'quetes', missions: 'missions', proverbe: 'proverbe', pfc: 'pfc', 'battle-pass': 'bp', roulette: 'roulette', carriere: 'carriere', 'marche-noir': 'marche' };
-  el.innerHTML = pages.map(([k, x]) => { const lock = lockedFeatureForRoute(k); return `<a class="subnav-link ${k === name ? 'on' : ''} ${lock ? 'locked' : ''}" href="#/${k}" ${k === name ? 'aria-current="page"' : ''}>${icon(lock ? 'lock' : x.icon)}<span>${lock ? 'Bientôt' : esc(x.label)}</span>${nbKey[k] && !lock ? `<span class="nbadge" data-sub-nb="${nbKey[k]}"></span>` : ''}</a>`; }).join('');
+  // badges : une page cachée (proverbe, quêtes) remonte sur l'onglet qui la porte
+  const nbKey = { chat: 'chat', fil: 'proverbe', missions: 'quetes,missions', pfc: 'pfc', 'battle-pass': 'bp', roulette: 'roulette', carriere: 'carriere', 'marche-noir': 'marche' };
+  const here = (k) => k === name || r.parent === k;
+  el.innerHTML = pages.map(([k, x]) => {
+    const lock = lockedFeatureForRoute(k);
+    const label = x.pair && ROUTES[x.pair] && !lockedFeatureForRoute(x.pair) && routeAllowed(x.pair) ? x.pairLabel : x.label;
+    return `<a class="subnav-link ${here(k) ? 'on' : ''} ${lock ? 'locked' : ''}" href="#/${k}" ${here(k) ? 'aria-current="page"' : ''}>${icon(lock ? 'lock' : x.icon)}<span>${lock ? 'Bientôt' : esc(label)}</span>${nbKey[k] && !lock ? `<span class="nbadge" data-sub-nb="${nbKey[k]}"></span>` : ''}</a>`;
+  }).join('');
+  nav.classList.toggle('few', pages.length <= 5); // 5 onglets ou moins : sur téléphone, ils tiennent tous à l'écran
   const on = el.querySelector('.on');
   if (on) el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2;
   subnavEdges();
