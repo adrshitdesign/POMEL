@@ -5682,7 +5682,7 @@ const PM_MAP_W = 800;
 const PM_MAP_H = 600;
 const PM_TILE = 16;
 const PM_ENCOUNTER_CHANCE = 0.12;
-const PM_STEP_COOLDOWN = 130;
+const PM_STEP_COOLDOWN = 165; // durée d'un pas (le glissement du joueur dure autant)
 
 // Personnages disponibles
 const PM_AVATARS = [
@@ -5844,13 +5844,13 @@ let _pmMapAvatar = 'red';
 let _pmPendingZoneEncounter = null;
 let _pmMapNeedsResume = false;
 
-const PM_MAP_FULL_W = 50;
-const PM_MAP_FULL_H = 38;
+const PM_MAP_FULL_W = 66;
+const PM_MAP_FULL_H = 50;
 
 // Région 2 — carte plus grande pour accueillir 6 zones (vs 4 en R1)
 // Disposition prévue : 3 zones en haut, 3 en bas, séparées par un chemin en croix
-const PM_MAP_R2_W = 70;
-const PM_MAP_R2_H = 48;
+const PM_MAP_R2_W = 92;
+const PM_MAP_R2_H = 64;
 
 // Carte courante : 'r1' ou 'r2'. Persisté côté player (player.currentMap).
 let _pmCurrentMap = 'r1';
@@ -5970,10 +5970,11 @@ function pmBuildMap() {
 
   // Zones d'herbes hautes
   const zoneDefs = [
-    { id: 'elementaire', startR: 2,    startC: 2,    rows: 14, cols: 20 },
-    { id: 'montagne',    startR: 2,    startC: W-18, rows: 14, cols: 16 },
-    { id: 'lumiere',     startR: H-14, startC: 2,    rows: 12, cols: 20 },
-    { id: 'grotte',      startR: H-14, startC: W-18, rows: 12, cols: 16 },
+    // tailles proportionnelles à la carte (sur 50 × 38 : 14 × 20, 14 × 16, 12 × 20, 12 × 16)
+    { id: 'elementaire', startR: 2,                      startC: 2,                      rows: Math.round(H * 0.37), cols: Math.round(W * 0.4) },
+    { id: 'montagne',    startR: 2,                      startC: W - Math.round(W * 0.36), rows: Math.round(H * 0.37), cols: Math.round(W * 0.32) },
+    { id: 'lumiere',     startR: H - Math.round(H * 0.37), startC: 2,                      rows: Math.round(H * 0.32), cols: Math.round(W * 0.4) },
+    { id: 'grotte',      startR: H - Math.round(H * 0.37), startC: W - Math.round(W * 0.36), rows: Math.round(H * 0.32), cols: Math.round(W * 0.32) },
   ];
 
   for (const z of zoneDefs) {
@@ -6272,8 +6273,14 @@ function pmRenderMap() {
   // Map active (R1 ou R2)
   const M = pmGetActiveMapData();
 
-  _pmMapViewX = Math.max(0, Math.min(M.W - viewCols + 1, _pmMapPlayer.c - Math.floor(viewCols / 2)));
-  _pmMapViewY = Math.max(0, Math.min(M.H - viewRows + 1, _pmMapPlayer.r - Math.floor(viewRows / 2)));
+  // Caméra continue : elle suit la position interpolée du joueur (au pixel près, plus de saut de case en case)
+  const PP = pmPlayerPos(), vwT = canvas.width / K / T, vhT = canvas.height / K / T;
+  const camX = Math.max(0, Math.min(M.W - vwT, PP.c + 0.5 - vwT / 2)), camY = Math.max(0, Math.min(M.H - vhT, PP.r + 0.5 - vhT / 2));
+  _pmMapViewX = Math.floor(camX);
+  _pmMapViewY = Math.floor(camY);
+  const camOX = Math.round((camX - _pmMapViewX) * T * K) / K, camOY = Math.round((camY - _pmMapViewY) * T * K) / K;
+  window.PM_CAM = { ox: camOX, oy: camOY };
+  ctx.setTransform(K, 0, 0, K, -camOX * K, -camOY * K);
 
   ctx.imageSmoothingEnabled = !!HD;
   if (HD) PMHD.begin(_pmMapViewX, _pmMapViewY, viewCols, viewRows);
@@ -6298,15 +6305,17 @@ function pmRenderMap() {
         else {
           PMHD.floor(ctx, px, py, gcol, mr, mc);
           if (cell === 1) PMHD.tuft(ctx, px, py, zDef ? zDef.grass2 : GBA.grassLight, zDef ? zDef.grass1 : GBA.grassDark, mr, mc, hdNow);
-          else if (cell === 8) { if (!(window.pmDecoAt && pmDecoAt(M.mapId, mr, mc) === 'streetlamp')) PMHD.tree(ctx, px, py, 'oak', mr, mc); } // lampadaire : dessiné par pommon-s4
+          else if (cell === 8) { if (!(window.pmDecoAt && pmDecoAt(M.mapId, mr, mc))) PMHD.tree(ctx, px, py, 'oak', mr, mc); } // une case décorée (rocher, lampadaire, fontaine…) est dessinée par pommon-s4 // lampadaire : dessiné par pommon-s4
           else if (cell === 9) PMHD.flower(ctx, px, py, null, mr, mc);
           else if (cell === 13) PMHD.sign(ctx, px, py);
           else if (cell === 14) {
             { const e = { n: pj(mr - 1, mc), s: pj(mr + 1, mc), w: pj(mr, mc - 1), o: pj(mr, mc + 1) }; if (e.n || e.s || e.w || e.o) PMHD.path(ctx, px, py, mr, mc, e, gcol); else PMHD.floor(ctx, px, py, gcol, mr, mc); }
             const sd = (mr * 13 + mc * 7) % 3;
-            PMHD.person(ctx, px, py, { shirt: ['#5B8FD6', '#E0709A', '#6FC07A'][sd], hair: ['#4A3020', '#2A2A3A', '#8A5A2A'][sd] }, 1, 0, hdNow);
-            const pu = Math.abs(Math.sin(hdNow / 600));
-            ctx.fillStyle = `rgba(255,240,100,${0.55 + pu * 0.45})`; ctx.beginPath(); ctx.arc(px + 13, py + 1, 1.6, 0, 7); ctx.fill();
+            PMHD.later(py + 1, () => {
+              PMHD.person(ctx, px, py, { shirt: ['#5B8FD6', '#E0709A', '#6FC07A'][sd], hair: ['#4A3020', '#2A2A3A', '#8A5A2A'][sd] }, 1, 0, hdNow);
+              const pu = Math.abs(Math.sin(hdNow / 600));
+              ctx.fillStyle = `rgba(255,240,100,${0.55 + pu * 0.45})`; ctx.beginPath(); ctx.arc(px + 13, py + 1, 1.6, 0, 7); ctx.fill();
+            });
           }
         }
         continue;
@@ -6562,8 +6571,8 @@ function pmRenderMap() {
   }
 
   // Player sprite — GBA style
-  const ppx = (_pmMapPlayer.c - _pmMapViewX) * T;
-  const ppy = (_pmMapPlayer.r - _pmMapViewY) * T;
+  const ppx = Math.round((PP.c - _pmMapViewX) * T * K) / K;
+  const ppy = Math.round((PP.r - _pmMapViewY) * T * K) / K;
   const av = PM_AVATARS.find(a => a.id === _pmMapAvatar) || PM_AVATARS[0];
   const walkFrame = Math.floor(Date.now() / 200) % 2;
 
@@ -6620,6 +6629,14 @@ function pmRenderMap() {
 }
 
 // ── Mouvement & interactions ──
+// Position affichée du joueur : glisse d'une case à l'autre pendant PM_STEP_COOLDOWN ms
+function pmPlayerPos() {
+  const P = _pmMapPlayer, tw = window.PM_TW;
+  if (!tw) return { r: P.r, c: P.c };
+  const k = Math.min(1, (Date.now() - tw.t0) / PM_STEP_COOLDOWN);
+  if (k >= 1 || Math.abs(tw.fr - P.r) + Math.abs(tw.fc - P.c) !== 1) return { r: P.r, c: P.c };
+  return { r: tw.fr + (P.r - tw.fr) * k, c: tw.fc + (P.c - tw.fc) * k, k };
+}
 function pmMapTryMove(dr, dc) {
   window.PM_FACE = dr < 0 ? 0 : dr > 0 ? 1 : dc < 0 ? 2 : 3;
   const now = Date.now();
@@ -6645,6 +6662,7 @@ function pmMapTryMove(dr, dc) {
   }
   if (cell === 2 || cell === 6 || cell === 8) return; // mur, eau, arbre
 
+  window.PM_TW = { fr: _pmMapPlayer.r, fc: _pmMapPlayer.c, t0: now };
   _pmMapPlayer.r = nr;
   _pmMapPlayer.c = nc;
 
@@ -6660,7 +6678,7 @@ function pmMapTryMove(dr, dc) {
 
   if (cell === 1) {
     const zone = pmGetZoneAt(nr, nc);
-    if (zone && Math.random() < PM_ENCOUNTER_CHANCE) {
+    if (zone && !window.PM_NO_ENC && Math.random() < PM_ENCOUNTER_CHANCE) {
       _pmPendingZoneEncounter = zone;
       pmStopMap();
       pmGoTo('wild');
@@ -6677,7 +6695,7 @@ function pmMapTryMove(dr, dc) {
 function pmTryEnterR2() {
   const player = pmGetPlayer();
   const badgeCount = (player.badges || []).length;
-  if (badgeCount < PM_R2_UNLOCK_BADGES) {
+  if (badgeCount < PM_R2_UNLOCK_BADGES && !window.PM_TEST_ALL) { // version de test : tout est ouvert
     pmShowR2LockedModal(badgeCount);
     return;
   }

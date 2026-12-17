@@ -74,7 +74,7 @@ function installCompat() {
 
 const script = (file) => new Promise((resolve, reject) => {
   const s = document.createElement('script');
-  s.src = new URL('legacy/' + file, document.baseURI).href;
+  s.src = new URL('legacy/' + file + '?v=' + __LEGACY_V__, document.baseURI).href; // ?v= : nouvelle version = nouveau téléchargement
   s.onload = () => resolve();
   s.onerror = reject;
   document.body.appendChild(s);
@@ -82,7 +82,7 @@ const script = (file) => new Promise((resolve, reject) => {
 // Le jeu de la S3, puis l'extension S4 (Région 3, histoire, légendaires)
 function loadScript() {
   if (loaded) return loaded;
-  loaded = script('pommon.js').then(() => script('pommon-s4.js'));
+  loaded = script('pommon.js').then(() => script('pommon-hd.js')).then(() => script('pommon-maps.js')).then(() => script('pommon-s4.js')).then(() => script('pommon-int.js'));
   return loaded;
 }
 
@@ -95,6 +95,7 @@ export default {
     </div>`;
     installCompat();
     window.PM_FEATURES = { r3: isOpen('pokepom_r3'), legendaires: isOpen('legendaires') };
+    if (import.meta.env.VITE_TEST_ALL === '1' && !import.meta.env.VITE_SUPABASE_URL) window.PM_TEST_ALL = true; // version de test : régions et passages ouverts
     const stopSkin = startPokepomSkin();
     const off = (await import('../lib/ui.js')).bus.on('me', (m) => { if (window.state) window.state.balance = m.balance; });
     try {

@@ -1,6 +1,6 @@
 // Pomel : cache léger pour une ouverture rapide et un minimum hors ligne.
 // Les fichiers de l'appli (hachés par Vite) sont servis depuis le cache ; la page et l'API passent toujours par le réseau.
-const CACHE = 'pomel-s4-v1';
+const CACHE = 'pomel-s4-v2'; // v2 : les fichiers PokePom ont maintenant une version dans leur adresse
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './favicon.svg', './manifest.webmanifest']).catch(() => {}))); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
