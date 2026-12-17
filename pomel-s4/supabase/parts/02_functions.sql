@@ -95,7 +95,7 @@ begin
   select earn_day into e from profiles where id = u for update;
   if coalesce(e ->> 'day', '') <> _day()::text then e := jsonb_build_object('day', _day()::text); end if;
   select g.cap into cap from games g where g.id = p_game;
-  cap := coalesce(cap, case when p_game = 'pokepom' then 5000 else 3000 end);
+  cap := coalesce(cap, case when p_game in ('pokepom', 'carriere') then 5000 else 3000 end); -- Carrière : 5 000 par jour, classée et libre confondues
   mult := greatest(0.1, least(3, coalesce((eco ->> 'gain')::numeric, 1)));
   if _double(p_game) then mult := mult * 2; cap := cap * 2; end if;
   p_amount := round(p_amount * mult);
@@ -159,7 +159,7 @@ create or replace function _bp_threshold(g text, palier int) returns int languag
     when 'tetris' then 3 + round(greatest(1, palier) * 0.35)::int
     when 'g2048' then 800 + greatest(1, palier) * 160
     when 'flappy' then 4 + round(greatest(1, palier) * 0.4)::int
-    when 'rer' then 60 + round(greatest(1, palier) * 3)::int
+    when 'rer' then 20 + round(greatest(1, palier) * 1.6)::int -- déc. 2026 : 22 au départ, 100 au palier 50, 180 au palier 100
     else 10 end
 $$;
 create or replace function _bp_game(u uuid, d date, n int) returns text language sql immutable as $$
@@ -485,7 +485,7 @@ create or replace function _shop_deals(d date) returns text[] language sql stabl
   select coalesce(array_agg(id order by k), '{}') from (
     select id, k from (
       select id, md5(id || d::text) k, row_number() over (partition by type order by md5(id || d::text)) rn
-      from catalog where not hidden and bp is null and req is null and req_game is null and type in ('title', 'name', 'banner', 'frame', 'badge') and price between 3000 and 200000
+      from catalog where not hidden and bp is null and req is null and req_game is null and until is null and type in ('title', 'name', 'banner', 'frame', 'badge') and price between 3000 and 200000
     ) x where rn = 1 order by k limit 3) y
 $$;
 create or replace function shop_deals() returns jsonb language plpgsql security definer set search_path = public as $$
@@ -501,7 +501,7 @@ begin
   perform _live();
   perform 1 from profiles where id = u for update;
   if exists (select 1 from tx where user_id = u and label = 'Colis mystère' and (at at time zone 'Europe/Paris')::date = _day()) then perform _err('Un colis mystère par jour : reviens demain.'); end if;
-  select * into it from catalog c where not c.hidden and c.bp is null and c.req is null and c.req_game is null and c.type in ('title', 'name', 'banner', 'frame', 'badge')
+  select * into it from catalog c where not c.hidden and c.bp is null and c.req is null and c.req_game is null and c.until is null and c.type in ('title', 'name', 'banner', 'frame', 'badge')
     and c.price between 3000 and 25000 and not exists (select 1 from profiles where id = u and owned @> jsonb_build_array(c.id)) order by random() limit 1;
   if it.id is null then perform _err('Tu as déjà tout ce que le colis peut contenir. Bravo !'); end if;
   perform _credit(u, -7500, 'shop', 'Colis mystère');
@@ -515,6 +515,7 @@ begin
   perform _live();
   select * into it from catalog where id = p_id;
   if it.id is null or it.hidden then perform _err('Objet introuvable.'); end if;
+  if it.until is not null and _day() > it.until then perform _err('Édition limitée terminée : cet objet n’est plus en vente.'); end if;
   if exists (select 1 from profiles where id = u and owned @> jsonb_build_array(p_id)) then perform _err('Tu possèdes déjà cet objet.'); end if;
   if it.type = 'car' then perform _need('drive'); end if;
   if it.req is not null and not exists (select 1 from profiles where id = u and owned @> jsonb_build_array(it.req)) then
@@ -1807,10 +1808,16 @@ begin
     'mine', case when mine.id is null then null else to_jsonb(mine) end,
     'count', (select count(*) from carriere_runs where day = _day() and ranked),
     'registry', (select carriere_reg from profiles where id = u),
-    'top', (select coalesce(jsonb_agg(_run_view(r) order by r.score desc), '[]') from (select * from carriere_runs where day = _day() and ranked order by score desc limit 10) r));
+    'top', (select coalesce(jsonb_agg(_run_view(r) order by r.score desc), '[]') from (select * from carriere_runs where day = _day() and ranked order by score desc limit 10) r),
+    -- Mode libre (déc. 2026) : meilleur score de chacun cette semaine, et le tien
+    'free_cap', 1000,
+    'free_best', (select max(score) from carriere_runs where user_id = u and not ranked and day >= date_trunc('week', _day())::date),
+    'free_top', (select coalesce(jsonb_agg(_run_view(r) order by r.score desc), '[]') from (
+      select distinct on (user_id) * from carriere_runs where not ranked and day >= date_trunc('week', _day())::date order by user_id, score desc) r
+      where r.score > 0 limit 10));
 end $$;
 create or replace function carriere_submit(p_ranked boolean, p_choices jsonb, p_result jsonb, p_flags jsonb default '[]', p_token uuid default null) returns jsonb language plpgsql security definer set search_path = public as $$
-declare u uuid := _uid(); bad text; reg jsonb; fin text := left(coalesce(p_result ->> 'fin', 'carriere'), 30); r carriere_runs; give bigint := 0; rk int; cnt int; b bigint; f jsonb;
+declare u uuid := _uid(); bad text; reg jsonb; fin text := left(coalesce(p_result ->> 'fin', 'carriere'), 30); r carriere_runs; give bigint := 0; rk int; cnt int; b bigint; f jsonb; ref jsonb; mine jsonb; free_ok boolean := false; capped boolean := false;
 begin
   perform _need('carriere');
   -- Parties libres (non classées) : 40 par jour au plus, pour ne pas remplir la base
@@ -1836,6 +1843,24 @@ begin
       insert into cheat_flags (user_id, game, score, reason) values (u, 'carriere', (p_result ->> 'score')::int, 'fiche incohérente');
       return jsonb_build_object('error', 'Fiche de carrière incohérente : elle n’a pas été classée.');
     end if;
+    -- Dossier du jour : tout le monde part avec les mêmes 4 choix.
+    select coalesce(jsonb_agg(x order by x ->> 'ev'), '[]') into mine from jsonb_array_elements(coalesce(p_choices, '[]')) x where x ->> 'ev' like 'creation:%';
+    -- (la référence du jour est gardée dans meta : la première carrière classée envoyée la fixe)
+    select value into ref from meta where key = 'carriere_dossier' for update;
+    if ref is null or ref ->> 'day' is distinct from _day()::text then
+      insert into meta (key, value) values ('carriere_dossier', jsonb_build_object('day', _day()::text, 'choices', mine))
+        on conflict (key) do update set value = excluded.value;
+      ref := jsonb_build_object('choices', mine);
+    end if;
+    ref := ref -> 'choices';
+    if jsonb_array_length(mine) = 0 or mine <> ref then
+      insert into cheat_flags (user_id, game, score, reason) values (u, 'carriere', (p_result ->> 'score')::int, 'dossier du jour différent');
+      return jsonb_build_object('error', 'Ton dossier d’embauche ne correspond pas à celui du jour : recharge la page.');
+    end if;
+  elsif p_token is not null then
+    -- Mode libre : la partie doit être réelle (jeton, 30 s au moins) et cohérente pour rapporter des Pomels
+    bad := _session_check(u, 'carriere', p_token, coalesce((p_result ->> 'score')::int, 0), 30);
+    free_ok := bad is null and coalesce((p_result ->> 'score')::int, 0) <= 200 + 150 * jsonb_array_length(coalesce(p_choices, '[]'));
   end if;
   insert into carriere_runs (user_id, day, ranked, choices, score, fin, fin_label, note, years, service, salary, poste)
   values (u, _day(), coalesce(p_ranked, false), coalesce((select jsonb_agg(x) from (select x from jsonb_array_elements(coalesce(p_choices, '[]')) x limit 40) y), '[]'),
@@ -1849,10 +1874,20 @@ begin
     update carriere_runs set reward = give where id = r.id returning * into r;
     perform _feed('carriere', u, 'a fini sa carrière du jour : ' || coalesce(nullif(r.fin_label, ''), '—') || ' (' || r.score || ' pts).');
     select count(*) + 1 into rk from carriere_runs where day = _day() and ranked and score > r.score;
+  elsif free_ok then
+    -- 1 Pomel pour 4 points, 1 000 par jour au plus en mode libre
+    -- dans le plafond Carrière de 5 000 par jour (partagé avec la classée), dont 1 000 au plus en libre
+    give := _earn_today(u, 'carriere', least(r.score / 4, greatest(0, 1000 - coalesce(((select earn_day from profiles where id = u) ->> 'm_carr_libre')::bigint, 0))));
+    perform _house_cap(u, 'm_carr_libre', give, 1000);
+    capped := give < r.score / 4;
+    if give > 0 then perform _credit(u, give, 'carriere', 'Carrière libre — ' || coalesce(nullif(r.fin_label, ''), 'fiche de sortie')); end if;
+    update carriere_runs set reward = give where id = r.id returning * into r;
   end if;
   select count(*) into cnt from carriere_runs where day = _day() and ranked;
   select balance into b from profiles where id = u;
-  return jsonb_build_object('run', to_jsonb(r), 'rank', rk, 'count', cnt, 'balance', b, 'registry', reg);
+  return jsonb_build_object('run', to_jsonb(r), 'rank', rk, 'count', cnt, 'balance', b, 'registry', reg, 'capped', capped,
+    'free_rank', case when not r.ranked then (select count(*) + 1 from (select user_id, max(score) m from carriere_runs where not ranked and day >= date_trunc('week', _day())::date and user_id <> u group by user_id) x
+      where x.m > (select max(score) from carriere_runs where user_id = u and not ranked and day >= date_trunc('week', _day())::date)) end);
 end $$;
 create or replace function carriere_stats(p_day date default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare d date := coalesce(p_day, _day()); ev jsonb := '{}'; r record;

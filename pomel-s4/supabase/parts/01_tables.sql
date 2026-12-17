@@ -175,6 +175,7 @@ create table if not exists games (id text primary key, name text not null, unit 
 alter table catalog add column if not exists req text;
 alter table catalog add column if not exists req_game text;
 alter table catalog add column if not exists req_score bigint;
+alter table catalog add column if not exists until date; -- édition limitée : plus en vente après ce jour
 alter table games add column if not exists time_base int;
 alter table games add column if not exists max_score bigint;
 alter table games add column if not exists feature text;

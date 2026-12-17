@@ -27,7 +27,23 @@ export function scoreCarriere(S) {
   return { score: Math.round(base * (DIFF_MULT[svc.difficulte] || 1)), note, annees };
 }
 
-export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEnd, stats = null }) {
+// Dossier du jour (déc. 2026) : en carrière classée, les 4 choix de départ (service, domicile, tempérament,
+// rapport au logiciel) sont tirés de la graine du jour. Tout le monde part avec les mêmes stats.
+// Jamais un service verrouillé (Direction), et le domicile respecte le budget du service tiré.
+export function dossierDuJour(seed) {
+  const r = seeded(`${seed}|dossier`);
+  const out = []; let salaire = 0;
+  for (const q of CREATION) {
+    const ok = q.options.map((o, i) => [o, i]).filter(([o]) => (q.cle === 'service' ? !SERVICES[o.valeur].verrou : !(o.coutMin && salaire < o.coutMin)));
+    const [o, i] = ok[Math.floor(r() * ok.length)];
+    if (q.cle === 'service') salaire = SERVICES[o.valeur].echelons[0].salaire;
+    salaire += o.salaire || 0;
+    out.push({ cle: q.cle, champ: q.champ, i, label: q.cle === 'service' ? SERVICES[o.valeur].nom : String(o.label).split(' — ')[0], note: q.cle === 'service' ? `${SERVICES[o.valeur].difficulte} · score ×${DIFF_MULT[SERVICES[o.valeur].difficulte] || 1}` : (String(o.label).split(' — ')[1] || '') });
+  }
+  return out;
+}
+
+export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEnd, stats = null, preset = null }) {
   const R = (tag) => seeded(`${seed}|${tag}`);
   let S = nouvelEtat(), etapeCreation = 0, verrou = false, deltas = {};
   const choices = [];
@@ -143,7 +159,28 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
   }
 
   // ── Création ──
+  function choisir(q, idx) {
+    const o = q.options[idx];
+    S[q.cle] = o.valeur !== undefined ? o.valeur : o.label;
+    if (q.cle === 'service') S.salaire = echelons()[0].salaire;
+    if (o.rer !== undefined) S.rerFacteur = o.rer;
+    appliquer(o.eff, o.salaire || 0);
+    choices.push({ ev: 'creation:' + q.cle, i: idx });
+  }
+  // Carrière classée : dossier imposé, le même pour tout le monde
+  function ecranDossier() {
+    preset.forEach((d, k) => choisir(CREATION[k], d.i));
+    etapeCreation = CREATION.length;
+    rendreEtat();
+    $('[data-ref]').textContent = `DOSSIER ${S.matricule}`;
+    $('[data-ex]').textContent = 'DOSSIER DU JOUR · CLASSÉE';
+    $('[data-corps]').innerHTML = `<span class="mono xsmall">DOSSIER DU JOUR · LE MÊME POUR TOUT L’ÉTAGE</span><h3 class="h3"><b>Ton profil d’embauche</b></h3>
+      <p class="lead" style="margin:0">Aujourd’hui, tout le monde entre avec ce dossier et les mêmes stats. Seuls tes choix pendant la carrière feront la différence.</p>
+      <div class="cr-dossier">${preset.map((d) => `<div class="cr-motif"><span class="t">${esc(d.champ)}</span><div><b>${esc(d.label)}</b>${d.note ? `<br><span class="mono xsmall">${esc(d.note)}</span>` : ''}</div></div>`).join('')}</div>`;
+    bouton('Commencer la carrière', () => demarrer());
+  }
   function ecranCreation() {
+    if (preset && etapeCreation === 0) return ecranDossier();
     if (etapeCreation >= CREATION.length) return demarrer();
     const q = CREATION[etapeCreation];
     $('[data-ref]').textContent = `DOSSIER ${S.matricule}`;
@@ -161,12 +198,7 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
     verrou = false;
     $('[data-corps]').querySelectorAll('.cr-opt').forEach((b) => (b.onclick = () => {
       if (verrou) return; verrou = true;
-      const o = q.options[+b.dataset.i];
-      S[q.cle] = o.valeur !== undefined ? o.valeur : o.label;
-      if (q.cle === 'service') S.salaire = echelons()[0].salaire;
-      if (o.rer !== undefined) S.rerFacteur = o.rer;
-      appliquer(o.eff, o.salaire || 0);
-      choices.push({ ev: 'creation:' + q.cle, i: +b.dataset.i });
+      choisir(q, +b.dataset.i);
       b.classList.add('chosen');
       etapeCreation++;
       setTimeout(ecranCreation, 230);

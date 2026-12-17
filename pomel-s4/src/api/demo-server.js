@@ -5,7 +5,7 @@
 // ═══════════════════════════════════════════════════════════
 import {
   SHOP_BY_ID, GROUP_SHOP_BY_ID, ROULETTE_PRIZES, STREAK_REWARDS, GIFT_MAX, GAMES, gameReward, WEEKLY_PRIZES, WEEKLY_CONSOLATION,
-  BP_GAMES, bpThreshold, BP_REWARD, BP_REROLL_COST, PFC_WINS, PFC_REWARD, QUETE_MAX, MISSION_MAX, BET_ODDS, S3_LINK_REWARD, s3TitlesFor, SHOP, bpThemeFor, scoreText, scoreLabel, GAME_ROUTE } from '../data/catalog.js';
+  BP_GAMES, bpThreshold, BP_REWARD, BP_REROLL_COST, PFC_WINS, PFC_REWARD, QUETE_MAX, MISSION_MAX, BET_ODDS, S3_LINK_REWARD, s3TitlesFor, SHOP, shopExpired, bpThemeFor, scoreText, scoreLabel, GAME_ROUTE } from '../data/catalog.js';
 import { STATIONS, EDGES, TEAMS, TEAM_IDS, ACTIONS_PER_DAY, MAX_STRENGTH, INCIDENTS, adjacency, LINES } from '../data/network.js';
 import { FEATURES, FEATURE_BY_ID, COLLECTIVE_EXCLUDED } from '../data/roadmap.js';
 import { rouletteOpenNow, rollPrize, dayKey, weekKey, daysBetween, seeded, bpGameFor } from './rules.js';
@@ -177,7 +177,7 @@ const eco = () => ({ gain: 1, shop: 1, daily_total: 0, ...(meta().eco || {}) });
 const isDouble = (game) => (DB.events || []).some((e) => e.kind === 'double' && Date.now() >= Date.parse(e.starts_at) && Date.now() <= Date.parse(e.ends_at) && (!e.game || e.game === game));
 function shopDeals() {
   const R = seeded('vitrine|' + dayKey()), seen = new Set();
-  const pool = SHOP.filter((i) => !i.hidden && !i.bp && !i.req && !i.reqGame && ['title', 'name', 'banner', 'frame', 'badge'].includes(i.type) && i.price >= 3000 && i.price <= 200000)
+  const pool = SHOP.filter((i) => !i.hidden && !i.bp && !i.req && !i.reqGame && !i.until && ['title', 'name', 'banner', 'frame', 'badge'].includes(i.type) && i.price >= 3000 && i.price <= 200000)
     .map((i) => ({ i, k: R() })).sort((a, b) => a.k - b.k);
   return pool.filter(({ i }) => !seen.has(i.type) && seen.add(i.type)).slice(0, 3).map(({ i }) => i.id);
 }
@@ -185,7 +185,7 @@ const shopPrice = (it) => Math.ceil((it.price * Math.min(5, Math.max(0.1, eco().
 function earnToday(u, game, amount) {
   const d = dayKey(), E = eco();
   if (!u.earn_day || u.earn_day.day !== d) u.earn_day = { day: d };
-  let cap = GAMES[game]?.cap ?? (game === 'pokepom' ? 5000 : 3000);
+  let cap = GAMES[game]?.cap ?? (game === 'pokepom' || game === 'carriere' ? 5000 : 3000);
   let mult = Math.min(3, Math.max(0.1, E.gain));
   if (isDouble(game)) { mult *= 2; cap *= 2; }
   amount = Math.round(amount * mult);
@@ -197,6 +197,8 @@ function earnToday(u, game, amount) {
   return give;
 }
 // Pomels « offerts par la maison » hors jeux (défis, quêtes, paris, Verger) : plafond par jour et par joueur
+// Lundi de la semaine en cours (AAAA-MM-JJ, heure de Paris)
+function weekStart() { const d = new Date(dayKey() + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); }
 function houseCap(u, key, amount, cap) {
   if (!(amount > 0)) return 0;
   const d = dayKey();
@@ -534,7 +536,7 @@ const H = {
   shop_mystery: (ctx) => {
     const u = ctx.me;
     ensure(!H.shop_deals(ctx).mystery_done, 'Un colis mystère par jour : reviens demain.');
-    const pool = SHOP.filter((i) => !i.hidden && !i.bp && !i.req && !i.reqGame && ['title', 'name', 'banner', 'frame', 'badge'].includes(i.type) && i.price >= 3000 && i.price <= 25000 && !u.owned.includes(i.id));
+    const pool = SHOP.filter((i) => !i.hidden && !i.bp && !i.req && !i.reqGame && !i.until && ['title', 'name', 'banner', 'frame', 'badge'].includes(i.type) && i.price >= 3000 && i.price <= 25000 && !u.owned.includes(i.id));
     ensure(pool.length, 'Tu as déjà tout ce que le colis peut contenir. Bravo !');
     const it = pool[Math.floor(Math.random() * pool.length)];
     credit(u, -7500, 'shop', 'Colis mystère');
@@ -545,6 +547,7 @@ const H = {
   shop_buy: (ctx, { id }) => {
     const u = ctx.me, it = SHOP_BY_ID[id];
     ensure(it && !it.hidden, 'Objet introuvable.');
+    ensure(!shopExpired(it), 'Édition limitée terminée : cet objet n’est plus en vente.');
     ensure(!u.owned.includes(id), 'Tu possèdes déjà cet objet.');
     if (it.type === 'car') need('drive');
     if (it.req) ensure(u.owned.includes(it.req), `Il te faut d’abord « ${SHOP_BY_ID[it.req]?.name || it.req} ».`);
@@ -1129,7 +1132,11 @@ const H = {
     const d = dayKey();
     const runs = DB.carriere.filter((r) => r.day === d && r.ranked);
     const mine = runs.find((r) => r.user_id === ctx.me.id) || null;
-    return { day: d, seed: 'carriere|' + d, played: !!mine, mine, count: runs.length, registry: ctx.me.carriere_reg || { parties: 0, fins: [], badges: [], debloques: [] }, top: runs.sort((a, b) => b.score - a.score).slice(0, 10).map((r) => ({ ...r, author: pub(userById(r.user_id)) })) };
+    // mode libre : meilleur score de chacun depuis lundi
+    const wk = weekStart(), best = {};
+    DB.carriere.filter((r) => !r.ranked && r.day >= wk && r.score > 0).forEach((r) => { if (!best[r.user_id] || r.score > best[r.user_id].score) best[r.user_id] = r; });
+    return { day: d, seed: 'carriere|' + d, played: !!mine, mine, count: runs.length, registry: ctx.me.carriere_reg || { parties: 0, fins: [], badges: [], debloques: [] }, top: runs.sort((a, b) => b.score - a.score).slice(0, 10).map((r) => ({ ...r, author: pub(userById(r.user_id)) })),
+      free_cap: 1000, free_best: best[ctx.me.id]?.score || null, free_top: Object.values(best).sort((a, b) => b.score - a.score).slice(0, 10).map((r) => ({ ...r, author: pub(userById(r.user_id)) })) };
   },
   carriere_submit: (ctx, { ranked, choices, result, flags, token }) => {
     const d = dayKey();
@@ -1147,14 +1154,29 @@ const H = {
       const bad = sessionCheck(ctx.me, 'carriere', token, run.score, 30);
       if (bad) return { error: bad };
       if (run.score > 200 + 150 * run.choices.length) { flag(ctx.me, 'carriere', run.score, null, 'fiche incohérente'); return { error: 'Fiche de carrière incohérente : elle n’a pas été classée.' }; }
+      // dossier du jour : mêmes 4 choix de départ que la première carrière classée du jour
+      const cre = (cs) => JSON.stringify(cs.filter((c) => String(c.ev).startsWith('creation:')).map((c) => ({ ev: c.ev, i: c.i })).sort((a, b) => a.ev.localeCompare(b.ev)));
+      const M = meta(); if (!M.carriere_dossier || M.carriere_dossier.day !== d) M.carriere_dossier = { day: d, choices: cre(run.choices) };
+      if (cre(run.choices) === '[]' || M.carriere_dossier.choices !== cre(run.choices)) { flag(ctx.me, 'carriere', run.score, null, 'dossier du jour différent'); return { error: 'Ton dossier d’embauche ne correspond pas à celui du jour : recharge la page.' }; }
       const reward = earnToday(ctx.me, 'carriere', Math.round(run.score * 2));
       if (reward) credit(ctx.me, reward, 'carriere', `Carrière du jour — ${run.fin_label || 'fiche de sortie'}`);
       run.reward = reward;
       feed('carriere', ctx.me, `a fini sa carrière du jour : ${run.fin_label || '—'} (${run.score} pts).`);
     }
+    let capped = false;
+    if (!run.ranked && token && !sessionCheck(ctx.me, 'carriere', token, run.score, 30) && run.score <= 200 + 150 * run.choices.length) {
+      // mode libre : 1 Pomel pour 4 points, 1 000 par jour au plus
+      const want = Math.floor(run.score / 4), left = Math.max(0, 1000 - ((ctx.me.earn_day?.day === dayKey() && ctx.me.earn_day.m_carr_libre) || 0));
+      const give = earnToday(ctx.me, 'carriere', Math.min(want, left)); houseCap(ctx.me, 'm_carr_libre', give, 1000);
+      capped = give < want;
+      if (give) credit(ctx.me, give, 'carriere', `Carrière libre — ${run.fin_label || 'fiche de sortie'}`);
+      run.reward = give;
+    }
     DB.carriere.unshift(run); if (DB.carriere.length > 2000) DB.carriere.length = 2000;
     const runs = DB.carriere.filter((r) => r.day === d && r.ranked).sort((a, b) => b.score - a.score);
-    return { run, rank: run.ranked ? runs.findIndex((r) => r.id === run.id) + 1 : null, count: runs.length, balance: ctx.me.balance, registry: reg };
+    let free_rank = null;
+    if (!run.ranked) { const wk = weekStart(), best = {}; DB.carriere.filter((r) => !r.ranked && r.day >= wk).forEach((r) => { best[r.user_id] = Math.max(best[r.user_id] || 0, r.score); }); free_rank = 1 + Object.entries(best).filter(([id, sc]) => id !== ctx.me.id && sc > best[ctx.me.id]).length; }
+    return { run, rank: run.ranked ? runs.findIndex((r) => r.id === run.id) + 1 : null, count: runs.length, balance: ctx.me.balance, registry: reg, capped, free_rank };
   },
   carriere_stats: (ctx, { day }) => {
     const runs = DB.carriere.filter((r) => r.day === (day || dayKey()) && r.ranked);

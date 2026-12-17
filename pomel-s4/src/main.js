@@ -2,6 +2,9 @@ import './styles/base.css';
 import './styles/components.css';
 import './styles/shell.css';
 import './styles/pages.css';
+import './styles/cosmetics.css';
+import { setupAutoUpdate } from './lib/autoupdate.js';
+setupAutoUpdate(); // l'appli installée se met à jour toute seule (voir lib/autoupdate.js)
 import { initApi, api } from './api/index.js';
 import { store, refreshMe } from './lib/store.js';
 import { renderShell } from './shell/shell.js';

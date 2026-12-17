@@ -10,8 +10,8 @@ const j = (v) => `'${JSON.stringify(v).replace(/'/g, "''")}'::jsonb`;
 
 let data = `-- ═══ Données du catalogue (générées par scripts/build-sql.mjs) ═══
 truncate catalog, group_catalog, roulette_prizes, games, stations, edges, teams, incidents, features;
-insert into catalog (id, type, name, price, hidden, bp, req, req_game, req_score) values
-${SHOP.map((i) => `  (${q(i.id)}, ${q(i.type)}, ${q(i.name)}, ${i.price}, ${!!i.hidden}, ${i.bp ?? 'null'}, ${q(i.req || null)}, ${q(i.reqGame || null)}, ${i.reqScore ?? 'null'})`).join(',\n')};
+insert into catalog (id, type, name, price, hidden, bp, req, req_game, req_score, until) values
+${SHOP.map((i) => `  (${q(i.id)}, ${q(i.type)}, ${q(i.name)}, ${i.price}, ${!!i.hidden}, ${i.bp ?? 'null'}, ${q(i.req || null)}, ${q(i.reqGame || null)}, ${i.reqScore ?? 'null'}, ${i.until ? q(i.until) + '::date' : 'null'})`).join(',\n')};
 insert into group_catalog (id, cat, name, price) values
 ${GROUP_SHOP.map((i) => `  (${q(i.id)}, ${q(i.cat)}, ${q(i.name)}, ${i.price})`).join(',\n')};
 insert into roulette_prizes (idx, amount, weight) values

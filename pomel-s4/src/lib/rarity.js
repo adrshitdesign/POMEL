@@ -14,7 +14,7 @@ export const RARITIES = {
 
 export function rarityOf(it) {
   if (!it) return 'unique';
-  if (it.bp) return 'exclusif';
+  if (it.bp || it.until) return 'exclusif';
   const p = it.price || 0;
   return p <= 5000 ? 'commun' : p <= 30000 ? 'rare' : p <= 90000 ? 'epique' : 'legendaire';
 }

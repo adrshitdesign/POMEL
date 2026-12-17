@@ -1,10 +1,14 @@
 import { defineConfig } from 'vite';
 import { readFileSync } from 'node:fs';
 import { transform } from 'esbuild';
+import { createHash } from 'node:crypto';
 
 // PokePom (code de la S3) : source lisible dans legacy/, servie telle quelle
 // en dev et minifiée au build (≈ 570 Ko → 360 Ko, 140 → 90 Ko gzip).
-const LEGACY = ['pommon.js', 'pommon-hd.js', 'pommon-s4.js'];
+const LEGACY = ['pommon.js', 'pommon-hd.js', 'pommon-maps.js', 'pommon-s4.js', 'pommon-int.js'];
+// Empreinte des fichiers PokePom : ajoutée à leur adresse (?v=…) pour que le cache de l'appli
+// (service worker) recharge le jeu à chaque mise à jour au lieu de garder l'ancienne version.
+const LEGACY_V = createHash('md5').update(LEGACY.map((f) => readFileSync(new URL('./legacy/' + f, import.meta.url))).join('')).digest('hex').slice(0, 10);
 function legacyPokepom() {
   const src = (f) => new URL('./legacy/' + f, import.meta.url);
   return {
@@ -26,9 +30,14 @@ function legacyPokepom() {
   };
 }
 
+// Numéro de version de chaque build : écrit dans version.json, comparé par le site pour se mettre à jour tout seul
+const BUILD_ID = Date.now().toString(36);
+const versionFile = () => ({ name: 'pomel-version', generateBundle() { this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ v: BUILD_ID }) }); } });
+
 // base relative : le site marche aussi bien sur GitHub Pages (/<repo>/) qu'en local
 export default defineConfig({
   base: './',
-  plugins: [legacyPokepom()],
+  plugins: [legacyPokepom(), versionFile()],
+  define: { __LEGACY_V__: JSON.stringify(LEGACY_V), __BUILD_ID__: JSON.stringify(BUILD_ID) },
   build: { target: 'es2020', chunkSizeWarningLimit: 1500 },
 });

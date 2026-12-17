@@ -8,28 +8,34 @@ import { avatarHtml, nameHtml } from '../lib/people.js';
 
 export default {
   async mount(el) {
-    const { createCarriere, BADGES, FINS } = await import('../games/carriere/engine.js');
+    const { createCarriere, dossierDuJour, BADGES, FINS } = await import('../games/carriere/engine.js');
     const { EVENEMENTS } = await import('../games/carriere/data.js');
     let today = await api.call('carriere_today');
 
     const home = () => {
       const reg = today.registry;
+      const dossier = dossierDuJour(today.seed);
       el.innerHTML = `<div class="page">
         <section class="hero" style="align-items:flex-start">
           <div class="hero-text">
             <span class="eyebrow">Carrière · Évaluation annuelle</span>
             <h1 class="display">Six services.<br><b>Un seul RER.</b></h1>
-            <p class="lead">Tu entres chez ${'POMEL'} à 23 ans. Un choix par exercice, et rien n’est neutre. La carrière du jour a la même graine pour tout le monde : mêmes retards, mêmes tirages. Seuls tes choix font la différence.</p>
+            <p class="lead">Tu entres chez ${'POMEL'} à 23 ans. Un choix par exercice, et rien n’est neutre. La carrière du jour est la même pour tout le monde : même dossier d’embauche, mêmes retards, mêmes tirages. Seuls tes choix font la différence.</p>
+            <div class="cr-today"><span class="label">${icon('career')}Dossier du jour</span>${dossier.map((d) => `<span class="cr-chip"><em>${esc(d.champ)}</em>${esc(d.label)}</span>`).join('')}</div>
             <div class="row">
               ${today.played ? `<span class="tag leaf" style="height:46px;font-size:12px">Carrière du jour jouée · ${today.mine.score} pts</span>` : `<button class="btn btn-primary btn-lg" data-play="ranked">${icon('career')}Jouer la carrière du jour</button>`}
               <button class="btn btn-ghost btn-lg" data-play="free">Mode libre</button>
             </div>
-            <p class="hint">Score = note × 2 + ancienneté × 6 + échelon × 25 + bonus de fin + 3 par ligne au palmarès, multiplié par la difficulté du service (×1 à ×1,7).</p>
+            <p class="hint">Score = note × 2 + ancienneté × 6 + échelon × 25 + bonus de fin + 3 par ligne au palmarès, multiplié par la difficulté du service (×1 à ×1,7).<br>Carrière du jour : 2 Pomels par point. Mode libre : tu choisis ton dossier, 1 Pomel pour 4 points (${nf(today.free_cap || 1000)} par jour au plus) et un classement de la semaine à part. Plafond Carrière : 5 000 Pomels par jour, classée et libre confondues.</p>
           </div>
           <div class="hero-fruit" style="align-items:stretch">
             <div class="card" style="width:100%">
               <div class="row-between"><span class="label">Classement du jour · ${today.count} joueur${today.count > 1 ? 's' : ''}</span><a class="btn btn-quiet btn-sm" href="#/classements/carriere">Semaine</a></div>
               <ol class="list" style="border:0;background:transparent">${today.top.map((r, i) => `<li class="${r.user_id === store.me.id ? 'me' : ''}" style="padding:10px 4px"><span class="rank r${i + 1}">${i + 1}</span>${avatarHtml(r.author, 'sm')}<span class="li-main">${nameHtml(r.author)}<span class="muted xsmall">${esc(r.fin_label || '')} · ${r.years} ans</span></span><b class="tnum">${r.score}</b></li>`).join('') || '<li class="muted small">Personne n’a encore joué aujourd’hui.</li>'}</ol>
+            </div>
+            <div class="card" style="width:100%">
+              <div class="row-between"><span class="label">Mode libre · records de la semaine</span>${today.free_best ? `<span class="tag">Ton record : ${today.free_best}</span>` : ''}</div>
+              <ol class="list" style="border:0;background:transparent">${(today.free_top || []).map((r, i) => `<li class="${r.user_id === store.me.id ? 'me' : ''}" style="padding:10px 4px"><span class="rank r${i + 1}">${i + 1}</span>${avatarHtml(r.author, 'sm')}<span class="li-main">${nameHtml(r.author)}<span class="muted xsmall">${esc(r.fin_label || '')} · ${r.years} ans</span></span><b class="tnum">${r.score}</b></li>`).join('') || '<li class="muted small">Aucune carrière libre cette semaine.</li>'}</ol>
             </div>
           </div>
         </section>
@@ -50,19 +56,19 @@ export default {
 
     const play = (ranked) => {
       let token = null;
-      if (ranked) api.call('game_start', { game: 'carriere' }).then((r) => { token = r.token; }).catch(() => {});
+      api.call('game_start', { game: 'carriere' }).then((r) => { token = r.token; }).catch(() => {});
       el.innerHTML = `<div class="page" style="gap:24px;max-width:960px"><div class="row-between"><span class="eyebrow">${ranked ? 'Carrière du jour · classée' : 'Mode libre'}</span>${ranked ? '' : '<button class="btn btn-quiet btn-sm" data-quit>Abandonner</button>'}</div><div data-game></div></div>`;
       el.querySelector('[data-quit]')?.addEventListener('click', home);
       const seed = ranked ? today.seed : `libre|${Date.now()}|${Math.random()}`;
       createCarriere(el.querySelector('[data-game]'), {
-        seed, pseudo: store.me.pseudo, ranked, registry: today.registry,
+        seed, pseudo: store.me.pseudo, ranked, registry: today.registry, preset: ranked ? dossierDuJour(today.seed) : null,
         onEnd: async ({ result, choices, journal, flags, el: after }) => {
           after.innerHTML = '<span class="mono xsmall">ENREGISTREMENT…</span>';
           const r = await act('carriere_submit', { ranked, choices, result, flags, token }).catch(() => null);
           today = await api.call('carriere_today');
           if (!r) { after.innerHTML = '<span class="mono xsmall">Score non enregistré.</span>'; return; }
           if (r.error) { after.innerHTML = `<span class="mono xsmall">${esc(r.error)}</span>`; return; }
-          if (r.run.reward) { toastGain(r.run.reward, 'Carrière du jour'); zestBurst(); }
+          if (r.run.reward) { toastGain(r.run.reward, ranked ? 'Carrière du jour' : 'Carrière libre'); if (ranked) zestBurst(); }
           let statsHtml = '';
           if (ranked) {
             const st = await api.call('carriere_stats', {}).catch(() => null);
@@ -77,7 +83,7 @@ export default {
                 <div class="cr-relations">${st.exits.map((x) => `<span>${esc(x.pseudo || '?')} · ${esc(x.fin_label || x.fin)} · ${x.years} ans</span>`).join('')}</div>`;
             } else statsHtml = '<p class="mono xsmall">Les statistiques de l’étage s’afficheront dès que d’autres collègues auront joué la graine du jour.</p>';
           }
-          after.innerHTML = `${ranked ? `<div class="cr-stats"><div class="cr-stat"><span class="mono xsmall">RANG DU JOUR</span><b style="font-size:30px">${r.rank}<span style="opacity:.4;font-weight:300">/${r.count}</span></b></div><div class="cr-stat"><span class="mono xsmall">GAIN</span><b style="font-size:30px">+${nf(r.run.reward || 0)}</b></div></div>` : ''}
+          after.innerHTML = `${!ranked ? `<div class="cr-stats"><div class="cr-stat"><span class="mono xsmall">GAIN</span><b style="font-size:30px">+${nf(r.run.reward || 0)}</b></div><div class="cr-stat"><span class="mono xsmall">RECORD LIBRE</span><b style="font-size:30px">${today.free_best || r.run.score}</b></div>${r.free_rank ? `<div class="cr-stat"><span class="mono xsmall">SEMAINE</span><b style="font-size:30px">${r.free_rank}<span style="opacity:.4;font-weight:300">e</span></b></div>` : ''}</div>${r.capped ? '<p class="mono xsmall">Plafond du jour atteint en mode libre : le score compte quand même pour le classement.</p>' : ''}` : ''}${ranked ? `<div class="cr-stats"><div class="cr-stat"><span class="mono xsmall">RANG DU JOUR</span><b style="font-size:30px">${r.rank}<span style="opacity:.4;font-weight:300">/${r.count}</span></b></div><div class="cr-stat"><span class="mono xsmall">GAIN</span><b style="font-size:30px">+${nf(r.run.reward || 0)}</b></div></div>` : ''}
             ${statsHtml}
             <div class="row"><button class="btn btn-lg" style="background:#0D1712;color:#F6EBD3" data-back>Retour au registre</button><button class="btn btn-lg btn-ghost" style="color:#0D1712;border-color:rgba(13,23,18,.3)" data-again>Rejouer en mode libre</button><button class="btn btn-lg btn-ghost" style="color:#0D1712;border-color:rgba(13,23,18,.3)" data-copy>${icon('copy')}Copier ma carrière</button></div>`;
           after.querySelector('[data-back]').onclick = home;

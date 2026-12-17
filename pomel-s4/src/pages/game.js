@@ -106,10 +106,15 @@ export default {
         $('[data-ot]').innerHTML = E.overTitle ? E.overTitle(score) : (G.timeBase ? `<b>${fmt(score)}</b>` : `<b>${nf(score)}</b> ${esc(G.unit)}`);
         $('[data-os]').textContent = 'Envoi du score…';
         $('[data-start]').innerHTML = `${icon('refresh')}Rejouer`;
+        // Chaque partie garde SON jeton. Avant (déc. 2026), un « Rejouer » pendant l'envoi du score
+        // effaçait le jeton de la partie suivante : elle était refusée (« partie inconnue »).
+        const run = cur, trace = traceOut(), moves = eng.moves ? eng.moves() : null;
         if (score <= 0) { $('[data-os]').textContent = 'Pas de score cette fois. Retente.'; return; }
-        const r = await act('score_submit', { game, score, token, trace: traceOut(), ...(eng.moves ? { moves: eng.moves() } : {}) }).catch(() => null);
-        tr = null;
-        token = null;
+        const tk = run ? await run.tokenP : null;
+        if (!tk) { $('[data-os]').textContent = 'Partie non enregistrée : la connexion a coupé au lancement. Vérifie ton réseau et relance.'; return; }
+        const r = await act('score_submit', { game, score, token: tk, trace, ...(moves ? { moves } : {}) }).catch(() => null);
+        // une nouvelle partie a déjà commencé : on ne touche pas à son écran, juste le gain et les classements
+        if (cur !== run) { if (r?.reward) toastGain(r.reward, G.name); else if (r?.error) toast(esc(r.error), { ico: 'info' }); loadLb(); loadMeter(true); return; }
         if (!r) { $('[data-os]').textContent = 'Score non enregistré.'; return; }
         if (r.error) { $('[data-os]').textContent = r.error; if (r.cheat || r.frozen) toast(esc(r.error), { ico: 'lock' }); return; }
         const parts = [];
@@ -123,21 +128,28 @@ export default {
         loadLb(); loadMeter(true);
       },
     });
-    let token = null;
+    let cur = null; // partie en cours : { tokenP } (jeton du serveur, demandé au lancement, 3 essais si le réseau hoquette)
+    const askToken = async () => {
+      for (let k = 0; k < 3; k++) {
+        try { return await api.call('game_start', { game }); } catch (e) { if (k === 2 || /fermé/i.test(e?.message || '')) throw e; await new Promise((res) => setTimeout(res, 800 * (k + 1))); }
+      }
+    };
     const start = () => {
       if (gameClosed(game)) { $('[data-os]').textContent = `${G.name} est fermé temporairement. Il revient bientôt !`; return; }
       // la partie est datée côté serveur : un score doit coller à sa durée
-      traceStart(); token = null;
+      traceStart();
       const go = (seed) => { overlay.classList.add('hidden'); running = true; $('[data-score]').textContent = G.timeBase ? fmt(G.timeBase) : '0'; $('[data-earn]').textContent = '+0'; eng.start({ seed }); canvas.focus?.(); traceStart(); };
       if (E.seeded) {
         // Serpent : le serveur donne la graine (place des fruits) avant le départ, puis rejoue la partie à l'arrivée
         $('[data-os]').textContent = 'Lancement…';
-        api.call('game_start', { game }).then((r) => { token = r.token; go(r.seed); })
-          .catch((e) => { $('[data-os]').textContent = e?.message || 'Impossible de lancer la partie. Réessaie.'; });
+        const run = cur = { tokenP: null };
+        run.tokenP = askToken().then((r) => { if (cur === run) go(r.seed); return r.token; })
+          .catch((e) => { $('[data-os]').textContent = e?.message || 'Impossible de lancer la partie. Réessaie.'; return null; });
         return;
       }
+      const run = cur = { tokenP: null };
       go();
-      api.call('game_start', { game }).then((r) => { token = r.token; }).catch(() => {});
+      run.tokenP = askToken().then((r) => r.token).catch(() => null);
     };
     $('[data-start]').addEventListener('click', start);
     // ── Plein écran (déc. 2026) : le plateau prend tout l'écran, avec les touches dedans.

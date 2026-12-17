@@ -6,7 +6,7 @@ import { nf } from '../lib/fmt.js';
 import { act, store } from '../lib/store.js';
 import { api } from '../api/index.js';
 import { bus, confirmBox, toast } from '../lib/ui.js';
-import { SHOP, SHOP_BY_ID, NAME_STYLES, BANNERS, BADGES } from '../data/catalog.js';
+import { SHOP, SHOP_BY_ID, NAME_STYLES, BANNERS, BADGES, shopExpired } from '../data/catalog.js';
 import { rarityOf, rarityTag, RARITIES } from '../lib/rarity.js';
 import { unbox } from '../lib/unbox.js';
 
@@ -27,7 +27,7 @@ export function previewHtml(i, me, big = false) {
   if (i.type === 'name') return `<span class="${NAME_STYLES[i.style]?.css || ''}" style="font-size:${big ? 30 : 24}px">${esc(me.pseudo)}</span>`;
   if (i.type === 'frame') return `<span class="nameplate">${avatarHtml(me, 'lg', { frame: i.id })}<span class="np-txt"><b>${esc(me.pseudo)}</b><span class="faint xsmall">Cadre animé</span></span></span>`;
   if (i.type === 'banner') return `<span class="nameplate pcard ${BANNERS[i.banner]}" style="padding:10px 14px;border-radius:14px">${avatarHtml(me, 'sm')}<span class="np-txt"><b>${esc(me.pseudo)}</b><span class="faint xsmall">Ta carte de profil</span></span></span>`;
-  if (i.type === 'badge') return `<span class="nameplate">${avatarHtml(me, 'sm')}<span class="np-txt"><b class="row" style="gap:6px">${esc(me.pseudo)}<span class="pbadge rb-${rarityOf(i)}" style="color:${BADGES[i.badge].color};width:24px;height:24px">${icon(BADGES[i.badge].icon)}</span></b><span class="faint xsmall">Badge équipé</span></span></span>`;
+  if (i.type === 'badge') return `<span class="nameplate">${avatarHtml(me, 'sm')}<span class="np-txt"><b class="row" style="gap:6px">${esc(me.pseudo)}<span class="pbadge pb-${i.badge} rb-${rarityOf(i)}" style="color:${BADGES[i.badge].color};width:24px;height:24px">${icon(BADGES[i.badge].icon)}</span></b><span class="faint xsmall">Badge équipé</span></span></span>`;
   return '';
 }
 
@@ -76,11 +76,11 @@ export default {
       const me = store.me;
       el.querySelector('[data-bal]').textContent = nf(me.balance);
       drawVitrine();
-      const items = SHOP.filter((i) => i.type === tab && !i.hidden).sort((a, b) => a.price - b.price);
+      const items = SHOP.filter((i) => i.type === tab && !i.hidden && (!shopExpired(i) || me.owned.includes(i.id))).sort((a, b) => (!!b.until - !!a.until) || a.price - b.price); // éditions limitées en tête
       el.querySelector('[data-grid]').innerHTML = items.map((i) => {
         const owned = me.owned.includes(i.id), r = rarityOf(i);
         return `<div class="card pad-sm shop-item r-${r} ${owned ? 'owned' : ''}" style="--rc:${RARITIES[r].color}">
-          <div class="shop-preview ${i.type === 'banner' ? 'pcard ' + BANNERS[i.banner] : ''}">${i.type === 'banner' ? previewHtml(i, me).replace(/class="nameplate pcard [^"]*"[^>]*>/, 'class="nameplate">') : previewHtml(i, me)}${owned ? `<span class="owned-mark tag leaf">${icon('check')}</span>` : ''}${rarityTag(r)}${isDeal(i) ? `<span class="vit-off sm">-${deals.off} %</span>` : ''}</div>
+          <div class="shop-preview ${i.type === 'banner' ? 'pcard ' + BANNERS[i.banner] : ''}">${i.type === 'banner' ? previewHtml(i, me).replace(/class="nameplate pcard [^"]*"[^>]*>/, 'class="nameplate">') : previewHtml(i, me)}${owned ? `<span class="owned-mark tag leaf">${icon('check')}</span>` : ''}${i.until ? '<span class="rar-tag r-exclusif">Édition limitée</span>' : rarityTag(r)}${isDeal(i) ? `<span class="vit-off sm">-${deals.off} %</span>` : ''}${i.until && !shopExpired(i) ? `<span class="vit-off sm" style="background:var(--sky)">Jusqu’au ${new Date(i.until + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}</span>` : ''}</div>
           <div class="stack" style="--gap:2px"><b>${esc(i.name)}</b>${i.desc ? `<span class="muted xsmall">${esc(i.desc)}</span>` : ''}</div>
           <div class="row-between">${priceHtml(i, me)}${buyBtn(i, me)}</div>
         </div>`;

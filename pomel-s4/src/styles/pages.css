@@ -729,3 +729,10 @@ html.game-fs-on, html.game-fs-on body { overflow: hidden; overscroll-behavior: n
 @keyframes ubPop { to { opacity: 1; transform: none; } }
 :root[data-motion="reduce"] .title-badge, :root[data-motion="reduce"] .rar-tag, :root[data-motion="reduce"] .pbadge, :root[data-motion="reduce"] .vit-card, :root[data-motion="reduce"] .vit-card::before, :root[data-motion="reduce"] .shop-item::after { animation: none !important; }
 .list .li-main > .title-badge, .list .li-main .title-badge { align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* Carrière : dossier du jour */
+.cr-today { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cr-today .label { display: inline-flex; align-items: center; gap: 6px; width: 100%; }
+.cr-today .label svg { width: 14px; height: 14px; }
+.cr-chip { display: inline-flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line-2); font-size: 14px; font-weight: 600; }
+.cr-chip em { font: 500 9.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-style: normal; }
+.cr-dossier { display: flex; flex-direction: column; }

@@ -284,12 +284,24 @@ await as('Adr', 'pokepom_spend', { amount: 10, label: 'Dojo' }).then((r) => ok(r
 const ct = await as('Adr', 'carriere_today'); ok(ct?.seed?.startsWith('carriere|'), 'carrière du jour');
 const cTok = async (n) => { const g = await as(n, 'game_start', { game: 'carriere' }); await run(`update game_sessions set started_at = now() - interval '10 minutes' where id = '${g.token}'`); return g.token; };
 await as('Adr', 'carriere_submit', { ranked: true, choices: [{ ev: 'x', i: 1 }], result: { score: 5000 }, token: await cTok('Adr') }).then((r) => ok(/incohérente/.test(r?.error || ''), 'carrière : fiche incohérente'));
-await as('Adr', 'carriere_submit', { ranked: true, choices: [{ ev: 'rer_interrompu', i: 1 }], result: { score: 300, fin: 'carriere', fin_label: 'Fin de carrière', note: 50, years: 22 }, flags: ['mutation'], token: await cTok('Adr') })
+await as('Adr', 'carriere_submit', { ranked: true, choices: [{ ev: 'creation:service', i: 2 }, { ev: 'rer_interrompu', i: 1 }], result: { score: 300, fin: 'carriere', fin_label: 'Fin de carrière', note: 50, years: 22 }, flags: ['mutation'], token: await cTok('Adr') })
   .then((r) => ok(r?.rank === 1 && r.run.reward === 600, 'soumission carrière'));
 await as('Adr', 'carriere_submit', { ranked: true, choices: [], result: { score: 1 } }, 'déjà joué');
-await as('Zeste', 'carriere_submit', { ranked: true, choices: [{ ev: 'rer_interrompu', i: 1 }], result: { score: 120, fin: 'burnout', fin_label: 'Arrêt maladie' }, token: await cTok('Zeste') });
+await as('Zeste', 'carriere_submit', { ranked: true, choices: [{ ev: 'creation:service', i: 2 }, { ev: 'rer_interrompu', i: 1 }], result: { score: 120, fin: 'burnout', fin_label: 'Arrêt maladie' }, token: await cTok('Zeste') });
 await as('Adr', 'carriere_stats').then((r) => ok(r?.count === 2 && r.events.rer_interrompu['1'] === 2, 'stats carrière'));
 await as('Adr', 'carriere_lb', { period: 'week' }).then((r) => ok(r?.length === 2, 'classement carrière'));
+// Dossier du jour : un dossier de départ différent est refusé ; mode libre : score, Pomels plafonnés, classement de la semaine
+await signup('Libre');
+await as('Moka', 'carriere_submit', { ranked: true, choices: [{ ev: 'creation:service', i: 3 }, { ev: 'x', i: 0 }], result: { score: 100 }, token: await cTok('Moka') }).then((r) => ok(/dossier/.test(r?.error || ''), 'carrière : dossier du jour imposé'));
+{ const bal = async (n) => Number((await db.query(`select balance from profiles where id = $1`, [ids[n]])).rows[0].balance);
+  const b0 = await bal('Libre');
+  for (let k = 0; k < 3; k++) await as('Libre', 'carriere_submit', { ranked: false, choices: Array.from({ length: 20 }, (_, i) => ({ ev: 'e' + i, i: 0 })), result: { score: 2000, fin: 'regne', fin_label: 'Règne' }, token: await cTok('Libre') });
+  ok(await bal('Libre') - b0 === 1000, 'carrière libre : 1 Pomel pour 4 points, 1 000 par jour au plus');
+  await run(`update profiles set earn_day = jsonb_build_object('day', _day()::text, 'carriere', 4900) where id = '${ids.Libre}'`);
+  const b2 = await bal('Libre'); await as('Libre', 'carriere_submit', { ranked: false, choices: Array.from({ length: 20 }, (_, i) => ({ ev: 'e' + i, i: 0 })), result: { score: 2000 }, token: await cTok('Libre') });
+  ok(await bal('Libre') - b2 === 100, 'carrière : plafond de 5 000 Pomels par jour, classée et libre confondues');
+  const t = await as('Libre', 'carriere_today'); ok(t.free_best === 2000 && t.free_top.some((r) => r.score === 2000), 'carrière libre : record et classement de la semaine');
+  const b1 = await bal('Libre'); await as('Libre', 'carriere_submit', { ranked: false, choices: [], result: { score: 400 } }); ok(await bal('Libre') === b1, 'carrière libre : sans partie réelle, pas de Pomels'); }
 // Conquête
 const cq = await as('Adr', 'conquete_state'); ok(cq?.my_team && Object.keys(cq.stations).length === 36, 'conquête');
 // l'incident du jour est tiré au hasard : on le neutralise pour un test stable
@@ -614,6 +626,10 @@ for (const n of ['Mis1', 'Mis2', 'Mis3', 'Preneur']) await signup(n);
   const m = await as('Client', 'shop_mystery'); ok(m?.item && m.me.owned.includes(m.item), 'colis mystère : un objet reçu');
   await as('Client', 'shop_mystery', {}, 'Un colis mystère par jour');
   ok((await as('Client', 'shop_deals')).mystery_done === true, 'colis mystère : marqué comme ouvert'); }
+// Édition limitée : achetable avant sa date, refusée après
+{ await as('Client', 'shop_buy', { id: 'x_noel_f' }).then((r) => ok(r?.owned?.includes('x_noel_f'), 'édition limitée : achetable pendant la période'));
+  await run(`update catalog set until = current_date - 2 where id = 'x_noel_t'`);
+  await as('Client', 'shop_buy', { id: 'x_noel_t' }, 'Édition limitée terminée'); }
 // Virements : 20 par heure, 10 000 envoyés et 20 000 reçus par jour au plus (contre les comptes secondaires vidés vers un seul)
 for (const n of ['Alt1', 'Alt2', 'Alt3', 'Principal']) await signup(n);
 await run(`update profiles set balance = 50000 where pseudo in ('Alt1', 'Alt2', 'Alt3')`);

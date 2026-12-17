@@ -16,7 +16,7 @@ export function bannerClass(p) {
 export function badgeHtml(p, size = 16) {
   const it = p?.equip?.badge ? SHOP_BY_ID[p.equip.badge] : null;
   const b = it ? BADGES[it.badge] : null;
-  return b ? `<span class="pbadge rb-${rarityOf(it)}" style="color:${b.color};width:${size}px;height:${size}px" title="${esc(it.name)}">${icon(b.icon)}</span>` : '';
+  return b ? `<span class="pbadge pb-${it.badge} rb-${rarityOf(it)}" style="color:${b.color};width:${size}px;height:${size}px" title="${esc(it.name)}">${icon(b.icon)}</span>` : '';
 }
 
 // Pseudo cliquable avec style

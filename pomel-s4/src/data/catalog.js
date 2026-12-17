@@ -31,6 +31,8 @@ export const NAME_STYLES = {
   typo: { label: 'Machine à écrire', css: 'name-typo' },
   outline: { label: 'Contour vectorisé', css: 'name-outline' },
   misreg: { label: 'Défaut de repérage', css: 'name-misreg' },
+  ink: { label: 'Encre fraîche', css: 'name-ink' }, pixel: { label: 'Pixel PokePom', css: 'name-pixel' }, drip: { label: 'Goutte de jus', css: 'name-drip' },
+  aurora: { label: 'Aurore boréale', css: 'name-aurora' }, board: { label: 'Tableau des départs', css: 'name-board' }, holo: { label: 'Holographique', css: 'name-holo' },
 };
 
 // Bannières de carte de profil (classes .banner-*)
@@ -40,6 +42,7 @@ export const BANNERS = {
   pulp: 'banner-pulp', aurora: 'banner-aurora', storm: 'banner-storm', orchard: 'banner-orchard', allstar: 'banner-allstar',
   tide: 'banner-tide', confetti: 'banner-confetti', snowfall: 'banner-snowfall', petals: 'banner-petals', sunrays: 'banner-sunrays', leaves: 'banner-leaves',
   halftone: 'banner-halftone', cmyk: 'banner-cmyk', tickets: 'banner-tickets', slice: 'banner-slice', sunset: 'banner-sunset', blueprint: 'banner-blueprint',
+  drift: 'banner-drift', rain: 'banner-rain', quai: 'banner-quai', offset: 'banner-offset', fireworks: 'banner-fireworks', noel: 'banner-noel',
 };
 
 // Cadres d'avatar animés (nouvel emplacement « cadre »)
@@ -47,6 +50,7 @@ export const FRAMES = {
   orbit: 'frame-orbit', pulse: 'frame-pulse', prism: 'frame-prism', rails: 'frame-rails', glow: 'frame-glow', leaves: 'frame-leaves',
   frost: 'frame-frost', bloom: 'frame-bloom', sun: 'frame-sun', autumn: 'frame-autumn',
   cmyk: 'frame-cmyk', slice: 'frame-slice', dashed: 'frame-dashed',
+  film: 'frame-film', bubbles: 'frame-bubbles', clock: 'frame-clock', peel: 'frame-peel', eclipse: 'frame-eclipse', garland: 'frame-garland',
 };
 // Battle Pass thématique : chaque mois a son titre, chaque saison sa bannière et son cadre animés
 export const BP_THEMES = [
@@ -71,6 +75,8 @@ export const BADGES = {
   ticket: { icon: 'ticket', color: '#9DB6FF' }, heart: { icon: 'heart', color: '#FF7C86' }, medal: { icon: 'medal', color: '#F6EBD3' },
   wave: { icon: 'wave', color: '#9DB6FF' }, leaf: { icon: 'leaf', color: '#86D19A' }, bulb: { icon: 'bulb', color: '#F5CF4A' },
   book: { icon: 'book', color: '#F6EBD3' }, mushroom: { icon: 'mushroom', color: '#FF7C86' }, robot: { icon: 'robot', color: '#9DB6FF' },
+  hourglass: { icon: 'hourglass', color: '#F6EBD3' }, paw: { icon: 'paw', color: '#FF9BB0' }, shield: { icon: 'shield', color: '#9DB6FF' },
+  flag: { icon: 'flag', color: '#86D19A' }, skull: { icon: 'skull', color: '#F6EBD3' }, cyclone: { icon: 'cyclone', color: '#9DB6FF' },
 };
 
 // type: title | name | banner | badge
@@ -228,11 +234,48 @@ export const SHOP = [
   { id: 'car_kit_1', type: 'car', cat: 'kit', name: 'Kit Rue', price: 2000 },
   { id: 'car_kit_2', type: 'car', cat: 'kit', name: 'Kit Sport', price: 6000, req: 'car_kit_1' },
   { id: 'car_kit_3', type: 'car', cat: 'kit', name: 'Kit Course', price: 15000, req: 'car_kit_2' },
+  // ── Nouveautés Monop' (déc. 2026, validées par Adr) ──
+  { id: 't_corresp', type: 'title', name: 'Correspondance ratée', price: 3000 },
+  { id: 't_sens', type: 'title', name: 'Assis dans le sens de la marche', price: 4000 },
+  { id: 't_cafe3', type: 'title', name: 'Café n°3 de la journée', price: 7000 },
+  { id: 't_cale', type: 'title', name: 'Calé au millimètre', price: 14000 },
+  { id: 't_rescape', type: 'title', name: 'Rescapé du RER C', price: 22000 },
+  { id: 't_pressoir', type: 'title', name: 'Maître du pressoir', price: 55000 },
+  { id: 't_dernier', type: 'title', name: 'Dernier train pour Versailles', price: 80000 },
+  { id: 't_verger', type: 'title', name: 'Esprit du Verger', price: 180000 },
+  { id: 'n_ink', type: 'name', style: 'ink', name: 'Encre fraîche', price: 15000, desc: 'L’encre bave doucement autour des lettres' },
+  { id: 'n_pixel', type: 'name', style: 'pixel', name: 'Pixel PokePom', price: 25000, desc: 'Police 8 bits, couleurs de vieille console' },
+  { id: 'n_drip', type: 'name', style: 'drip', name: 'Goutte de jus', price: 30000, desc: 'Un reflet de jus coule dans les lettres' },
+  { id: 'n_aurora', type: 'name', style: 'aurora', name: 'Aurore boréale', price: 50000, desc: 'Vert, bleu, violet, rose, avec un halo' },
+  { id: 'n_board', type: 'name', style: 'board', name: 'Tableau des départs', price: 70000, desc: 'Lettres jaunes qui « flippent » comme en gare' },
+  { id: 'n_holo', type: 'name', style: 'holo', name: 'Holographique', price: 150000, desc: 'Reflets irisés et une étincelle' },
+  { id: 'b_drift', type: 'banner', banner: 'drift', name: 'Tranches à la dérive', price: 22000, desc: 'Des tranches de pomelo remontent doucement' },
+  { id: 'b_rain', type: 'banner', banner: 'rain', name: 'Pluie sur la verrière', price: 30000, desc: 'La pluie tombe derrière les vitres' },
+  { id: 'b_quai', type: 'banner', banner: 'quai', name: 'Quai de nuit', price: 65000, desc: 'Lampadaires qui grésillent, un train éclairé passe' },
+  { id: 'b_offset', type: 'banner', banner: 'offset', name: 'Presse offset', price: 85000, desc: 'Les feuilles défilent sous le cylindre CMJN' },
+  { id: 'b_fireworks', type: 'banner', banner: 'fireworks', name: 'Feux d’artifice', price: 160000, desc: 'Deux bouquets qui éclatent en décalé' },
+  { id: 'f_film', type: 'frame', frame: 'film', name: 'Cadre Pellicule', price: 20000, desc: 'Une bande de film qui tourne' },
+  { id: 'f_bubbles', type: 'frame', frame: 'bubbles', name: 'Cadre Bulles de jus', price: 28000, desc: 'Des bulles remontent autour de toi' },
+  { id: 'f_clock', type: 'frame', frame: 'clock', name: 'Cadre Horloge de quai', price: 55000, desc: 'La trotteuse fait le tour, cran par cran' },
+  { id: 'f_peel', type: 'frame', frame: 'peel', name: 'Cadre Zeste en spirale', price: 80000, desc: 'Un zeste doré qui tourne' },
+  { id: 'f_eclipse', type: 'frame', frame: 'eclipse', name: 'Cadre Éclipse', price: 200000, desc: 'Une couronne solaire qui pulse' },
+  { id: 'g_hourglass', type: 'badge', badge: 'hourglass', name: 'Badge Sablier', price: 5000 },
+  { id: 'g_paw', type: 'badge', badge: 'paw', name: 'Badge Patte de chat', price: 6000 },
+  { id: 'g_shield', type: 'badge', badge: 'shield', name: 'Badge Bouclier', price: 9000 },
+  { id: 'g_flag', type: 'badge', badge: 'flag', name: 'Badge Drapeau', price: 10000 },
+  { id: 'g_skull', type: 'badge', badge: 'skull', name: 'Badge Pirate', price: 25000 },
+  { id: 'g_cyclone', type: 'badge', badge: 'cyclone', name: 'Badge Cyclone', price: 45000 },
+  // Édition limitée Noël : en vente jusqu'au 5 janvier inclus (until), ceux qui l'ont la gardent
+  { id: 'x_noel_b', type: 'banner', banner: 'noel', name: 'Noël sur les voies', price: 40000, until: '2027-01-05', desc: 'Neige et guirlande. Édition limitée' },
+  { id: 'x_noel_f', type: 'frame', frame: 'garland', name: 'Cadre Guirlande', price: 30000, until: '2027-01-05', desc: 'Ampoules qui clignotent. Édition limitée' },
+  { id: 'x_noel_t', type: 'title', name: 'Lutin du RER C', price: 12000, until: '2027-01-05', desc: 'Édition limitée Noël' },
 ];
 // Titres vétérans selon le classement S3 (rang max → titres)
 export const S3_RANK_TITLES = [[1, 'v_s3_champion'], [3, 'v_s3_podium'], [10, 'v_s3_top10']];
 export const s3TitlesFor = (rank) => S3_RANK_TITLES.filter(([max]) => rank >= 1 && rank <= max).map(([, id]) => id);
 export const SHOP_BY_ID = Object.fromEntries(SHOP.map((i) => [i.id, i]));
+// Édition limitée : plus en vente après sa date (until, jour de Paris inclus)
+export const shopExpired = (i, day = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })) => !!i?.until && day > i.until;
 
 // Boutique de groupe
 export const GROUP_SHOP = [
@@ -293,7 +336,7 @@ export function bpThreshold(game, palier) {
     case 'tetris': return 3 + Math.round(p * 0.35);
     case 'g2048': return 800 + p * 160;
     case 'flappy': return 4 + Math.round(p * 0.4);
-    case 'rer': return 60 + Math.round(p * 3);
+    case 'rer': return 20 + Math.round(p * 1.6);
     default: return 10;
   }
 }

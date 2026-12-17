@@ -183,6 +183,7 @@ create table if not exists games (id text primary key, name text not null, unit 
 alter table catalog add column if not exists req text;
 alter table catalog add column if not exists req_game text;
 alter table catalog add column if not exists req_score bigint;
+alter table catalog add column if not exists until date; -- édition limitée : plus en vente après ce jour
 alter table games add column if not exists time_base int;
 alter table games add column if not exists max_score bigint;
 alter table games add column if not exists feature text;
@@ -256,174 +257,207 @@ alter table profiles add column if not exists chat_seen timestamptz;
 
 -- ═══ Données du catalogue (générées par scripts/build-sql.mjs) ═══
 truncate catalog, group_catalog, roulette_prizes, games, stations, edges, teams, incidents, features;
-insert into catalog (id, type, name, price, hidden, bp, req, req_game, req_score) values
-  ('t_rerc', 'title', 'Usager du RER C', 2000, false, null, null, null, null),
-  ('t_pepin', 'title', 'Petit pépin', 2000, false, null, null, null, null),
-  ('t_suppr', 'title', 'Train supprimé', 3000, false, null, null, null, null),
-  ('t_pausedej', 'title', 'Pause déj à 12 h 29', 3000, false, null, null, null, null),
-  ('t_mug', 'title', 'Mug à son nom', 4000, false, null, null, null, null),
-  ('t_trafic', 'title', 'Trafic perturbé', 5000, false, null, null, null, null),
-  ('t_fondperdu', 'title', 'Fond perdu', 6000, false, null, null, null, null),
-  ('t_v12', 'title', 'Version_finale_v12', 8000, false, null, null, null, null),
-  ('t_expresso', 'title', 'Habitué de l’Expresso', 8000, false, null, null, null, null),
-  ('t_ristretto', 'title', 'Réunion en Latte', 8000, false, null, null, null, null),
-  ('t_horsgab', 'title', 'Hors gabarit', 10000, false, null, null, null, null),
-  ('t_zeste', 'title', 'Un zeste de génie', 10000, false, null, null, null, null),
-  ('t_quadri', 'title', 'Imprimé en quadri', 12000, false, null, null, null, null),
-  ('t_quai', 'title', 'Quai 2, voie B', 12000, false, null, null, null, null),
-  ('t_chantiers', 'title', 'Roi du Château', 15000, false, null, null, null, null),
-  ('t_presse', 'title', 'Pressé à froid', 15000, false, null, null, null, null),
-  ('t_reperage', 'title', 'Repérage parfait', 18000, false, null, null, null, null),
-  ('t_bat', 'title', 'BAT validé', 20000, false, null, null, null, null),
-  ('t_coquille', 'title', 'Chasseur de coquilles', 20000, false, null, null, null, null),
-  ('t_teletravail', 'title', 'Télétravail le vendredi', 25000, false, null, null, null, null),
-  ('t_boss', 'title', 'Boss des jeux', 30000, false, null, null, null, null),
-  ('t_navigo', 'title', 'Navigo annuel', 35000, false, null, null, null, null),
-  ('t_agrumologue', 'title', 'Agrumologue diplômé', 45000, false, null, null, null, null),
-  ('t_s4', 'title', 'Pionnier de la Saison 4', 50000, false, null, null, null, null),
-  ('t_terminus', 'title', 'Terminus Versailles-Château', 75000, false, null, null, null, null),
-  ('t_pomelodor', 'title', 'Pomelo d’or', 120000, false, null, null, null, null),
-  ('t_legende', 'title', 'Légende du quai', 250000, false, null, null, null, null),
-  ('t_mythe', 'title', 'Mythe de l’open space', 500000, false, null, null, null, null),
-  ('t_toujours', 'title', 'Encore et toujours là', 1000000, false, null, null, null, null),
-  ('n_zest', 'name', 'Pseudo Zeste', 2000, false, null, null, null, null),
-  ('n_flesh', 'name', 'Pseudo Chair', 2000, false, null, null, null, null),
-  ('n_leaf', 'name', 'Pseudo Pousse', 2000, false, null, null, null, null),
-  ('n_sky', 'name', 'Pseudo Ciel', 2000, false, null, null, null, null),
-  ('n_albedo', 'name', 'Pseudo Albédo', 2000, false, null, null, null, null),
-  ('n_typo', 'name', 'Machine à écrire', 8000, false, null, null, null, null),
-  ('n_outline', 'name', 'Contour vectorisé', 12000, false, null, null, null, null),
-  ('n_misreg', 'name', 'Défaut de repérage', 20000, false, null, null, null, null),
-  ('n_peel', 'name', 'Écorce animée', 30000, false, null, null, null, null),
-  ('n_juice', 'name', 'Jus pressé', 40000, false, null, null, null, null),
-  ('n_neon', 'name', 'Néon de quai', 45000, false, null, null, null, null),
-  ('n_glitch', 'name', 'Écran SNCF', 45000, false, null, null, null, null),
-  ('n_spark', 'name', 'Zeste pétillant', 60000, false, null, null, null, null),
-  ('n_gold', 'name', 'Dorure à chaud', 120000, false, null, null, null, null),
-  ('b_zest', 'banner', 'Bannière Zeste', 3000, false, null, null, null, null),
-  ('b_flesh', 'banner', 'Bannière Chair', 3000, false, null, null, null, null),
-  ('b_leaf', 'banner', 'Bannière Feuille', 3000, false, null, null, null, null),
-  ('b_albedo', 'banner', 'Bannière Albédo', 3000, false, null, null, null, null),
-  ('b_dots', 'banner', 'Motif Trame', 10000, false, null, null, null, null),
-  ('b_grid', 'banner', 'Motif Grille de mise en page', 12000, false, null, null, null, null),
-  ('b_segments', 'banner', 'Motif Quartiers', 12000, false, null, null, null, null),
-  ('b_rails', 'banner', 'Motif Rails', 15000, false, null, null, null, null),
-  ('b_halftone', 'banner', 'Demi-teinte', 18000, false, null, null, null, null),
-  ('b_tickets', 'banner', 'Ticket t+', 20000, false, null, null, null, null),
-  ('b_blueprint', 'banner', 'Gabarit d’imposition', 25000, false, null, null, null, null),
-  ('b_cmyk', 'banner', 'Repérage CMJN', 35000, false, null, null, null, null),
-  ('b_pulp', 'banner', 'Effet Pulpe', 45000, false, null, null, null, null),
-  ('b_aurora', 'banner', 'Effet Aurore', 50000, false, null, null, null, null),
-  ('b_tide', 'banner', 'Effet Marée', 60000, false, null, null, null, null),
-  ('b_sunset', 'banner', 'Coucher sur les voies', 70000, false, null, null, null, null),
-  ('b_slice', 'banner', 'Tranche de pomelo', 80000, false, null, null, null, null),
-  ('b_storm', 'banner', 'Effet Orage sur les voies', 90000, false, null, null, null, null),
-  ('b_confetti', 'banner', 'Effet Confettis', 120000, false, null, null, null, null),
-  ('f_dashed', 'frame', 'Cadre Pointillés', 8000, false, null, null, null, null),
-  ('f_pulse', 'frame', 'Cadre Battement', 15000, false, null, null, null, null),
-  ('f_rails', 'frame', 'Cadre Rails', 25000, false, null, null, null, null),
-  ('f_leaves', 'frame', 'Cadre Feuilles', 35000, false, null, null, null, null),
-  ('f_cmyk', 'frame', 'Cadre CMJN', 45000, false, null, null, null, null),
-  ('f_orbit', 'frame', 'Cadre Orbite', 50000, false, null, null, null, null),
-  ('f_glow', 'frame', 'Cadre Néon', 70000, false, null, null, null, null),
-  ('f_slice', 'frame', 'Cadre Tranche', 90000, false, null, null, null, null),
-  ('f_prism', 'frame', 'Cadre Prisme', 120000, false, null, null, null, null),
-  ('bpm_t01', 'title', 'Résolution tenue', 0, true, null, null, null, null),
-  ('bpm_t02', 'title', 'Crêpe retournée', 0, true, null, null, null, null),
-  ('bpm_t03', 'title', 'Giboulée de mars', 0, true, null, null, null, null),
-  ('bpm_t04', 'title', 'Poisson d’avril', 0, true, null, null, null, null),
-  ('bpm_t05', 'title', 'Muguet du quai', 0, true, null, null, null, null),
-  ('bpm_t06', 'title', 'Pique-nique', 0, true, null, null, null, null),
-  ('bpm_t07', 'title', 'Feu d’artifice', 0, true, null, null, null, null),
-  ('bpm_t08', 'title', 'Congés payés', 0, true, null, null, null, null),
-  ('bpm_t09', 'title', 'Rentrée des classes', 0, true, null, null, null, null),
-  ('bpm_t10', 'title', 'Brume d’octobre', 0, true, null, null, null, null),
-  ('bpm_t11', 'title', 'Novembre sous la pluie', 0, true, null, null, null, null),
-  ('bpm_t12', 'title', 'Guirlande de décembre', 0, true, null, null, null, null),
-  ('bpm_hiver_b', 'banner', 'Bannière Hiver Agrume', 0, true, null, null, null, null),
-  ('bpm_hiver_f', 'frame', 'Cadre Hiver Agrume', 0, true, null, null, null, null),
-  ('bpm_printemps_b', 'banner', 'Bannière Printemps Pépin', 0, true, null, null, null, null),
-  ('bpm_printemps_f', 'frame', 'Cadre Printemps Pépin', 0, true, null, null, null, null),
-  ('bpm_ete_b', 'banner', 'Bannière Été Pulpe', 0, true, null, null, null, null),
-  ('bpm_ete_f', 'frame', 'Cadre Été Pulpe', 0, true, null, null, null, null),
-  ('bpm_automne_b', 'banner', 'Bannière Automne Zeste', 0, true, null, null, null, null),
-  ('bpm_automne_f', 'frame', 'Cadre Automne Zeste', 0, true, null, null, null, null),
-  ('g_seed', 'badge', 'Badge Pépin', 1000, false, null, null, null, null),
-  ('g_leaf', 'badge', 'Badge Feuille', 1500, false, null, null, null, null),
-  ('g_heart', 'badge', 'Badge Cœur', 2000, false, null, null, null, null),
-  ('g_flame', 'badge', 'Badge Flamme', 2500, false, null, null, null, null),
-  ('g_moon', 'badge', 'Badge Couche-tard', 3000, false, null, null, null, null),
-  ('g_sun', 'badge', 'Badge Lève-tôt', 3000, false, null, null, null, null),
-  ('g_train', 'badge', 'Badge Navigo', 4000, false, null, null, null, null),
-  ('g_ticket', 'badge', 'Badge Ticket t+', 4000, false, null, null, null, null),
-  ('g_bulb', 'badge', 'Badge Idée lumineuse', 5000, false, null, null, null, null),
-  ('g_palette', 'badge', 'Badge Nuancier', 6000, false, null, null, null, null),
-  ('g_book', 'badge', 'Badge Charte graphique', 6000, false, null, null, null, null),
-  ('g_coin', 'badge', 'Badge Pomels', 8000, false, null, null, null, null),
-  ('g_snake', 'badge', 'Badge Serpent', 8000, false, null, null, null, null),
-  ('g_blocks', 'badge', 'Badge Tetris', 8000, false, null, null, null, null),
-  ('g_2048', 'badge', 'Badge 2048', 8000, false, null, null, null, null),
-  ('g_bird', 'badge', 'Badge Flappy', 8000, false, null, null, null, null),
-  ('g_pokepom', 'badge', 'Badge PokePom', 8000, false, null, null, null, null),
-  ('g_career', 'badge', 'Badge Carrière', 8000, false, null, null, null, null),
-  ('g_wave', 'badge', 'Badge Vague', 10000, false, null, null, null, null),
-  ('g_robot', 'badge', 'Badge Automate', 12000, false, null, null, null, null),
-  ('g_mushroom', 'badge', 'Badge Champignon', 12000, false, null, null, null, null),
-  ('g_shades', 'badge', 'Badge Marché Noir', 15000, false, null, null, null, null),
-  ('g_bolt', 'badge', 'Badge Éclair', 20000, false, null, null, null, null),
-  ('g_medal', 'badge', 'Badge Médaille', 35000, false, null, null, null, null),
-  ('g_trophy', 'badge', 'Badge Trophée', 60000, false, null, null, null, null),
-  ('g_crown', 'badge', 'Badge Couronne', 150000, false, null, null, null, null),
-  ('bp_t5', 'title', 'Apprenti Agrume', 0, true, 5, null, null, null),
-  ('bp_t10', 'title', 'Recrue Agrume', 0, true, 10, null, null, null),
-  ('bp_t15', 'title', 'Disciple Agrume', 0, true, 15, null, null, null),
-  ('bp_t20', 'title', 'Guerrier Agrume', 0, true, 20, null, null, null),
-  ('bp_t25', 'title', 'Combattant Agrume', 0, true, 25, null, null, null),
-  ('bp_t30', 'title', 'Vétéran Agrume', 0, true, 30, null, null, null),
-  ('bp_t35', 'title', 'Aventurier Agrume', 0, true, 35, null, null, null),
-  ('bp_t40', 'title', 'Chasseur Agrume', 0, true, 40, null, null, null),
-  ('bp_t45', 'title', 'Chevalier Agrume', 0, true, 45, null, null, null),
-  ('bp_t50', 'title', 'Champion Agrume', 0, true, 50, null, null, null),
-  ('bp_t55', 'title', 'Élite Agrume', 0, true, 55, null, null, null),
-  ('bp_t60', 'title', 'Virtuose Agrume', 0, true, 60, null, null, null),
-  ('bp_t65', 'title', 'Maître Agrume', 0, true, 65, null, null, null),
-  ('bp_t70', 'title', 'Seigneur Agrume', 0, true, 70, null, null, null),
-  ('bp_t75', 'title', 'Héros Agrume', 0, true, 75, null, null, null),
-  ('bp_t80', 'title', 'Titan Agrume', 0, true, 80, null, null, null),
-  ('bp_t85', 'title', 'Légende Agrume', 0, true, 85, null, null, null),
-  ('bp_t90', 'title', 'Mythique Agrume', 0, true, 90, null, null, null),
-  ('bp_t95', 'title', 'Immortel Agrume', 0, true, 95, null, null, null),
-  ('bp_t100', 'title', 'Grand Maître Agrume', 0, true, 100, null, null, null),
-  ('bp_e10', 'name', 'Étincelle (BP)', 0, true, 10, null, null, null),
-  ('bp_e20', 'banner', 'Pulpe (BP)', 0, true, 20, null, null, null),
-  ('bp_e30', 'name', 'Jus (BP)', 0, true, 30, null, null, null),
-  ('bp_e40', 'name', 'Néon (BP)', 0, true, 40, null, null, null),
-  ('bp_e50', 'banner', 'Aurore (BP)', 0, true, 50, null, null, null),
-  ('bp_e60', 'name', 'Prisme (BP)', 0, true, 60, null, null, null),
-  ('bp_e70', 'banner', 'Verger (BP)', 0, true, 70, null, null, null),
-  ('bp_e80', 'name', 'Pressé à chaud (BP)', 0, true, 80, null, null, null),
-  ('bp_e90', 'banner', 'Orage (BP)', 0, true, 90, null, null, null),
-  ('bp_e100', 'banner', 'Grand Verger (BP)', 0, true, 100, null, null, null),
-  ('v_s1', 'title', 'Survivant de la Saison 1', 0, true, null, null, null, null),
-  ('v_s2', 'title', 'Guerrier de la Saison 2', 0, true, null, null, null, null),
-  ('v_s3', 'title', 'Vétéran All Star', 0, true, null, null, null, null),
-  ('v_badge', 'badge', 'Badge Vétéran', 0, true, null, null, null, null),
-  ('v_s3_top10', 'title', 'Top 10 All Star', 0, true, null, null, null, null),
-  ('v_s3_podium', 'title', 'Podium All Star', 0, true, null, null, null, null),
-  ('v_s3_champion', 'title', 'Champion·ne All Star', 0, true, null, null, null, null),
-  ('car_p_noir', 'car', 'Peinture Noir mat', 2000, false, null, null, null, null),
-  ('car_p_blanc', 'car', 'Peinture Blanc nacré', 2000, false, null, null, null, null),
-  ('car_p_violet', 'car', 'Peinture Violet néon', 4000, false, null, null, null, null),
-  ('car_p_cyan', 'car', 'Peinture Cyan', 4000, false, null, null, null, null),
-  ('car_p_chrome', 'car', 'Peinture Chrome', 8000, false, null, null, null, null),
-  ('car_p_or', 'car', 'Peinture Or', 12000, false, null, null, null, null),
-  ('car_m_familiale', 'car', 'Berline Familiale (rang C)', 3000, false, null, null, 'drive', 3000),
-  ('car_m_compacte', 'car', 'Compacte ST (rang B)', 10000, false, null, 'car_m_familiale', 'drive', 4500),
-  ('car_m_limousine', 'car', 'Limousine (rang A)', 25000, false, null, 'car_m_compacte', 'drive', 5000),
-  ('car_m_jdm', 'car', 'Berline JDM (rang S)', 60000, false, null, 'car_m_limousine', 'drive', 5500),
-  ('car_kit_1', 'car', 'Kit Rue', 2000, false, null, null, null, null),
-  ('car_kit_2', 'car', 'Kit Sport', 6000, false, null, 'car_kit_1', null, null),
-  ('car_kit_3', 'car', 'Kit Course', 15000, false, null, 'car_kit_2', null, null);
+insert into catalog (id, type, name, price, hidden, bp, req, req_game, req_score, until) values
+  ('t_rerc', 'title', 'Usager du RER C', 2000, false, null, null, null, null, null),
+  ('t_pepin', 'title', 'Petit pépin', 2000, false, null, null, null, null, null),
+  ('t_suppr', 'title', 'Train supprimé', 3000, false, null, null, null, null, null),
+  ('t_pausedej', 'title', 'Pause déj à 12 h 29', 3000, false, null, null, null, null, null),
+  ('t_mug', 'title', 'Mug à son nom', 4000, false, null, null, null, null, null),
+  ('t_trafic', 'title', 'Trafic perturbé', 5000, false, null, null, null, null, null),
+  ('t_fondperdu', 'title', 'Fond perdu', 6000, false, null, null, null, null, null),
+  ('t_v12', 'title', 'Version_finale_v12', 8000, false, null, null, null, null, null),
+  ('t_expresso', 'title', 'Habitué de l’Expresso', 8000, false, null, null, null, null, null),
+  ('t_ristretto', 'title', 'Réunion en Latte', 8000, false, null, null, null, null, null),
+  ('t_horsgab', 'title', 'Hors gabarit', 10000, false, null, null, null, null, null),
+  ('t_zeste', 'title', 'Un zeste de génie', 10000, false, null, null, null, null, null),
+  ('t_quadri', 'title', 'Imprimé en quadri', 12000, false, null, null, null, null, null),
+  ('t_quai', 'title', 'Quai 2, voie B', 12000, false, null, null, null, null, null),
+  ('t_chantiers', 'title', 'Roi du Château', 15000, false, null, null, null, null, null),
+  ('t_presse', 'title', 'Pressé à froid', 15000, false, null, null, null, null, null),
+  ('t_reperage', 'title', 'Repérage parfait', 18000, false, null, null, null, null, null),
+  ('t_bat', 'title', 'BAT validé', 20000, false, null, null, null, null, null),
+  ('t_coquille', 'title', 'Chasseur de coquilles', 20000, false, null, null, null, null, null),
+  ('t_teletravail', 'title', 'Télétravail le vendredi', 25000, false, null, null, null, null, null),
+  ('t_boss', 'title', 'Boss des jeux', 30000, false, null, null, null, null, null),
+  ('t_navigo', 'title', 'Navigo annuel', 35000, false, null, null, null, null, null),
+  ('t_agrumologue', 'title', 'Agrumologue diplômé', 45000, false, null, null, null, null, null),
+  ('t_s4', 'title', 'Pionnier de la Saison 4', 50000, false, null, null, null, null, null),
+  ('t_terminus', 'title', 'Terminus Versailles-Château', 75000, false, null, null, null, null, null),
+  ('t_pomelodor', 'title', 'Pomelo d’or', 120000, false, null, null, null, null, null),
+  ('t_legende', 'title', 'Légende du quai', 250000, false, null, null, null, null, null),
+  ('t_mythe', 'title', 'Mythe de l’open space', 500000, false, null, null, null, null, null),
+  ('t_toujours', 'title', 'Encore et toujours là', 1000000, false, null, null, null, null, null),
+  ('n_zest', 'name', 'Pseudo Zeste', 2000, false, null, null, null, null, null),
+  ('n_flesh', 'name', 'Pseudo Chair', 2000, false, null, null, null, null, null),
+  ('n_leaf', 'name', 'Pseudo Pousse', 2000, false, null, null, null, null, null),
+  ('n_sky', 'name', 'Pseudo Ciel', 2000, false, null, null, null, null, null),
+  ('n_albedo', 'name', 'Pseudo Albédo', 2000, false, null, null, null, null, null),
+  ('n_typo', 'name', 'Machine à écrire', 8000, false, null, null, null, null, null),
+  ('n_outline', 'name', 'Contour vectorisé', 12000, false, null, null, null, null, null),
+  ('n_misreg', 'name', 'Défaut de repérage', 20000, false, null, null, null, null, null),
+  ('n_peel', 'name', 'Écorce animée', 30000, false, null, null, null, null, null),
+  ('n_juice', 'name', 'Jus pressé', 40000, false, null, null, null, null, null),
+  ('n_neon', 'name', 'Néon de quai', 45000, false, null, null, null, null, null),
+  ('n_glitch', 'name', 'Écran SNCF', 45000, false, null, null, null, null, null),
+  ('n_spark', 'name', 'Zeste pétillant', 60000, false, null, null, null, null, null),
+  ('n_gold', 'name', 'Dorure à chaud', 120000, false, null, null, null, null, null),
+  ('b_zest', 'banner', 'Bannière Zeste', 3000, false, null, null, null, null, null),
+  ('b_flesh', 'banner', 'Bannière Chair', 3000, false, null, null, null, null, null),
+  ('b_leaf', 'banner', 'Bannière Feuille', 3000, false, null, null, null, null, null),
+  ('b_albedo', 'banner', 'Bannière Albédo', 3000, false, null, null, null, null, null),
+  ('b_dots', 'banner', 'Motif Trame', 10000, false, null, null, null, null, null),
+  ('b_grid', 'banner', 'Motif Grille de mise en page', 12000, false, null, null, null, null, null),
+  ('b_segments', 'banner', 'Motif Quartiers', 12000, false, null, null, null, null, null),
+  ('b_rails', 'banner', 'Motif Rails', 15000, false, null, null, null, null, null),
+  ('b_halftone', 'banner', 'Demi-teinte', 18000, false, null, null, null, null, null),
+  ('b_tickets', 'banner', 'Ticket t+', 20000, false, null, null, null, null, null),
+  ('b_blueprint', 'banner', 'Gabarit d’imposition', 25000, false, null, null, null, null, null),
+  ('b_cmyk', 'banner', 'Repérage CMJN', 35000, false, null, null, null, null, null),
+  ('b_pulp', 'banner', 'Effet Pulpe', 45000, false, null, null, null, null, null),
+  ('b_aurora', 'banner', 'Effet Aurore', 50000, false, null, null, null, null, null),
+  ('b_tide', 'banner', 'Effet Marée', 60000, false, null, null, null, null, null),
+  ('b_sunset', 'banner', 'Coucher sur les voies', 70000, false, null, null, null, null, null),
+  ('b_slice', 'banner', 'Tranche de pomelo', 80000, false, null, null, null, null, null),
+  ('b_storm', 'banner', 'Effet Orage sur les voies', 90000, false, null, null, null, null, null),
+  ('b_confetti', 'banner', 'Effet Confettis', 120000, false, null, null, null, null, null),
+  ('f_dashed', 'frame', 'Cadre Pointillés', 8000, false, null, null, null, null, null),
+  ('f_pulse', 'frame', 'Cadre Battement', 15000, false, null, null, null, null, null),
+  ('f_rails', 'frame', 'Cadre Rails', 25000, false, null, null, null, null, null),
+  ('f_leaves', 'frame', 'Cadre Feuilles', 35000, false, null, null, null, null, null),
+  ('f_cmyk', 'frame', 'Cadre CMJN', 45000, false, null, null, null, null, null),
+  ('f_orbit', 'frame', 'Cadre Orbite', 50000, false, null, null, null, null, null),
+  ('f_glow', 'frame', 'Cadre Néon', 70000, false, null, null, null, null, null),
+  ('f_slice', 'frame', 'Cadre Tranche', 90000, false, null, null, null, null, null),
+  ('f_prism', 'frame', 'Cadre Prisme', 120000, false, null, null, null, null, null),
+  ('bpm_t01', 'title', 'Résolution tenue', 0, true, null, null, null, null, null),
+  ('bpm_t02', 'title', 'Crêpe retournée', 0, true, null, null, null, null, null),
+  ('bpm_t03', 'title', 'Giboulée de mars', 0, true, null, null, null, null, null),
+  ('bpm_t04', 'title', 'Poisson d’avril', 0, true, null, null, null, null, null),
+  ('bpm_t05', 'title', 'Muguet du quai', 0, true, null, null, null, null, null),
+  ('bpm_t06', 'title', 'Pique-nique', 0, true, null, null, null, null, null),
+  ('bpm_t07', 'title', 'Feu d’artifice', 0, true, null, null, null, null, null),
+  ('bpm_t08', 'title', 'Congés payés', 0, true, null, null, null, null, null),
+  ('bpm_t09', 'title', 'Rentrée des classes', 0, true, null, null, null, null, null),
+  ('bpm_t10', 'title', 'Brume d’octobre', 0, true, null, null, null, null, null),
+  ('bpm_t11', 'title', 'Novembre sous la pluie', 0, true, null, null, null, null, null),
+  ('bpm_t12', 'title', 'Guirlande de décembre', 0, true, null, null, null, null, null),
+  ('bpm_hiver_b', 'banner', 'Bannière Hiver Agrume', 0, true, null, null, null, null, null),
+  ('bpm_hiver_f', 'frame', 'Cadre Hiver Agrume', 0, true, null, null, null, null, null),
+  ('bpm_printemps_b', 'banner', 'Bannière Printemps Pépin', 0, true, null, null, null, null, null),
+  ('bpm_printemps_f', 'frame', 'Cadre Printemps Pépin', 0, true, null, null, null, null, null),
+  ('bpm_ete_b', 'banner', 'Bannière Été Pulpe', 0, true, null, null, null, null, null),
+  ('bpm_ete_f', 'frame', 'Cadre Été Pulpe', 0, true, null, null, null, null, null),
+  ('bpm_automne_b', 'banner', 'Bannière Automne Zeste', 0, true, null, null, null, null, null),
+  ('bpm_automne_f', 'frame', 'Cadre Automne Zeste', 0, true, null, null, null, null, null),
+  ('g_seed', 'badge', 'Badge Pépin', 1000, false, null, null, null, null, null),
+  ('g_leaf', 'badge', 'Badge Feuille', 1500, false, null, null, null, null, null),
+  ('g_heart', 'badge', 'Badge Cœur', 2000, false, null, null, null, null, null),
+  ('g_flame', 'badge', 'Badge Flamme', 2500, false, null, null, null, null, null),
+  ('g_moon', 'badge', 'Badge Couche-tard', 3000, false, null, null, null, null, null),
+  ('g_sun', 'badge', 'Badge Lève-tôt', 3000, false, null, null, null, null, null),
+  ('g_train', 'badge', 'Badge Navigo', 4000, false, null, null, null, null, null),
+  ('g_ticket', 'badge', 'Badge Ticket t+', 4000, false, null, null, null, null, null),
+  ('g_bulb', 'badge', 'Badge Idée lumineuse', 5000, false, null, null, null, null, null),
+  ('g_palette', 'badge', 'Badge Nuancier', 6000, false, null, null, null, null, null),
+  ('g_book', 'badge', 'Badge Charte graphique', 6000, false, null, null, null, null, null),
+  ('g_coin', 'badge', 'Badge Pomels', 8000, false, null, null, null, null, null),
+  ('g_snake', 'badge', 'Badge Serpent', 8000, false, null, null, null, null, null),
+  ('g_blocks', 'badge', 'Badge Tetris', 8000, false, null, null, null, null, null),
+  ('g_2048', 'badge', 'Badge 2048', 8000, false, null, null, null, null, null),
+  ('g_bird', 'badge', 'Badge Flappy', 8000, false, null, null, null, null, null),
+  ('g_pokepom', 'badge', 'Badge PokePom', 8000, false, null, null, null, null, null),
+  ('g_career', 'badge', 'Badge Carrière', 8000, false, null, null, null, null, null),
+  ('g_wave', 'badge', 'Badge Vague', 10000, false, null, null, null, null, null),
+  ('g_robot', 'badge', 'Badge Automate', 12000, false, null, null, null, null, null),
+  ('g_mushroom', 'badge', 'Badge Champignon', 12000, false, null, null, null, null, null),
+  ('g_shades', 'badge', 'Badge Marché Noir', 15000, false, null, null, null, null, null),
+  ('g_bolt', 'badge', 'Badge Éclair', 20000, false, null, null, null, null, null),
+  ('g_medal', 'badge', 'Badge Médaille', 35000, false, null, null, null, null, null),
+  ('g_trophy', 'badge', 'Badge Trophée', 60000, false, null, null, null, null, null),
+  ('g_crown', 'badge', 'Badge Couronne', 150000, false, null, null, null, null, null),
+  ('bp_t5', 'title', 'Apprenti Agrume', 0, true, 5, null, null, null, null),
+  ('bp_t10', 'title', 'Recrue Agrume', 0, true, 10, null, null, null, null),
+  ('bp_t15', 'title', 'Disciple Agrume', 0, true, 15, null, null, null, null),
+  ('bp_t20', 'title', 'Guerrier Agrume', 0, true, 20, null, null, null, null),
+  ('bp_t25', 'title', 'Combattant Agrume', 0, true, 25, null, null, null, null),
+  ('bp_t30', 'title', 'Vétéran Agrume', 0, true, 30, null, null, null, null),
+  ('bp_t35', 'title', 'Aventurier Agrume', 0, true, 35, null, null, null, null),
+  ('bp_t40', 'title', 'Chasseur Agrume', 0, true, 40, null, null, null, null),
+  ('bp_t45', 'title', 'Chevalier Agrume', 0, true, 45, null, null, null, null),
+  ('bp_t50', 'title', 'Champion Agrume', 0, true, 50, null, null, null, null),
+  ('bp_t55', 'title', 'Élite Agrume', 0, true, 55, null, null, null, null),
+  ('bp_t60', 'title', 'Virtuose Agrume', 0, true, 60, null, null, null, null),
+  ('bp_t65', 'title', 'Maître Agrume', 0, true, 65, null, null, null, null),
+  ('bp_t70', 'title', 'Seigneur Agrume', 0, true, 70, null, null, null, null),
+  ('bp_t75', 'title', 'Héros Agrume', 0, true, 75, null, null, null, null),
+  ('bp_t80', 'title', 'Titan Agrume', 0, true, 80, null, null, null, null),
+  ('bp_t85', 'title', 'Légende Agrume', 0, true, 85, null, null, null, null),
+  ('bp_t90', 'title', 'Mythique Agrume', 0, true, 90, null, null, null, null),
+  ('bp_t95', 'title', 'Immortel Agrume', 0, true, 95, null, null, null, null),
+  ('bp_t100', 'title', 'Grand Maître Agrume', 0, true, 100, null, null, null, null),
+  ('bp_e10', 'name', 'Étincelle (BP)', 0, true, 10, null, null, null, null),
+  ('bp_e20', 'banner', 'Pulpe (BP)', 0, true, 20, null, null, null, null),
+  ('bp_e30', 'name', 'Jus (BP)', 0, true, 30, null, null, null, null),
+  ('bp_e40', 'name', 'Néon (BP)', 0, true, 40, null, null, null, null),
+  ('bp_e50', 'banner', 'Aurore (BP)', 0, true, 50, null, null, null, null),
+  ('bp_e60', 'name', 'Prisme (BP)', 0, true, 60, null, null, null, null),
+  ('bp_e70', 'banner', 'Verger (BP)', 0, true, 70, null, null, null, null),
+  ('bp_e80', 'name', 'Pressé à chaud (BP)', 0, true, 80, null, null, null, null),
+  ('bp_e90', 'banner', 'Orage (BP)', 0, true, 90, null, null, null, null),
+  ('bp_e100', 'banner', 'Grand Verger (BP)', 0, true, 100, null, null, null, null),
+  ('v_s1', 'title', 'Survivant de la Saison 1', 0, true, null, null, null, null, null),
+  ('v_s2', 'title', 'Guerrier de la Saison 2', 0, true, null, null, null, null, null),
+  ('v_s3', 'title', 'Vétéran All Star', 0, true, null, null, null, null, null),
+  ('v_badge', 'badge', 'Badge Vétéran', 0, true, null, null, null, null, null),
+  ('v_s3_top10', 'title', 'Top 10 All Star', 0, true, null, null, null, null, null),
+  ('v_s3_podium', 'title', 'Podium All Star', 0, true, null, null, null, null, null),
+  ('v_s3_champion', 'title', 'Champion·ne All Star', 0, true, null, null, null, null, null),
+  ('car_p_noir', 'car', 'Peinture Noir mat', 2000, false, null, null, null, null, null),
+  ('car_p_blanc', 'car', 'Peinture Blanc nacré', 2000, false, null, null, null, null, null),
+  ('car_p_violet', 'car', 'Peinture Violet néon', 4000, false, null, null, null, null, null),
+  ('car_p_cyan', 'car', 'Peinture Cyan', 4000, false, null, null, null, null, null),
+  ('car_p_chrome', 'car', 'Peinture Chrome', 8000, false, null, null, null, null, null),
+  ('car_p_or', 'car', 'Peinture Or', 12000, false, null, null, null, null, null),
+  ('car_m_familiale', 'car', 'Berline Familiale (rang C)', 3000, false, null, null, 'drive', 3000, null),
+  ('car_m_compacte', 'car', 'Compacte ST (rang B)', 10000, false, null, 'car_m_familiale', 'drive', 4500, null),
+  ('car_m_limousine', 'car', 'Limousine (rang A)', 25000, false, null, 'car_m_compacte', 'drive', 5000, null),
+  ('car_m_jdm', 'car', 'Berline JDM (rang S)', 60000, false, null, 'car_m_limousine', 'drive', 5500, null),
+  ('car_kit_1', 'car', 'Kit Rue', 2000, false, null, null, null, null, null),
+  ('car_kit_2', 'car', 'Kit Sport', 6000, false, null, 'car_kit_1', null, null, null),
+  ('car_kit_3', 'car', 'Kit Course', 15000, false, null, 'car_kit_2', null, null, null),
+  ('t_corresp', 'title', 'Correspondance ratée', 3000, false, null, null, null, null, null),
+  ('t_sens', 'title', 'Assis dans le sens de la marche', 4000, false, null, null, null, null, null),
+  ('t_cafe3', 'title', 'Café n°3 de la journée', 7000, false, null, null, null, null, null),
+  ('t_cale', 'title', 'Calé au millimètre', 14000, false, null, null, null, null, null),
+  ('t_rescape', 'title', 'Rescapé du RER C', 22000, false, null, null, null, null, null),
+  ('t_pressoir', 'title', 'Maître du pressoir', 55000, false, null, null, null, null, null),
+  ('t_dernier', 'title', 'Dernier train pour Versailles', 80000, false, null, null, null, null, null),
+  ('t_verger', 'title', 'Esprit du Verger', 180000, false, null, null, null, null, null),
+  ('n_ink', 'name', 'Encre fraîche', 15000, false, null, null, null, null, null),
+  ('n_pixel', 'name', 'Pixel PokePom', 25000, false, null, null, null, null, null),
+  ('n_drip', 'name', 'Goutte de jus', 30000, false, null, null, null, null, null),
+  ('n_aurora', 'name', 'Aurore boréale', 50000, false, null, null, null, null, null),
+  ('n_board', 'name', 'Tableau des départs', 70000, false, null, null, null, null, null),
+  ('n_holo', 'name', 'Holographique', 150000, false, null, null, null, null, null),
+  ('b_drift', 'banner', 'Tranches à la dérive', 22000, false, null, null, null, null, null),
+  ('b_rain', 'banner', 'Pluie sur la verrière', 30000, false, null, null, null, null, null),
+  ('b_quai', 'banner', 'Quai de nuit', 65000, false, null, null, null, null, null),
+  ('b_offset', 'banner', 'Presse offset', 85000, false, null, null, null, null, null),
+  ('b_fireworks', 'banner', 'Feux d’artifice', 160000, false, null, null, null, null, null),
+  ('f_film', 'frame', 'Cadre Pellicule', 20000, false, null, null, null, null, null),
+  ('f_bubbles', 'frame', 'Cadre Bulles de jus', 28000, false, null, null, null, null, null),
+  ('f_clock', 'frame', 'Cadre Horloge de quai', 55000, false, null, null, null, null, null),
+  ('f_peel', 'frame', 'Cadre Zeste en spirale', 80000, false, null, null, null, null, null),
+  ('f_eclipse', 'frame', 'Cadre Éclipse', 200000, false, null, null, null, null, null),
+  ('g_hourglass', 'badge', 'Badge Sablier', 5000, false, null, null, null, null, null),
+  ('g_paw', 'badge', 'Badge Patte de chat', 6000, false, null, null, null, null, null),
+  ('g_shield', 'badge', 'Badge Bouclier', 9000, false, null, null, null, null, null),
+  ('g_flag', 'badge', 'Badge Drapeau', 10000, false, null, null, null, null, null),
+  ('g_skull', 'badge', 'Badge Pirate', 25000, false, null, null, null, null, null),
+  ('g_cyclone', 'badge', 'Badge Cyclone', 45000, false, null, null, null, null, null),
+  ('x_noel_b', 'banner', 'Noël sur les voies', 40000, false, null, null, null, null, '2027-01-05'::date),
+  ('x_noel_f', 'frame', 'Cadre Guirlande', 30000, false, null, null, null, null, '2027-01-05'::date),
+  ('x_noel_t', 'title', 'Lutin du RER C', 12000, false, null, null, null, null, '2027-01-05'::date);
 insert into group_catalog (id, cat, name, price) values
   ('gb_zest', 'banner', 'Bannière Zeste', 2500),
   ('gb_flesh', 'banner', 'Bannière Chair', 2500),
@@ -658,7 +692,7 @@ begin
   select earn_day into e from profiles where id = u for update;
   if coalesce(e ->> 'day', '') <> _day()::text then e := jsonb_build_object('day', _day()::text); end if;
   select g.cap into cap from games g where g.id = p_game;
-  cap := coalesce(cap, case when p_game = 'pokepom' then 5000 else 3000 end);
+  cap := coalesce(cap, case when p_game in ('pokepom', 'carriere') then 5000 else 3000 end); -- Carrière : 5 000 par jour, classée et libre confondues
   mult := greatest(0.1, least(3, coalesce((eco ->> 'gain')::numeric, 1)));
   if _double(p_game) then mult := mult * 2; cap := cap * 2; end if;
   p_amount := round(p_amount * mult);
@@ -722,7 +756,7 @@ create or replace function _bp_threshold(g text, palier int) returns int languag
     when 'tetris' then 3 + round(greatest(1, palier) * 0.35)::int
     when 'g2048' then 800 + greatest(1, palier) * 160
     when 'flappy' then 4 + round(greatest(1, palier) * 0.4)::int
-    when 'rer' then 60 + round(greatest(1, palier) * 3)::int
+    when 'rer' then 20 + round(greatest(1, palier) * 1.6)::int -- déc. 2026 : 22 au départ, 100 au palier 50, 180 au palier 100
     else 10 end
 $$;
 create or replace function _bp_game(u uuid, d date, n int) returns text language sql immutable as $$
@@ -1048,7 +1082,7 @@ create or replace function _shop_deals(d date) returns text[] language sql stabl
   select coalesce(array_agg(id order by k), '{}') from (
     select id, k from (
       select id, md5(id || d::text) k, row_number() over (partition by type order by md5(id || d::text)) rn
-      from catalog where not hidden and bp is null and req is null and req_game is null and type in ('title', 'name', 'banner', 'frame', 'badge') and price between 3000 and 200000
+      from catalog where not hidden and bp is null and req is null and req_game is null and until is null and type in ('title', 'name', 'banner', 'frame', 'badge') and price between 3000 and 200000
     ) x where rn = 1 order by k limit 3) y
 $$;
 create or replace function shop_deals() returns jsonb language plpgsql security definer set search_path = public as $$
@@ -1064,7 +1098,7 @@ begin
   perform _live();
   perform 1 from profiles where id = u for update;
   if exists (select 1 from tx where user_id = u and label = 'Colis mystère' and (at at time zone 'Europe/Paris')::date = _day()) then perform _err('Un colis mystère par jour : reviens demain.'); end if;
-  select * into it from catalog c where not c.hidden and c.bp is null and c.req is null and c.req_game is null and c.type in ('title', 'name', 'banner', 'frame', 'badge')
+  select * into it from catalog c where not c.hidden and c.bp is null and c.req is null and c.req_game is null and c.until is null and c.type in ('title', 'name', 'banner', 'frame', 'badge')
     and c.price between 3000 and 25000 and not exists (select 1 from profiles where id = u and owned @> jsonb_build_array(c.id)) order by random() limit 1;
   if it.id is null then perform _err('Tu as déjà tout ce que le colis peut contenir. Bravo !'); end if;
   perform _credit(u, -7500, 'shop', 'Colis mystère');
@@ -1078,6 +1112,7 @@ begin
   perform _live();
   select * into it from catalog where id = p_id;
   if it.id is null or it.hidden then perform _err('Objet introuvable.'); end if;
+  if it.until is not null and _day() > it.until then perform _err('Édition limitée terminée : cet objet n’est plus en vente.'); end if;
   if exists (select 1 from profiles where id = u and owned @> jsonb_build_array(p_id)) then perform _err('Tu possèdes déjà cet objet.'); end if;
   if it.type = 'car' then perform _need('drive'); end if;
   if it.req is not null and not exists (select 1 from profiles where id = u and owned @> jsonb_build_array(it.req)) then
@@ -2370,10 +2405,16 @@ begin
     'mine', case when mine.id is null then null else to_jsonb(mine) end,
     'count', (select count(*) from carriere_runs where day = _day() and ranked),
     'registry', (select carriere_reg from profiles where id = u),
-    'top', (select coalesce(jsonb_agg(_run_view(r) order by r.score desc), '[]') from (select * from carriere_runs where day = _day() and ranked order by score desc limit 10) r));
+    'top', (select coalesce(jsonb_agg(_run_view(r) order by r.score desc), '[]') from (select * from carriere_runs where day = _day() and ranked order by score desc limit 10) r),
+    -- Mode libre (déc. 2026) : meilleur score de chacun cette semaine, et le tien
+    'free_cap', 1000,
+    'free_best', (select max(score) from carriere_runs where user_id = u and not ranked and day >= date_trunc('week', _day())::date),
+    'free_top', (select coalesce(jsonb_agg(_run_view(r) order by r.score desc), '[]') from (
+      select distinct on (user_id) * from carriere_runs where not ranked and day >= date_trunc('week', _day())::date order by user_id, score desc) r
+      where r.score > 0 limit 10));
 end $$;
 create or replace function carriere_submit(p_ranked boolean, p_choices jsonb, p_result jsonb, p_flags jsonb default '[]', p_token uuid default null) returns jsonb language plpgsql security definer set search_path = public as $$
-declare u uuid := _uid(); bad text; reg jsonb; fin text := left(coalesce(p_result ->> 'fin', 'carriere'), 30); r carriere_runs; give bigint := 0; rk int; cnt int; b bigint; f jsonb;
+declare u uuid := _uid(); bad text; reg jsonb; fin text := left(coalesce(p_result ->> 'fin', 'carriere'), 30); r carriere_runs; give bigint := 0; rk int; cnt int; b bigint; f jsonb; ref jsonb; mine jsonb; free_ok boolean := false; capped boolean := false;
 begin
   perform _need('carriere');
   -- Parties libres (non classées) : 40 par jour au plus, pour ne pas remplir la base
@@ -2399,6 +2440,24 @@ begin
       insert into cheat_flags (user_id, game, score, reason) values (u, 'carriere', (p_result ->> 'score')::int, 'fiche incohérente');
       return jsonb_build_object('error', 'Fiche de carrière incohérente : elle n’a pas été classée.');
     end if;
+    -- Dossier du jour : tout le monde part avec les mêmes 4 choix.
+    select coalesce(jsonb_agg(x order by x ->> 'ev'), '[]') into mine from jsonb_array_elements(coalesce(p_choices, '[]')) x where x ->> 'ev' like 'creation:%';
+    -- (la référence du jour est gardée dans meta : la première carrière classée envoyée la fixe)
+    select value into ref from meta where key = 'carriere_dossier' for update;
+    if ref is null or ref ->> 'day' is distinct from _day()::text then
+      insert into meta (key, value) values ('carriere_dossier', jsonb_build_object('day', _day()::text, 'choices', mine))
+        on conflict (key) do update set value = excluded.value;
+      ref := jsonb_build_object('choices', mine);
+    end if;
+    ref := ref -> 'choices';
+    if jsonb_array_length(mine) = 0 or mine <> ref then
+      insert into cheat_flags (user_id, game, score, reason) values (u, 'carriere', (p_result ->> 'score')::int, 'dossier du jour différent');
+      return jsonb_build_object('error', 'Ton dossier d’embauche ne correspond pas à celui du jour : recharge la page.');
+    end if;
+  elsif p_token is not null then
+    -- Mode libre : la partie doit être réelle (jeton, 30 s au moins) et cohérente pour rapporter des Pomels
+    bad := _session_check(u, 'carriere', p_token, coalesce((p_result ->> 'score')::int, 0), 30);
+    free_ok := bad is null and coalesce((p_result ->> 'score')::int, 0) <= 200 + 150 * jsonb_array_length(coalesce(p_choices, '[]'));
   end if;
   insert into carriere_runs (user_id, day, ranked, choices, score, fin, fin_label, note, years, service, salary, poste)
   values (u, _day(), coalesce(p_ranked, false), coalesce((select jsonb_agg(x) from (select x from jsonb_array_elements(coalesce(p_choices, '[]')) x limit 40) y), '[]'),
@@ -2412,10 +2471,20 @@ begin
     update carriere_runs set reward = give where id = r.id returning * into r;
     perform _feed('carriere', u, 'a fini sa carrière du jour : ' || coalesce(nullif(r.fin_label, ''), '—') || ' (' || r.score || ' pts).');
     select count(*) + 1 into rk from carriere_runs where day = _day() and ranked and score > r.score;
+  elsif free_ok then
+    -- 1 Pomel pour 4 points, 1 000 par jour au plus en mode libre
+    -- dans le plafond Carrière de 5 000 par jour (partagé avec la classée), dont 1 000 au plus en libre
+    give := _earn_today(u, 'carriere', least(r.score / 4, greatest(0, 1000 - coalesce(((select earn_day from profiles where id = u) ->> 'm_carr_libre')::bigint, 0))));
+    perform _house_cap(u, 'm_carr_libre', give, 1000);
+    capped := give < r.score / 4;
+    if give > 0 then perform _credit(u, give, 'carriere', 'Carrière libre — ' || coalesce(nullif(r.fin_label, ''), 'fiche de sortie')); end if;
+    update carriere_runs set reward = give where id = r.id returning * into r;
   end if;
   select count(*) into cnt from carriere_runs where day = _day() and ranked;
   select balance into b from profiles where id = u;
-  return jsonb_build_object('run', to_jsonb(r), 'rank', rk, 'count', cnt, 'balance', b, 'registry', reg);
+  return jsonb_build_object('run', to_jsonb(r), 'rank', rk, 'count', cnt, 'balance', b, 'registry', reg, 'capped', capped,
+    'free_rank', case when not r.ranked then (select count(*) + 1 from (select user_id, max(score) m from carriere_runs where not ranked and day >= date_trunc('week', _day())::date and user_id <> u group by user_id) x
+      where x.m > (select max(score) from carriere_runs where user_id = u and not ranked and day >= date_trunc('week', _day())::date)) end);
 end $$;
 create or replace function carriere_stats(p_day date default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare d date := coalesce(p_day, _day()); ev jsonb := '{}'; r record;
