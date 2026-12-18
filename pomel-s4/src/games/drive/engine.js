@@ -9,6 +9,8 @@ import { GAMES, SHOP, scoreText } from '../../data/catalog.js';
 import { CARS, loadSetup, carStats } from './cars.js';
 import { buildTrack, buildWorld, loadScenery, HW, CURB, N } from './world.js';
 import { loadCar, ghostOf } from './car.js';
+import { vehicle, driveStep, resetDrive } from './physics.js';
+import { createDriveAudio } from './audio.js';
 import { smokeFx, sparkFx, tailLights } from './fx.js';
 import { createPost } from './post.js';
 import { floraDispose } from './flora.js';
@@ -20,7 +22,6 @@ export const LAPS = 1;
 const SECTORS = [1 / 3, 2 / 3];
 const TIME_BASE = GAMES.drive.timeBase;
 const W = 960, H = 540;
-const G = 9.81;
 const BASE = new URL('drive/', document.baseURI).href; // modèles 3D dans public/drive/
 // un fantôme par circuit (v3 = course en 1 tour ; les fantômes 3 tours des versions d'avant sont effacés)
 const ghostKey = (id) => `pomel-drive-ghost-v3-${id}`;
@@ -239,7 +240,7 @@ const ENGINE = {
 
     // ── État ──
     let disposed = false, paused = false, ready = false, wantStart = false, camMode = 0, msgT = 0;
-    let car = null, carStatsCur = null, ghostMesh = null, carToken = 0;
+    let car = null, carStatsCur = null, VP = null, ghostMesh = null, carToken = 0;
     const keys = { gas: false, brake: false, left: false, right: false, hand: false };
     const st = { phase: 'idle', x: 0, z: 0, head: 0, vx: 0, vz: 0, vl: 0, yaw: 0, steer: 0, idx: 4, prog: 0, cps: new Set(), sec: [], t: 0, prevF: 0, count: 3.5, roll: 0, pitch: 0, along: 0, shake: 0, gear: 'N', frames: [], frameT: 0, ghost: loadGhost(), orbit: 0, introT: 0 };
     if (import.meta.env.DEV) { window.__drive = st; window.__driveDbg = { camera, scene, renderer, post, get car() { return car; } }; } // inspection (tests en local)
@@ -250,7 +251,7 @@ const ENGINE = {
       const bar = H$[`s${k - 1}`]; if (bar) bar.className = d == null ? 'on' : d < 0 ? 'good' : 'bad';
     };
     const INTRO = 3.2; // survol du circuit avant le compte à rebours (passable)
-    const place = (i) => { Object.assign(st, { x: P[i].x, z: P[i].z, head: Math.atan2(T[i].x, T[i].z), vx: 0, vz: 0, vl: 0, yaw: 0, steer: 0, idx: i }); };
+    const place = (i) => { const e = st.erpm; resetDrive(st); Object.assign(st, { x: P[i].x, z: P[i].z, head: Math.atan2(T[i].x, T[i].z), vx: 0, vz: 0, vl: 0, yaw: 0, steer: 0, idx: i, erpm: e || 0 }); };
     place(4);
 
     // Traces de pneus : petits rectangles sombres posés derrière les roues arrière quand ça glisse (anneau de 900)
@@ -278,7 +279,7 @@ const ENGINE = {
     function effects(dt) {
       const c = carStatsCur || CARS[0], back = (c.length || 4.2) * 0.32, fx = Math.sin(st.head), fz = Math.cos(st.head);
       const racing = st.phase === 'race' || st.phase === 'done';
-      const spin = racing && st.inp?.gas && Math.abs(st.vl) < 9 && st.t < 2.5 ? 0.5 : 0; // départ arraché
+      const spin = racing ? Math.min(1, (st.spin || 0) * 1.2) : 0; // patinage (départ arraché, propulsion)
       const s = Math.max(spin, racing ? Math.min(1, ((st.slip || 0) - 0.16) * 3) : 0);
       if (s > 0 && (st.smokeAcc = (st.smokeAcc || 0) + dt * 70 * s) >= 1) {
         for (; st.smokeAcc >= 1; st.smokeAcc--) for (const sd of [0.75, -0.75]) {
@@ -307,7 +308,7 @@ const ENGINE = {
       const pid = garage ? garage.paint : setup.paint?.[cfg.id];
       const item = pid && (garage || owned.includes(pid)) ? SHOP.find((i) => i.id === pid) : null; // peinture achetée (sinon d'origine)
       const sig = `${cfg.id}|${item?.id || ''}`;
-      carStatsCur = carStats(cfg.id === setup.car ? setup : { car: cfg.id, tune: ZERO });
+      carStatsCur = carStats(cfg.id === setup.car ? setup : { car: cfg.id, tune: ZERO }); VP = vehicle(carStatsCur);
       if (!force && car?.sig === sig) return;
       const token = ++carToken;
       const next = await loadCar(loader, cfg, BASE + cfg.file);
@@ -375,57 +376,16 @@ const ENGINE = {
       if (touch.on) return { gas: !keys.brake && !keys.hand, brake: keys.brake, hand: keys.hand, left: false, right: false, axis: touch.axis };
       return keys;
     };
-    // Modèle « bicyclette » dynamique : chaque essieu a son adhérence, qui sature au-delà d'un angle de dérive
-    // (≈ 6°) puis retombe : on peut glisser, contre-braquer, faire survirer au lever de pied ou au frein à main.
-    // Le poids passe sur l'avant au freinage (l'arrière s'allège) et sur l'arrière à l'accélération.
-    const tyre = (alpha) => Math.sin(1.5 * Math.atan(17 * alpha)); // 1 au pic, ≈ 0,7 en pleine glisse
+    // Physique de la voiture : physics.js (moteur, boîte, pneus, transferts de charge), 240 pas par seconde
     function physics(dt) {
       const racing = st.phase === 'race';
-      const inp = racing ? input() : { gas: false, brake: st.phase === 'done', left: false, right: false, hand: false };
-      const c = carStatsCur || CARS[0];
-      const L = (c.length || 4.2) * 0.6, la = L * 0.48, lb = L * 0.52, hcg = 0.32, m = 1200, Iz = m * la * lb;
-      const fx = Math.sin(st.head), fz = Math.cos(st.head), rx = fz, rz = -fx;
-      let u = st.vx * fx + st.vz * fz, v = st.vx * rx + st.vz * rz, r = st.yaw;
-      const speed = Math.abs(u), mu = c.grip * (st.curb ? 0.94 : 1); // vibreurs : un peu moins d'adhérence
-      // Braquage : limité à ce que l'avant peut tenir (aide au clavier), plus vif à basse vitesse.
-      // Le volant revient plus vite qu'il ne part, et se fait plus doux à haute vitesse (moins de coups de volant).
-      const maxSteer = Math.min(0.6 * c.steer, (L * mu * G / Math.max(speed * speed, 1) + 0.11) * c.steer);
-      const want = (inp.axis ?? ((inp.left ? 1 : 0) - (inp.right ? 1 : 0))) * maxSteer;
-      const rate = (want && Math.sign(want) === Math.sign(st.steer) ? 8 : 12) * (1.15 - Math.min(0.35, speed / 160));
-      st.steer += (want - st.steer) * Math.min(1, dt * rate);
-      const d = st.steer;
-      // Longitudinal : moteur, freins, frottements (gâchettes de manette : dosables)
-      let ax = 0;
-      if (inp.gas) ax = (u < -0.5 ? 9 : c.accel * Math.max(0.12, 1 - u / c.top)) * (inp.throttle ?? 1);
-      else if (inp.brake) ax = (u > 0.5 ? -10.5 : (racing ? -3.2 * Math.max(0, 1 + u / 9) : -Math.sign(u) * 6)) * Math.max(0.25, inp.brakeV ?? 1);
-      ax -= 0.0016 * u * Math.abs(u) + (speed > 0.1 ? 0.18 * Math.sign(u) : 0);
-      if (inp.hand) ax -= Math.sign(u) * 2.6;
-      // Charges par essieu (transfert longitudinal)
-      const fzF = Math.max(0.15, (lb - (ax * hcg) / G) / L) * m * G, fzR = m * G - fzF;
-      // l'usage longitudinal du pneu réduit sa réserve latérale (cercle d'adhérence, adouci pour rester jouable)
-      const use = Math.min(0.9, Math.abs(ax) / (mu * G));
-      const capF = mu * fzF * Math.sqrt(1 - 0.5 * use * use);
-      const capR = mu * 1.06 * fzR * Math.sqrt(1 - 0.5 * use * use) * (inp.hand ? 0.42 / c.hand : 1);
-      const uu = Math.max(Math.abs(u), 1.5), sg = u < 0 ? -1 : 1;
-      const aF = Math.atan2(v + la * r, uu) - d * sg, aR = Math.atan2(v - lb * r, uu);
-      const Ff = -capF * tyre(aF), Fr = -capR * tyre(aR);
-      let du = ax + v * r - (Ff * Math.sin(d)) / m;
-      let dv = (Ff * Math.cos(d) + Fr) / m - u * r;
-      let dr = (la * Ff * Math.cos(d) - lb * Fr) / Iz;
-      // Aide à la stabilité (au clavier, le braquage est tout ou rien) : ramène doucement la rotation vers ce que
-      // demande le volant. Coupée au frein à main et pendant la glisse qui suit, pour laisser drifter.
-      st.handT = inp.hand ? 0.7 : Math.max(0, (st.handT || 0) - dt);
-      if (!st.handT) { const rk = Math.max(-mu * G / Math.max(speed, 2), Math.min(mu * G / Math.max(speed, 2), (u * Math.tan(d)) / L)); dr += (rk - r) * (4.5 / c.hand); }
-      u += du * dt; v += dv * dt; r += dr * dt;
-      if (!inp.gas && Math.abs(u) < 0.3) u = 0;
-      // À basse vitesse, le modèle dynamique laisse la place à une géométrie simple (pas de dérive à l'arrêt)
-      const w = Math.min(1, Math.max(0, (Math.abs(u) - 2) / 4));
-      if (w < 1) { const rk = (u * Math.tan(d)) / L; r = r * w + rk * (1 - w); v *= w + (1 - w) * Math.exp(-12 * dt); }
-      st.slip = Math.max(Math.abs(aR), Math.abs(aF + d * sg) * 0.4) * w * (speed > 4 ? 1 : 0);
-      st.head += r * dt;
-      const nfx = Math.sin(st.head), nfz = Math.cos(st.head);
-      st.vx = nfx * u + nfz * v; st.vz = nfz * u - nfx * v; st.yaw = r;
-      st.x += st.vx * dt; st.z += st.vz * dt;
+      const live = racing || st.phase === 'count' ? input() : null;
+      const inp = racing ? live : { gas: false, brake: st.phase === 'done', left: false, right: false, hand: false };
+      const V = VP || (VP = vehicle(carStatsCur || CARS[0]));
+      // compte à rebours : l'accélérateur fait monter le régime à l'arrêt
+      const env = { racing, curb: st.curb, rev: st.phase === 'count' ? !!(live?.gas || keys.gas) : st.phase === 'race' || st.phase === 'done' ? undefined : false };
+      driveStep(st, inp, V, dt / 2, env); driveStep(st, inp, V, dt / 2, env);
+      const speed = Math.abs(st.vl);
       // Muret : on rebondit un peu, on glisse le long (frottement), la voiture se recale dans l'axe
       let best = 1e12, bi = st.idx;
       for (let k = -60; k <= 60; k++) { const i = (st.idx + k + N) % N, dx = P[i].x - st.x, dz = P[i].z - st.z, dd = dx * dx + dz * dz; if (dd < best) { best = dd; bi = i; } }
@@ -452,11 +412,8 @@ const ENGINE = {
         st.vx *= 1 - 1.2 * dt; st.vz *= 1 - 1.2 * dt;
       }
       if (st.curb && speed > 8) st.shake = Math.max(st.shake, 0.12);
-      const lat = u * r;
-      st.roll += (Math.max(-0.08, Math.min(0.08, -lat * 0.009)) - st.roll) * Math.min(1, dt * 6);
-      st.pitch += (Math.max(-0.05, Math.min(0.05, -ax * 0.006)) - st.pitch) * Math.min(1, dt * 6);
       st.shake = Math.max(0, st.shake - dt * 3);
-      st.along += u * dt; st.vl = u; st.inp = inp;
+      st.along += st.vl * dt; st.inp = inp;
     }
     // Temps du fantôme au même point du circuit (écart en direct) : ses images gardent sa progression
     function ghostTimeAt(prog) {
@@ -577,78 +534,35 @@ const ENGINE = {
       sunLight.target.position.set(st.x, 0, st.z);
     }
 
-    // ── Son moteur (Web Audio, synthétisé) ──
+    // ── Son (audio.js : moteur cylindre par cylindre, pneus, route, vent) ──
     // Son coupé : bouton haut-parleur (ou touche M), retenu d'une partie à l'autre sur cet appareil
-    let audio = null, muted = (() => { try { return localStorage.getItem('pomel-drive-mute') === '1'; } catch { return false; } })();
+    const sound = createDriveAudio();
+    let muted = (() => { try { return localStorage.getItem('pomel-drive-mute') === '1'; } catch { return false; } })();
     const SND_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
     const SND_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>';
     const syncSnd = () => { const b = $h('snd'); if (!b) return; b.innerHTML = muted ? SND_OFF : SND_ON; b.classList.toggle('off', muted); b.setAttribute('aria-pressed', String(muted)); b.title = muted ? 'Remettre le son (M)' : 'Couper le son (M)'; b.setAttribute('aria-label', b.title); };
+    const audioStart = () => { if (!muted) sound.start(carStatsCur?.id || CARS[0].id); };
     function setMuted(m) {
       muted = m;
       try { localStorage.setItem('pomel-drive-mute', m ? '1' : '0'); } catch {}
-      if (audio) audio.master.gain.setTargetAtTime(0, audio.ac.currentTime, 0.02);
-      if (!m) audioStart();
+      if (!m) audioStart(); // coupé : updateAudio() ramène le volume à zéro
       syncSnd();
     }
     syncSnd();
     $h('snd').addEventListener('click', (e) => { e.stopPropagation(); setMuted(!muted); });
-    const GEARS = [0, 11, 19, 27, 35, 43, 99];
-    function audioStart() {
-      if (audio || muted) return;
-      try {
-        const ac = new AudioContext(), master = ac.createGain(), lp = ac.createBiquadFilter();
-        master.gain.value = 0.14; master.connect(ac.destination); lp.type = 'lowpass'; lp.frequency.value = 900; lp.connect(master);
-        const o1 = ac.createOscillator(), o2 = ac.createOscillator(), g1 = ac.createGain(), g2 = ac.createGain();
-        o1.type = 'sawtooth'; o2.type = 'square'; g1.gain.value = 0.5; g2.gain.value = 0.18;
-        o1.connect(g1).connect(lp); o2.connect(g2).connect(lp); o1.start(); o2.start();
-        // crissement : bruit blanc filtré, monté avec la glisse
-        const nb = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), ch = nb.getChannelData(0);
-        for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
-        const ns = ac.createBufferSource(), bp = ac.createBiquadFilter(), sq = ac.createGain();
-        ns.buffer = nb; ns.loop = true; bp.type = 'bandpass'; bp.frequency.value = 1700; bp.Q.value = 6; sq.gain.value = 0;
-        ns.connect(bp).connect(sq).connect(master); ns.start();
-        audio = { ac, o1, o2, lp, master, sq };
-      } catch {}
-    }
-    function thump(v) {
-      if (!audio || muted) return;
-      const { ac } = audio, o = ac.createOscillator(), g = ac.createGain();
-      o.type = 'triangle'; o.frequency.value = 70; g.gain.setValueAtTime(Math.min(0.5, v / 20), ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.25);
-      o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.3);
-    }
-    function beep(f, d) {
-      if (!audio || muted) return;
-      const { ac } = audio, o = ac.createOscillator(), g = ac.createGain();
-      o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(0.07, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + d);
-      o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + d + 0.02);
-    }
+    const thump = (v) => { if (!muted) sound.thump(v); };
+    const beep = (f, d) => { if (!muted) sound.beep(f, d); };
     const pop = (t, go) => { const c = H$.center; c.textContent = t; c.className = 'dh-center'; void c.offsetWidth; c.className = `dh-center pop${go ? ' go' : ''}`; };
-    function shift() {
-      if (!audio || muted) return;
-      const { ac } = audio, o = ac.createOscillator(), g = ac.createGain();
-      o.type = 'square'; o.frequency.value = 140; g.gain.setValueAtTime(0.05, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.07);
-      o.connect(g).connect(audio.master); o.start(); o.stop(ac.currentTime + 0.08);
-      audio.master.gain.setValueAtTime(0.05, ac.currentTime); // coupure d'allumage le temps du passage
-    }
     function updateAudio() {
-      const v = Math.abs(st.vl);
-      let g = 1; while (g < 5 && v > GEARS[g]) g++;
-      if (st.gearN && g > st.gearN && st.phase === 'race') shift(); // passage de rapport : petit claquement
-      st.gearN = g;
-      st.gear = st.vl < -0.5 ? 'R' : v < 0.5 ? 'N' : g;
-      // régime : remonte vers le haut du rapport, et monte à vide au départ quand on appuie
-      const rpmT = st.phase === 'count' ? (st.inp?.gas || keys.gas ? 0.85 : 0.12) : Math.min(1, Math.max(0.08, (v - GEARS[g - 1]) / (GEARS[g] - GEARS[g - 1])));
-      st.rpm = (st.rpm || 0) + (rpmT - (st.rpm || 0)) * 0.25;
-      H$.rpm.setAttribute('stroke-dasharray', `${(st.rpm * 100).toFixed(1)} 100`); H$.rpm.classList.toggle('red', st.rpm > 0.9);
-      if (!audio) return;
-      const on = st.phase === 'count' || st.phase === 'race' || st.phase === 'done';
-      audio.master.gain.setTargetAtTime(on && !muted && !paused ? 0.14 : 0, audio.ac.currentTime, 0.1);
-      const rpm = st.rpm;
-      const f = 38 + rpm * 120 + (st.phase === 'count' ? 14 : 0);
-      audio.o1.frequency.setTargetAtTime(f, audio.ac.currentTime, 0.05);
-      audio.o2.frequency.setTargetAtTime(f * 2.01, audio.ac.currentTime, 0.05);
-      audio.lp.frequency.setTargetAtTime(500 + (st.inp?.gas ? 900 : 300) + rpm * 600, audio.ac.currentTime, 0.08);
-      audio.sq.gain.setTargetAtTime(Math.min(1.4, Math.max(0, (st.slip || 0) - 0.1) * 6), audio.ac.currentTime, 0.06);
+      const racing = st.phase === 'race' || st.phase === 'done';
+      st.gear = st.gi === -1 ? 'R' : racing && Math.abs(st.vl) < 0.5 && !(st.thr > 0) ? 'N' : st.phase === 'race' || st.phase === 'done' ? st.gi + 1 : 'N';
+      const rn = Math.min(1, st.rpmN || 0);
+      H$.rpm.setAttribute('stroke-dasharray', `${(rn * 100).toFixed(1)} 100`); H$.rpm.classList.toggle('red', rn > 0.92);
+      if (st.shifted && st.phase === 'race' && !muted) sound.clunk();
+      st.shifted = 0;
+      if (carStatsCur) sound.setCar(carStatsCur.id);
+      const on = (st.phase === 'count' || st.phase === 'race' || st.phase === 'done') && !muted && !paused;
+      sound.update({ on, rpm: (st.erpm || 0) * 60 / (2 * Math.PI), rpmN: rn, load: st.load || 0, thr: st.thr || 0, boost: st.boost || 0, speed: st.vl || 0, slip: st.slip || 0, spin: st.spin || 0, curb: !!st.curb, hand: !!st.inp?.hand });
     }
 
     // ── Boucle ──
@@ -759,7 +673,7 @@ const ENGINE = {
       pause() { if (!paused) { paused = true; flash('PAUSE · P POUR REPRENDRE', 9999); } }, togglePause() { paused = !paused; flash(paused ? 'PAUSE' : '', paused ? 9999 : 0.01); },
       dispose() {
         disposed = true; cancelAnimationFrame(raf); ro.disconnect(); ro2.disconnect(); hud.remove();
-        audio?.ac.close();
+        sound.close();
         if (document.fullscreenElement === frame) document.exitFullscreen?.();
         scene.traverse((o) => { o.geometry?.dispose?.(); [].concat(o.material || []).forEach((m) => { Object.values(m).forEach((v) => v?.isTexture && v.dispose()); m.dispose?.(); }); });
         scene.environment?.dispose(); post.dispose(); floraDispose();

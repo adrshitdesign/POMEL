@@ -7,15 +7,17 @@ import { icon } from '../../lib/icons.js';
 import { esc } from '../../lib/dom.js';
 import { nf } from '../../lib/fmt.js';
 import { SHOP, scoreText } from '../../data/catalog.js';
+import { zeroTo100 as physZeroTo100 } from './physics.js';
 import { CARS, SCENERY_CREDITS, TUNING, TUNING_MAX, KITS, tuningBudget, carItem, hasCar, loadSetup, saveSetup, carStats } from './cars.js';
 
 const RANK_COLOR = { D: '#A3B4A8', C: '#86D19A', B: '#7aa7ff', A: '#FF7C86', S: '#F5CF4A' };
 const rankTag = (r, big) => `<span class="dg-rank${big ? ' big' : ''}" style="background:${RANK_COLOR[r]}">${r}</span>`;
-// 0 à 100 km/h, avec la même formule que la physique (moteur, traînée, roulement)
-const zeroTo100 = (s) => { let u = 0, t = 0; while (u < 27.78 && t < 30) { u += (s.accel * Math.max(0.12, 1 - u / s.top) - 0.0016 * u * u - 0.18) / 60; t += 1 / 60; } return t; };
+// 0 à 100 km/h : la vraie physique de la course (moteur, boîte, adhérence, traînée), gardée en mémoire
+const z100 = new Map();
+const zeroTo100 = (s) => { const k = `${s.id}|${s.accel}|${s.top}|${s.grip}`; if (!z100.has(k)) z100.set(k, physZeroTo100(s)); return z100.get(k); };
 const STATS = [
   ['Vitesse de pointe', (s) => s.top, 46, 76, (s) => `${Math.round(s.top * 3.6)} km/h`],
-  ['Accélération', (s) => -zeroTo100(s), -9.5, -5, (s) => `0-100 en ${zeroTo100(s).toFixed(1).replace('.', ',')} s`],
+  ['Accélération', (s) => -zeroTo100(s), -10.8, -6.5, (s) => `0-100 en ${zeroTo100(s).toFixed(1).replace('.', ',')} s`],
   ['Adhérence', (s) => s.grip, 0.9, 1.2, (s) => `${Math.round(s.grip * 100)}`],
   ['Braquage', (s) => s.steer, 0.85, 1.4, (s) => `${Math.round(s.steer * 100)}`],
 ];

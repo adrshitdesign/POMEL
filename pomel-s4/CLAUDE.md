@@ -249,6 +249,8 @@ Pas de variables `vars.*` sur GitHub : l'URL et la clé sont écrites directemen
 - Garage (`garage.js`) : salle d'exposition dans l'image du jeu, ouverte par le bouton « Garage » de l'écran de départ. Le moteur montre la voiture choisie sur un podium (`showroom()`). Sur un cadre étroit, le panneau passe sous l'image.
 - Course : survol du circuit (passable), compte à rebours, HUD (chrono, secteurs, écart en direct, compte-tours, minicarte tournante), arrivée au ralenti.
 - Pas de nitro : Adr l'a fait retirer (déc. 2026).
+- Physique (`physics.js`, sans Three.js, 240 pas/s) : fiches techniques par voiture (`SPEC` : masse, empattement, voie, centre de gravité, traction ou propulsion, rapports), courbe de couple (atmo ou turbo), boîte auto qui passe au meilleur moment, embrayage au départ, pneus « magic formula » avec sensibilité à la charge et cercle d'adhérence, transferts de charge, ABS, antipatinage, frein à main qui bloque l'arrière. La puissance vient de `accel` et la traînée est calculée pour atteindre `top`. Le garage s'en sert pour le 0 à 100. Après un changement, refaire les chronos en Citadine (1:03–1:18).
+- Son (`audio.js`) : moteur synthétisé cylindre par cylindre dans un AudioWorklet (ordre d'allumage, échappement, admission, turbo, pétarades), régime et charge venus de la physique ; pneus, roulement, vibreurs, vent, chocs. Un profil par voiture (`PROFILES`).
 - `fx.js` : fumée des pneus, étincelles contre le muret, feux arrière. Manette gérée dans `engine.js` (`gamepad()`). En local, `__drive.devCam = [x, y, z, visée x, y, z]` fixe la caméra pour les captures.
 
 ## Économie (repères)
