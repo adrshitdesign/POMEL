@@ -138,16 +138,18 @@ const ENGINE = {
       .dh.compact .dh-msg { font-size: 12px; padding: 5px 12px; white-space: normal; width: max-content; max-width: 82%; text-align: center; top: 26%; }
       .dh-rs { right: 100px; font-size: 18px; }
       .dh.compact .dh-fs { top: 8px; right: 8px; }
-      /* Tactile : on braque en glissant au pouce gauche, FREIN et FAM sous le pouce droit, le compteur passe à gauche.
+      /* Tactile : joystick sous le pouce gauche, FREIN et FAM sous le pouce droit, le compteur au centre.
          Gaucher (.lefty, bouton ⇄ de la page) : tout s'inverse. */
       .dh-pad { right: 12px; flex-direction: row; }
       .lefty .dh-pad { right: auto; left: 12px; flex-direction: row-reverse; }
-      .dh.touch .dh-speedo { right: auto; left: 10px; }
-      .lefty .dh.touch .dh-speedo { left: auto; right: 10px; }
       .dh.compact .dh-pad { transform: scale(.74); transform-origin: bottom right; left: auto !important; right: 6px !important; bottom: 6px !important; }
       .lefty .dh.compact .dh-pad { transform-origin: bottom left; right: auto !important; left: 6px !important; }
-      .dh.compact.touch .dh-speedo { transform-origin: bottom left; right: auto; left: 4px; }
-      .lefty .dh.compact.touch .dh-speedo { transform-origin: bottom right; left: auto; right: 4px; }
+      /* au doigt, le compteur monte au-dessus de FREIN / FAM (le joystick est sous l'autre pouce) ; petit cadre : sans minicarte */
+      .dh.touch .dh-speedo { transform: scale(.7); transform-origin: bottom right; bottom: 96px; }
+      .lefty .dh.touch .dh-speedo { right: auto; left: 10px; transform-origin: bottom left; }
+      .dh.compact.touch .dh-speedo { transform: scale(.4); transform-origin: bottom right; right: 4px; bottom: 56px; }
+      .lefty .dh.compact.touch .dh-speedo { right: auto; left: 4px; transform-origin: bottom left; }
+      .dh.compact.touch .dh-map { display: none; }
       .dh-snd { position: absolute; top: 12px; right: 56px; width: 36px; height: 36px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .12); background: rgba(8, 10, 14, .62); color: #F4EFE6; pointer-events: auto; cursor: pointer; display: grid; place-items: center; padding: 0; }
       .dh-snd svg { width: 18px; height: 18px; } .dh-snd.off { color: #ff8a95; border-color: rgba(255, 124, 134, .45); }
       .dh.compact .dh-snd { top: 8px; right: 50px; }
@@ -198,20 +200,31 @@ const ENGINE = {
     $h('fs').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else frame.requestFullscreen?.(); });
 
     // ── Conduite au doigt (téléphone, tablette) ──
-    // Glisser à gauche ou à droite n'importe où sur l'image pour braquer (plus on glisse, plus on tourne),
-    // l'accélération est automatique ; deux boutons : FREIN (et marche arrière) et frein à main.
-    const touch = { on: matchMedia('(pointer: coarse)').matches, id: null, x0: 0, axis: 0 };
+    // Joystick sous le pouce gauche (sous le droit en mode gaucher) : il se place là où on pose le pouce.
+    // Gauche / droite = direction, dosable (plus on pousse, plus on tourne, avec une zone morte au centre) ;
+    // vers le bas = frein (et marche arrière). L'accélération est automatique. FREIN et FAM restent sous l'autre pouce.
+    const touch = { on: matchMedia('(pointer: coarse)').matches, id: null, x0: 0, y0: 0, axis: 0, brake: 0 };
     const pad = document.createElement('div');
     const tbtn = 'pointer-events:auto;touch-action:none;width:64px;height:64px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(8,10,14,.55);color:#F4EFE6;font:700 11px var(--mono, monospace);letter-spacing:.08em;backdrop-filter:blur(6px);user-select:none;-webkit-user-select:none';
     pad.style.cssText = 'position:absolute;bottom:12px;display:none;gap:10px;align-items:flex-end';
     pad.innerHTML = `<button data-t="hand" style="${tbtn};width:52px;height:52px;font-size:10px">FAM</button><button data-t="brake" style="${tbtn};width:72px;height:72px">FREIN</button>`;
     pad.classList.add('dh-pad');
     hud.appendChild(pad);
-    const knob = document.createElement('div'); // repère du doigt : montre le braquage
-    knob.style.cssText = 'position:absolute;bottom:22px;left:50%;width:120px;height:6px;margin-left:-60px;border-radius:3px;background:rgba(255,255,255,.14);display:none';
-    knob.innerHTML = '<i style="position:absolute;top:-5px;left:50%;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:#F5CF4A;box-shadow:0 2px 8px rgba(0,0,0,.4)"></i>';
-    hud.appendChild(knob);
-    const showTouch = () => { const on = touch.on && st.phase !== 'idle'; pad.style.display = on ? 'flex' : 'none'; knob.style.display = on ? 'block' : 'none'; hud.classList.toggle('touch', touch.on); };
+    let JR = 56; // rayon de course du joystick (px), plus petit sur un petit cadre
+    const joySize = () => { JR = Math.round(Math.max(34, Math.min(60, canvas.clientHeight * 0.2))); joy.style.width = joy.style.height = `${JR * 2}px`; joy.style.margin = `-${JR}px 0 0 -${JR}px`; const k = joy.firstElementChild, d = Math.round(JR * 0.9); k.style.width = k.style.height = `${d}px`; k.style.margin = `-${d / 2}px 0 0 -${d / 2}px`; };
+    const joy = document.createElement('div');
+    joy.className = 'dh-joy';
+    joy.style.cssText = `position:absolute;width:${JR * 2}px;height:${JR * 2}px;margin:-${JR}px 0 0 -${JR}px;border-radius:50%;border:2px solid rgba(255,255,255,.22);background:radial-gradient(circle, rgba(8,10,14,.25), rgba(8,10,14,.5));display:none;pointer-events:none;opacity:.55;transition:opacity .15s`;
+    joy.innerHTML = '<i style="position:absolute;left:50%;top:50%;width:50px;height:50px;margin:-25px 0 0 -25px;border-radius:50%;background:rgba(245,207,74,.9);box-shadow:0 3px 12px rgba(0,0,0,.45)"></i>';
+    hud.appendChild(joy);
+    const lefty = () => !!canvas.closest('.lefty');
+    const joyRest = () => { // position de repos : coin bas, côté direction
+      joySize();
+      const w = canvas.clientWidth, h = canvas.clientHeight, x = Math.max(JR + 10, Math.min(w * 0.2, 120)), y = h - JR - Math.min(h * 0.08, 30);
+      joy.style.left = `${lefty() ? w - x : x}px`; joy.style.top = `${y}px`; joy.style.opacity = '.55';
+      joy.firstElementChild.style.transform = '';
+    };
+    const showTouch = () => { const on = touch.on && st.phase !== 'idle'; pad.style.display = on ? 'flex' : 'none'; joy.style.display = on ? 'block' : 'none'; if (on && touch.id == null) joyRest(); hud.classList.toggle('touch', touch.on); };
     pad.querySelectorAll('[data-t]').forEach((b) => {
       const set = (v) => (e) => { e.preventDefault(); keys[b.dataset.t] = v; b.style.background = v ? 'rgba(245,207,74,.45)' : 'rgba(8,10,14,.55)'; };
       b.addEventListener('pointerdown', set(true)); b.addEventListener('pointerup', set(false)); b.addEventListener('pointercancel', set(false)); b.addEventListener('pointerleave', set(false));
@@ -219,15 +232,22 @@ const ENGINE = {
     canvas.style.touchAction = 'none';
     canvas.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' || touch.id != null || garage) return;
-      touch.on = true; touch.id = e.pointerId; touch.x0 = e.clientX; touch.axis = 0; canvas.setPointerCapture?.(e.pointerId); showTouch();
+      touch.on = true; showTouch();
+      const r = canvas.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width;
+      if (lefty() ? fx < 0.45 : fx > 0.55) return; // l'autre moitié : boutons FREIN / FAM
+      touch.id = e.pointerId; touch.x0 = e.clientX; touch.y0 = e.clientY; touch.axis = 0; touch.brake = 0; canvas.setPointerCapture?.(e.pointerId);
+      joy.style.left = `${e.clientX - r.left}px`; joy.style.top = `${e.clientY - r.top}px`; joy.style.opacity = '1';
     });
     canvas.addEventListener('pointermove', (e) => {
       if (e.pointerId !== touch.id) return;
-      const span = Math.max(50, Math.min(110, canvas.clientWidth * 0.14)); // course du doigt pour braquer à fond
-      touch.axis = Math.max(-1, Math.min(1, -(e.clientX - touch.x0) / span));
-      knob.firstElementChild.style.left = `${50 - touch.axis * 50}%`;
+      let dx = (e.clientX - touch.x0) / JR, dy = (e.clientY - touch.y0) / JR;
+      const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+      joy.firstElementChild.style.transform = `translate(${dx * JR}px, ${dy * JR}px)`;
+      const ax = Math.abs(dx) < 0.12 ? 0 : Math.sign(dx) * ((Math.abs(dx) - 0.12) / 0.88) ** 1.5; // zone morte, puis progressif
+      touch.axis = -ax;
+      touch.brake = dy > 0.45 ? Math.min(1, (dy - 0.45) / 0.4) : 0;
     });
-    const lift = (e) => { if (e.pointerId !== touch.id) return; touch.id = null; touch.axis = 0; knob.firstElementChild.style.left = '50%'; };
+    const lift = (e) => { if (e.pointerId !== touch.id) return; touch.id = null; touch.axis = 0; touch.brake = 0; joyRest(); };
     canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
 
     // Minicarte ronde qui tourne avec la voiture (le haut = devant), environ 280 m de rayon
@@ -392,7 +412,7 @@ const ENGINE = {
       const gp = gamepad();
       if (gp) return gp;
       // au doigt : accélération automatique, braquage progressif
-      if (touch.on) return { gas: !keys.brake && !keys.hand, brake: keys.brake, hand: keys.hand, left: false, right: false, axis: touch.axis };
+      if (touch.on) { const br = keys.brake || touch.brake > 0; return { gas: !br && !keys.hand, brake: br, brakeV: keys.brake ? 1 : Math.max(0.3, touch.brake), hand: keys.hand, left: false, right: false, axis: touch.axis }; }
       return keys;
     };
     // Physique de la voiture : physics.js (moteur, boîte, pneus, transferts de charge), 240 pas par seconde
@@ -450,7 +470,7 @@ const ENGINE = {
         st.count -= dt;
         const n = Math.ceil(st.count);
         if (n !== st.lastN && n >= 1 && n <= 3) { st.lastN = n; beep(620, 0.14); pop(String(n)); }
-        if (st.count <= 0) { st.phase = 'race'; st.t = 0; st.lastN = 0; beep(1240, 0.38); pop('GO !', true); if (touch.on) flash('GLISSE POUR TOURNER · ÇA ACCÉLÈRE TOUT SEUL', 3); }
+        if (st.count <= 0) { st.phase = 'race'; st.t = 0; st.lastN = 0; beep(1240, 0.38); pop('GO !', true); if (touch.on) flash('JOYSTICK POUR TOURNER · BAS POUR FREINER · ÇA ACCÉLÈRE TOUT SEUL', 3); }
         return;
       }
       if (st.phase !== 'race') return;
@@ -481,29 +501,30 @@ const ENGINE = {
       lastResult = { time, best: best && !!prev, first: !prev, delta: prev ? time - prev.time : null, sec: st.sec.slice(), ghostSec: prev?.sec || null, ghostTime: prev?.time ?? null };
       // arrivée : ralenti, caméra qui tourne autour de la voiture, bandeau avec le temps
       const sub = !prev ? ['', 'PREMIER CHRONO · TON FANTÔME T’ATTEND'] : best ? ['rec', `NOUVEAU RECORD · ${fmtD(time - prev.time)}`] : ['bad', `RECORD ${fmt(prev.time)} · ${fmtD(time - prev.time)}`];
-      if (vs && !vs.me) sub[1] += ` · N°1 ${fmtD(time - vs.time)}`;
+      if (vs && !vs.me) sub[1] += ` · ${TOPW.toUpperCase()} ${fmtD(time - vs.time)}`;
       H$.fin.innerHTML = `<div><b>ARRIVÉE</b><div class="t">${fmt(time)}</div><div class="s ${sub[0]}">${sub[1]}</div></div>`; H$.fin.className = 'dh-fin show';
       flash('', 0.01); H$.delta.style.display = 'none'; H$.center.className = 'dh-center'; H$.center.textContent = '';
       H$.s2.className = !prev ? 'on' : time < prev.time ? 'good' : 'bad';
       beep(880, 0.16); setTimeout(() => beep(1320, 0.4), 160);
       const score = Math.max(0, TIME_BASE - Math.round(time * 100));
-      lastRun = { score, frames: st.frames.slice(), car: car?.id || CARS[0].id, track: TRK.id }; // envoyé au serveur si c'est le meilleur tour de la semaine
+      lastRun = { score, frames: st.frames.slice(), car: car?.id || CARS[0].id, track: TRK.id, best }; // envoyé au serveur si c'est le meilleur tour de la semaine
       api.score(score);
       const rid = st.rid; setTimeout(() => { if (!disposed && st.rid === rid) { H$.fin.className = 'dh-fin'; api.over(score); } }, 2700);
     }
-    // ── Fantôme : mon record (sur cet appareil) ou celui du n°1 de la semaine (serveur, course libre seulement) ──
-    const GMODE = 'pomel-drive-ghost-mode';
+    // ── Fantôme : mon record (sur cet appareil) ou celui du n°1 (serveur) : de la semaine en course libre, du jour au défi ──
+    const GGAME = D ? 'drivedefi' : 'drive', TOPW = D ? 'N°1 du jour' : 'N°1';
+    const GMODE = D ? 'pomel-drive-defi-ghost-mode' : 'pomel-drive-ghost-mode';
     let gMode = (() => { try { return localStorage.getItem(GMODE) === 'top' ? 'top' : 'me'; } catch { return 'me'; } })();
     let topInfo = null, extraEl = null, lastRun = null, ghostTok = 0;
     const ghostModels = new Map();
     async function loadTop() {
-      if (D || !api.call) return;
-      try { topInfo = await api.call('drive_ghost_top', { track: TRK.id }); } catch { topInfo = null; }
+      if (!api.call) return;
+      try { topInfo = await api.call('drive_ghost_top', { track: TRK.id, game: GGAME }); } catch { topInfo = null; }
       if (!disposed) renderExtra();
     }
     function pickGhost() {
       const g = topInfo?.ghost;
-      if (!D && gMode === 'top' && g) return { time: (TIME_BASE - g.score) / 100, car: g.car, f: g.f, sec: null, top: true, name: topInfo.leader.pseudo, me: topInfo.leader.id === api.meId?.() };
+      if (gMode === 'top' && g) return { time: (TIME_BASE - g.score) / 100, car: g.car, f: g.f, sec: null, top: true, name: topInfo.leader.pseudo, me: topInfo.leader.id === api.meId?.() };
       return loadGhost();
     }
     // fantôme translucide, avec la voiture du tour enregistré
@@ -528,7 +549,7 @@ const ENGINE = {
     function renderExtra() {
       if (!extraEl) return;
       const mine = loadGhost(), L = topInfo?.leader, G = topInfo?.ghost, meTop = L && L.id === api.meId?.();
-      const topLbl = !L ? 'N°1 : personne encore' : !G ? `N°1 ${esc(L.pseudo)} : pas encore de fantôme` : `N°1 · ${meTop ? 'toi' : esc(L.pseudo)} · ${fmt((TIME_BASE - G.score) / 100)}`;
+      const topLbl = !L ? `${TOPW} : personne encore` : !G ? `${TOPW} ${esc(L.pseudo)} : pas encore de fantôme` : `${TOPW} · ${meTop ? 'toi' : esc(L.pseudo)} · ${fmt((TIME_BASE - G.score) / 100)}`;
       const on = gMode === 'top' && G ? 'top' : 'me';
       extraEl.innerHTML = `<span class="mono xsmall faint">FANTÔME</span><div class="pills"><button class="pill ${on === 'me' ? 'on' : ''}" data-g="me">Mon record${mine ? ` · ${fmt(mine.time)}` : ''}</button><button class="pill ${on === 'top' ? 'on' : ''}" data-g="top"${G ? '' : ' disabled'}>${topLbl}</button></div>`;
     }
@@ -700,7 +721,7 @@ const ENGINE = {
       Object.assign(st, { phase: 'intro', introT: INTRO, count: 3.5, lastN: 0, cps: new Set(), sec: [], t: 0, prevF: 0, prog: 0, frames: [], frameT: 0, wrongT: 0, doneT: 0 });
       H$.title.innerHTML = `<b>${TRK.name}</b><span>${AMBIANCES[TRK.amb].name.toUpperCase()} · ${(track.length / 1000).toFixed(2).replace('.', ',')} KM · 1 TOUR</span><small>${touch.on ? 'TOUCHE L’IMAGE' : 'UNE TOUCHE'} POUR PASSER</small>`;
       H$.title.className = 'dh-title show'; H$.fin.className = 'dh-fin'; H$.center.className = 'dh-center'; H$.center.textContent = '';
-      H$.rec.textContent = st.ghost?.top ? `N°1 ${st.ghost.me ? 'TOI' : st.ghost.name.toUpperCase()} ${fmt(st.ghost.time)}` : st.ghost ? `RECORD ${fmt(st.ghost.time)}` : 'PREMIER ESSAI';
+      H$.rec.textContent = st.ghost?.top ? `${TOPW.toUpperCase()} ${st.ghost.me ? 'TOI' : st.ghost.name.toUpperCase()} ${fmt(st.ghost.time)}` : st.ghost ? `RECORD ${fmt(st.ghost.time)}` : 'PREMIER ESSAI';
       for (let k = 0; k < 3; k++) H$[`s${k}`].className = '';
       if (garage) { garage = null; podium.visible = false; keyLight.intensity = 0; $h('fs').style.display = ''; viewOffset(); setupCar(false); }
       place(4); lastResult = null; skid.count = skidK = 0; showRaceHud(true); showTouch(); updateCamera(0, true);
@@ -712,17 +733,19 @@ const ENGINE = {
       refresh() { setupCar(); },
       // écran de départ : choix du fantôme (mon record ou le n°1 de la semaine)
       mountExtra(el) {
-        if (D || !el) return;
+        if (!el) return;
         extraEl = el;
         el.addEventListener('click', (e) => { const b = e.target.closest('[data-g]'); if (b && !b.disabled) setGhostMode(b.dataset.g); });
         renderExtra(); loadTop();
       },
       // score accepté par le serveur : si c'est le meilleur tour de la semaine, on envoie son tracé (fantôme du n°1)
       afterScore(r, score) {
-        if (D || !api.call || !lastRun || lastRun.score !== score) return;
+        if (!api.call || !lastRun || lastRun.score !== score) return;
         const run = lastRun; lastRun = null;
-        if (r?.week_best !== score) { loadTop(); return; }
-        api.call('drive_ghost_save', run).then(loadTop, () => {});
+        // course libre : meilleur tour de la semaine (le serveur le dit) ; défi : record du jour sur cet appareil
+        if (D ? !run.best : r?.week_best !== score) { loadTop(); return; }
+        const { best: _b, ...send } = run;
+        api.call('drive_ghost_save', { ...send, game: GGAME }).then(loadTop, () => {});
       },
       // garage : sel = { car, paint } montre cette voiture sur le podium ; null referme la salle d'exposition
       showroom(sel) {
@@ -771,7 +794,7 @@ const DEFI = {
     return `Aujourd’hui : <b>${D.track.name}</b> en <b>${c.name}</b>, réglages d’origine. La même voiture pour tout le monde : seul ton pilotage compte. Nouveau défi demain.`;
   },
   rewardText: 'Classement du jour à part. Gains plus petits que la course libre.',
-  garage: null, startExtra: false,
+  garage: null,
   create: (canvas, api) => ENGINE.create(canvas, { ...api, defi: true }),
 };
 ENGINE.variant = (game) => (game === 'drivedefi' ? DEFI : ENGINE);

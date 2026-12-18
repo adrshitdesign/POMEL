@@ -159,6 +159,8 @@ function tick() {
   const d = dayKey();
   if (DB.conquete.day !== d) conqueteRoll(d);
 }
+// meilleur chrono Drive de la période (semaine pour la course libre, jour pour le défi)
+function ghostVal(u, game) { const s = u.scores[game]; if (!s) return 0; return game === 'drivedefi' ? (s.day === dayKey() ? s.day_best || 0 : 0) : (s.week === weekKey() ? s.week_best : 0); }
 function payWeekly(prevWeek) {
   for (const g of Object.keys(GAMES)) {
     // les comptes suspendus (tricheurs) ne touchent pas de prime
@@ -170,7 +172,7 @@ function payWeekly(prevWeek) {
   (DB.orchard.trees || []).filter((t) => t.week === prevWeek).forEach((t) => (counts[t.user_id] = (counts[t.user_id] || 0) + 1));
   Object.entries(counts).filter(([id]) => !userById(id)?.banned).sort((a, b) => b[1] - a[1]).forEach(([id, n], i) => { const u = userById(id); if (u) credit(u, i < 3 ? WEEKLY_PRIZES[i] : WEEKLY_CONSOLATION, 'weekly', `Verger — #${i + 1} (${n} arbres)`); });
   DB.orchard.trees = (DB.orchard.trees || []).filter((t) => t.week !== prevWeek);
-  DB.ghosts = (DB.ghosts || []).filter((g) => g.week === weekKey()); // fantômes Drive : seulement la semaine en cours
+  DB.ghosts = (DB.ghosts || []).filter((g) => g.week === weekKey() || g.week === 'D' + dayKey()); // fantômes Drive : période en cours
 }
 
 // ── Accès aux jeux ─────────────────────────────
@@ -608,26 +610,27 @@ const H = {
     else notify(t.id, 'admin', `L’équipe a refusé ton score de ${scoreLabel(f.game, f.score)} à ${GAMES[f.game].name}.`);
     return { ok: true, reward: r?.reward || 0 };
   },
-  // Pomel Drive : fantôme du n°1 de la semaine (même règles que drive_ghost_save / drive_ghost_top en SQL)
-  drive_ghost_save: (ctx, { track, car, score, frames }) => {
-    const u = ctx.me, sc = u.scores.drive, wk = weekKey();
-    if (!/^[a-z]{2,16}$/.test(track || '') || !/^[a-z]{2,16}$/.test(car || '')) return { saved: false };
-    if (!sc || sc.week !== wk || sc.week_best !== score) return { saved: false };
+  // Pomel Drive : fantôme du n°1 (course libre : de la semaine ; défi : du jour), mêmes règles qu'en SQL
+  drive_ghost_save: (ctx, { track, car, score, frames, game = 'drive' }) => {
+    const u = ctx.me, day = game === 'drivedefi', key = day ? 'D' + dayKey() : weekKey();
+    if (!['drive', 'drivedefi'].includes(game) || !/^[a-z]{2,16}$/.test(track || '') || !/^[a-z]{2,16}$/.test(car || '')) return { saved: false };
+    if (ghostVal(u, game) !== score) return { saved: false };
     if (!Array.isArray(frames) || JSON.stringify(frames).length > 90000) return { saved: false };
-    const n = frames.length, secs = (GAMES.drive.timeBase - score) / 100;
+    const n = frames.length, secs = (GAMES[game].timeBase - score) / 100;
     if (n < 300 || Math.abs(n - Math.floor(secs * 10)) > 3 || !Array.isArray(frames[0]) || frames[0].length !== 4) return { saved: false };
-    DB.ghosts = (DB.ghosts || []).filter((g) => g.week === wk);
-    const old = DB.ghosts.find((g) => g.user_id === u.id);
+    DB.ghosts = (DB.ghosts || []).filter((g) => g.week === weekKey() || g.week === 'D' + dayKey());
+    const old = DB.ghosts.find((g) => g.week === key && g.user_id === u.id);
     if (old && old.score >= score) return { saved: false };
-    DB.ghosts = DB.ghosts.filter((g) => g !== old).concat({ week: wk, user_id: u.id, track, score, car, frames });
+    DB.ghosts = DB.ghosts.filter((g) => g !== old).concat({ week: key, user_id: u.id, track, score, car, frames });
     return { saved: true };
   },
-  drive_ghost_top: (ctx, { track }) => {
-    const wk = weekKey(), val = (u) => (u.scores.drive?.week === wk ? u.scores.drive.week_best : 0);
-    const top = Object.values(DB.users).filter((u) => !u.banned && val(u) > 0).sort((a, b) => val(b) - val(a))[0];
+  drive_ghost_top: (ctx, { track, game = 'drive' }) => {
+    if (!['drive', 'drivedefi'].includes(game)) return { leader: null };
+    const key = game === 'drivedefi' ? 'D' + dayKey() : weekKey();
+    const top = Object.values(DB.users).filter((u) => !u.banned && ghostVal(u, game) > 0).sort((a, b) => ghostVal(b, game) - ghostVal(a, game))[0];
     if (!top) return { leader: null };
-    const gh = (DB.ghosts || []).find((g) => g.week === wk && g.user_id === top.id && g.track === track && g.score === val(top));
-    return { leader: { id: top.id, pseudo: top.pseudo, score: val(top) }, ghost: gh ? { car: gh.car, score: gh.score, f: gh.frames } : null };
+    const v = ghostVal(top, game), gh = (DB.ghosts || []).find((g) => g.week === key && g.user_id === top.id && g.track === track && g.score === v);
+    return { leader: { id: top.id, pseudo: top.pseudo, score: v }, ghost: gh ? { car: gh.car, score: gh.score, f: gh.frames } : null };
   },
   lb_game: (ctx, { game, period = 'week' }) => {
     const wk = weekKey(), dk = dayKey();

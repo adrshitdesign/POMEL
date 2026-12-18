@@ -79,7 +79,10 @@ export function driveStep(st, inp, V, dt, env) {
 
   // ── Direction : limitée à ce que l'avant peut tenir (aide au clavier), plus vive à basse vitesse ──
   const maxSteer = Math.min(0.6 * c.steer, (L * mu * G / Math.max(speed * speed, 1) + 0.11) * c.steer);
-  const want = (inp.axis ?? ((inp.left ? 1 : 0) - (inp.right ? 1 : 0))) * maxSteer;
+  // Contre-braquage assisté : les roues suivent d'elles-mêmes la direction de la glisse (comme un volant qu'on
+  // laisse filer), la commande s'ajoute par-dessus. Sans ça, impossible de sortir d'une dérive au clavier.
+  const beta = speed > 5 ? Math.atan2(v, speed) * Math.min(1, (speed - 5) / 5) : 0;
+  const want = Math.max(-0.6 * c.steer, Math.min(0.6 * c.steer, (inp.axis ?? ((inp.left ? 1 : 0) - (inp.right ? 1 : 0))) * maxSteer + beta * 0.9 * (u < 0 ? -1 : 1)));
   const rate = (want && Math.sign(want) === Math.sign(st.steer) ? 8 : 12) * (1.15 - Math.min(0.35, speed / 160));
   st.steer += (want - st.steer) * Math.min(1, dt * rate);
   const d = st.steer;
@@ -153,7 +156,7 @@ export function driveStep(st, inp, V, dt, env) {
   let spin = 0;
   const capD = V.drive === 'F' ? capF : capR;
   // antipatinage : garde une réserve pour le virage en cours (la Berline JDM en laisse moins : elle glisse)
-  const tcMax = capD * Math.sqrt(Math.max(0.12, (V.tc || 0.95) ** 2 - (st.fyD / Math.max(capD, 1)) ** 2));
+  const tcMax = capD * Math.max(0.6, Math.sqrt(Math.max(0, (V.tc || 0.95) ** 2 - 0.6 * (st.fyD / Math.max(capD, 1)) ** 2)));
   if (Fdrive > tcMax) Fdrive = tcMax; else if (Fdrive < -tcMax && thr > 0) Fdrive = -tcMax;
   if (Math.abs(Fdrive) > capD) { spin = Math.abs(Fdrive) / capD - 1; Fdrive = Math.sign(Fdrive) * capD * (1 - 0.12 * Math.min(1, spin)); }
   if (V.drive === 'F') FxF += Fdrive; else FxR += Fdrive;
@@ -164,7 +167,8 @@ export function driveStep(st, inp, V, dt, env) {
   const kRel = 1 - Math.exp(-(Math.max(Math.abs(u), 2) * dt) / SIGMA);
   st.aF += (Math.atan2(v + la * r, uu) - d * sg - st.aF) * kRel;
   st.aR += (Math.atan2(v - lb * r, uu) - st.aR) * kRel;
-  const ell = (Fx, cap, sp) => (cap * Math.sqrt(Math.max(0.06, 1 - (Fx / Math.max(cap, 1)) ** 2))) / (1 + 1.5 * sp);
+  // cercle d'adhérence un peu adouci : on garde du virage en accélérant (sinon tourner coupe toute l'accélération)
+  const ell = (Fx, cap, sp) => (cap * Math.sqrt(Math.max(0.2, 1 - 0.7 * (Fx / Math.max(cap, 1)) ** 2))) / (1 + 1.2 * sp);
   const FyF = -ell(FxF, capF, V.drive === 'F' ? st.spin : 0) * tyre(st.aF);
   let FyR = -ell(FxR, capR, V.drive === 'R' ? st.spin : 0) * tyre(st.aR);
   st.fyD = Math.abs(V.drive === 'F' ? FyF : FyR);
