@@ -811,6 +811,7 @@ html.game-fs-on, html.game-fs-on body { overflow: hidden; overscroll-behavior: n
 .game-stage.fs.immersive .game-frame {
   position: absolute; inset: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
   width: auto; height: auto; max-width: none; margin: 0; border: 0; border-radius: 0; box-shadow: none;
+  align-self: stretch; justify-self: stretch; grid-area: auto; /* sinon la règle paysage (align-self: center) le centre à sa hauteur naturelle, hors écran */
 }
 .game-stage.fs.immersive .game-frame > canvas { width: 100%; height: 100%; aspect-ratio: auto !important; }
 .game-stage.fs.immersive .game-fs-offer { display: inline-flex; } /* écran de départ : on peut ressortir du plein écran */

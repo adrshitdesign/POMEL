@@ -207,7 +207,7 @@ export default {
     const LAND = matchMedia('(hover: none) and (orientation: landscape) and (max-height: 520px)');
     let autoFs = false;
     const onLand = () => {
-      if (LAND.matches && !stage.classList.contains('fs')) { autoFs = true; setFs(true, true); }
+      if (LAND.matches && !stage.classList.contains('fs')) { autoFs = true; setFs(true, true); setTimeout(() => window.dispatchEvent(new Event('resize')), 350); } // iPhone : tailles justes un peu après la rotation
       else if (!LAND.matches && autoFs) { autoFs = false; if (stage.classList.contains('fs')) setFs(false); if (running) setTimeout(fitView, 120); }
     };
     LAND.addEventListener('change', onLand);

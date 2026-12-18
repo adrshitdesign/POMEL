@@ -53,7 +53,7 @@ export function vehicle(c) {
 }
 
 export function resetDrive(st) {
-  Object.assign(st, { gi: 0, erpm: 0, shiftT: 0, shiftCd: 0, boost: 0, limT: 0, aF: 0, aR: 0, fyD: 0, axF: 0, ayF: 0, rollV: 0, pitchV: 0, spin: 0, slip: 0, thr: 0, load: 0, shifted: 0, handT: 0 });
+  Object.assign(st, { gi: 0, erpm: 0, shiftT: 0, shiftCd: 0, boost: 0, limT: 0, aF: 0, aR: 0, fyD: 0, axF: 0, ayF: 0, rollV: 0, pitchV: 0, spin: 0, slip: 0, thr: 0, load: 0, shifted: 0, handT: 0, sd: 0 });
 }
 
 const engineTorque = (V, w, thr, boost, cut) => {
@@ -82,9 +82,16 @@ export function driveStep(st, inp, V, dt, env) {
   // Contre-braquage assisté : les roues suivent d'elles-mêmes la direction de la glisse (comme un volant qu'on
   // laisse filer), la commande s'ajoute par-dessus. Sans ça, impossible de sortir d'une dérive au clavier.
   const beta = speed > 5 ? Math.atan2(v, speed) * Math.min(1, (speed - 5) / 5) : 0;
-  const want = Math.max(-0.6 * c.steer, Math.min(0.6 * c.steer, (inp.axis ?? ((inp.left ? 1 : 0) - (inp.right ? 1 : 0))) * maxSteer + beta * 0.9 * (u < 0 ? -1 : 1)));
+  // amorti par la rotation : quand la voiture revient déjà droite, l'aide relâche (sinon elle repart dans l'autre sens)
+  // (amorti seulement en glisse, pour ne rien changer au virage normal) ; aide plafonnée à 20°
+  const slideK = Math.min(1, Math.max(0, (Math.abs(beta) - 0.03) / 0.09));
+  const assist = speed > 5 ? Math.max(-0.35, Math.min(0.35, (beta * 0.9 - 0.08 * r * slideK * Math.min(1, (speed - 5) / 5)) * (u < 0 ? -1 : 1))) : 0;
+  const drv = (inp.axis ?? ((inp.left ? 1 : 0) - (inp.right ? 1 : 0))) * maxSteer;
+  const want = Math.max(-0.6 * c.steer, Math.min(0.6 * c.steer, drv + assist));
   const rate = (want && Math.sign(want) === Math.sign(st.steer) ? 8 : 12) * (1.15 - Math.min(0.35, speed / 160));
   st.steer += (want - st.steer) * Math.min(1, dt * rate);
+  // part du braquage voulue par le pilote (sans l'aide) : c'est elle que suit l'aide à la stabilité plus bas
+  st.sd = (st.sd || 0) + (drv - (st.sd || 0)) * Math.min(1, dt * rate);
   const d = st.steer;
 
   // ── Commandes : marche avant / arrière ──
@@ -185,9 +192,10 @@ export function driveStep(st, inp, V, dt, env) {
   const axB = (Xf + FxR - Fdrag) / m, ayB = (Yf + FyR) / m;
   let dr = (la * Yf - lb * FyR) / V.Iz;
   // Aide à la stabilité (au clavier, le braquage est tout ou rien) : ramène la rotation vers ce que demande
-  // le volant. Coupée au frein à main et pendant la glisse qui suit, pour laisser drifter.
+  // le pilote (pas le contre-braquage assisté, sinon elle relance la voiture dans l'autre sens en fin de dérive),
+  // plus un rappel doux vers la trajectoire quand ça glisse. Coupée au frein à main et pendant la glisse qui suit, pour laisser drifter.
   st.handT = inp.hand ? 0.7 : Math.max(0, (st.handT || 0) - dt);
-  if (!st.handT) { const lim = (mu * G) / Math.max(speed, 2), rk = Math.max(-lim, Math.min(lim, (u * Math.tan(d)) / L)); dr += (rk - r) * ((3.2 * V.esc) / c.hand); }
+  if (!st.handT) { const lim = (mu * G) / Math.max(speed, 2), rk = Math.max(-lim, Math.min(lim, (u * Math.tan(st.sd)) / L)) + 0.8 * beta * (u < 0 ? -1 : 1); dr += (rk - r) * ((3.2 * V.esc) / c.hand); }
   u += (axB + v * r) * dt; v += (ayB - u * r) * dt; r += dr * dt;
   if (thr < 0.02 && Math.abs(u) < 0.3 && !(st.gi === -1 && inp.brake)) u = 0;
   if (brake > 0 && Math.abs(u) < 0.6 && sgU !== 0 && Math.sign(u) !== sgU) u = 0; // les freins ne font pas reculer
