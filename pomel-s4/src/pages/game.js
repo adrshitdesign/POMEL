@@ -57,6 +57,7 @@ export default {
               <h2 class="h3" data-ot>${E.title}</h2>
               <p class="muted small" data-os style="max-width:320px">${E.intro}</p>
               <div class="row" style="gap:10px;justify-content:center"><button class="btn btn-primary btn-lg" data-start>${icon('play')}Jouer</button><button class="btn btn-ghost btn-lg game-fs-offer" data-fs>${icon('expand')}Plein écran</button>${E.garage ? `<button class="btn btn-ghost btn-lg" data-garage-open>${icon('car')}Garage</button>` : ''}</div>
+              ${E.startExtra ? '<div data-extra class="row" style="gap:8px;justify-content:center;align-items:center;flex-wrap:wrap"></div>' : ''}
               ${E.height >= 360 ? `<span class="mono xsmall faint">${esc(E.controls)}</span>` : ''}
             </div>
             ${E.garage ? '<div data-garage class="hidden"></div>' : ''}
@@ -108,6 +109,8 @@ export default {
     const tracePause = (on) => { if (!tr || !!tr.pausedAt === on) return; if (on) { tr.pauses++; tr.pausedAt = now(); } else { tr.pausedMs += now() - tr.pausedAt; tr.pausedAt = 0; } };
     const eng = E.create(canvas, {
       owned: () => store.me?.owned || [],
+      restart: () => start(), // recommencer tout de suite (Pomel Drive : bouton, Entrée, manette)
+      call: (fn, args) => api.call(fn, args), meId: () => store.me?.id, // Pomel Drive : fantôme du n°1
       score: (n) => { if (tr && !G.timeBase && tr.pts.length < 400) tr.pts.push(Math.round((now() - tr.t0) / 100) / 10); $('[data-score]').textContent = G.timeBase ? fmt(n) : nf(n); $('[data-earn]').textContent = '+' + nf(Math.floor(gameReward(game, n) / (msToLaunch() > 0 ? 2 : 1))); }, // avant l'ouverture : gains / 2 (comme le serveur)
       over: async (score) => {
         running = false; playing(false);
@@ -123,6 +126,7 @@ export default {
         if (!tk) { $('[data-os]').textContent = 'Partie non enregistrée : la connexion a coupé au lancement. Vérifie ton réseau et relance.'; return; }
         const r = await act('score_submit', { game, score, token: tk, trace, ...(moves ? { moves } : {}) }).catch(() => null);
         // une nouvelle partie a déjà commencé : on ne touche pas à son écran, juste le gain et les classements
+        if (r && !r.error) eng.afterScore?.(r, score);
         if (cur !== run) { if (r?.reward) toastGain(r.reward, G.name); else if (r?.error) toast(esc(r.error), { ico: 'info' }); loadLb(); loadMeter(true); return; }
         if (!r) { $('[data-os]').textContent = 'Score non enregistré.'; return; }
         if (r.error) { $('[data-os]').textContent = r.error; if (r.cheat || r.frozen) toast(esc(r.error), { ico: 'lock' }); return; }
@@ -242,7 +246,7 @@ export default {
       if (document.hidden) { tr.hides++; tr.hiddenAt = now(); } else if (tr.hiddenAt) { tr.hiddenMs += now() - tr.hiddenAt; tr.hiddenAt = 0; }
     };
     document.addEventListener('visibilitychange', vis);
-    loadLb(); loadBp(); eng.idle?.();
+    loadLb(); loadBp(); eng.idle?.(); eng.mountExtra?.($('[data-extra]'));
     // Garage (Pomel Drive) : salle d'exposition dans l'image du jeu, ouverte depuis l'écran de départ
     const garage = E.garage ? await E.garage($('[data-garage]'), {
       me: () => store.me, act, confirmBox, toast, engine: eng, play: start,

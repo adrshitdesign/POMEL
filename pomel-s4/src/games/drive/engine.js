@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { icon } from '../../lib/icons.js';
+import { esc } from '../../lib/dom.js';
 import { GAMES, SHOP, scoreText } from '../../data/catalog.js';
 import { CARS, loadSetup, carStats } from './cars.js';
 import { buildTrack, buildWorld, loadScenery, HW, CURB, N } from './world.js';
@@ -34,12 +35,12 @@ const fmtD = (d) => `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2).replace('.',
 const loadGhost = () => { try { return JSON.parse(localStorage.getItem(GHOST_KEY) || 'null'); } catch { return null; } };
 
 const ENGINE = {
-  title: 'Pomel <b>Drive</b>', kicker: 'Contre-la-montre · 3D', width: W, height: H, swap: true,
+  title: 'Pomel <b>Drive</b>', kicker: 'Contre-la-montre · 3D', width: W, height: H, swap: true, startExtra: true,
   get intro() {
     const t = trackOfWeek(), d = nextChange().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
     return `Circuit de la semaine : <b>${t.name}</b> (${AMBIANCES[t.amb].name.toLowerCase()}). ${t.text} Un tour, bats ton fantôme. Nouveau circuit ${d}.`;
   },
-  controls: '↑ ACCÉLÉRER · ↓ FREINER · ← → DIRIGER · ESPACE FREIN À MAIN · R REPLACER · C CAMÉRA · M SON · P PAUSE · MANETTE ACCEPTÉE',
+  controls: '↑ ACCÉLÉRER · ↓ FREINER · ← → DIRIGER · ESPACE FREIN À MAIN · R REPLACER · ENTRÉE RECOMMENCER · C CAMÉRA · M SON · P PAUSE · MANETTE : START POUR LANCER OU RECOMMENCER',
   rewardText: 'Plus ton chrono est bas, plus tu gagnes (environ 3 Pomels par seconde gagnée sur 2 minutes).',
   fmt: (score) => scoreText('drive', score),
   overTitle: () => (lastResult ? `<b>${fmt(lastResult.time)}</b>${lastResult.best ? ' · record perso' : lastResult.delta != null ? ` · ${fmtD(lastResult.delta)}` : ''}` : 'Course <b>abandonnée</b>'),
@@ -135,6 +136,7 @@ const ENGINE = {
       .dh.compact .dh-delta { top: 8px; font-size: 13px; padding: 3px 10px; }
       .dh.compact .dh-center { font-size: 60px; }
       .dh.compact .dh-msg { font-size: 12px; padding: 5px 12px; white-space: normal; width: max-content; max-width: 82%; text-align: center; top: 26%; }
+      .dh-rs { right: 100px; font-size: 18px; }
       .dh.compact .dh-fs { top: 8px; right: 8px; }
       /* Tactile : on braque en glissant au pouce gauche, FREIN et FAM sous le pouce droit, le compteur passe à gauche.
          Gaucher (.lefty, bouton ⇄ de la page) : tout s'inverse. */
@@ -149,6 +151,7 @@ const ENGINE = {
       .dh-snd { position: absolute; top: 12px; right: 56px; width: 36px; height: 36px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .12); background: rgba(8, 10, 14, .62); color: #F4EFE6; pointer-events: auto; cursor: pointer; display: grid; place-items: center; padding: 0; }
       .dh-snd svg { width: 18px; height: 18px; } .dh-snd.off { color: #ff8a95; border-color: rgba(255, 124, 134, .45); }
       .dh.compact .dh-snd { top: 8px; right: 50px; }
+      .dh.compact .dh-rs { right: 92px; }
       @keyframes dhPop { 0% { transform: scale(1.9); opacity: 0; } 30% { transform: scale(1); opacity: 1; } 80% { opacity: 1; } 100% { transform: scale(.9); opacity: 0; } }
       @keyframes dhIn { from { opacity: 0; transform: translateX(-50%) skewX(-10deg) translateY(-10px); } }
       @keyframes dhFade { from { opacity: 0; } }
@@ -167,6 +170,7 @@ const ENGINE = {
       <div data-h="fin" class="dh-fin" role="status"></div>
       <button data-h="fs" class="dh-fs" title="Plein écran" aria-label="Plein écran">⤢</button>
       <button data-h="snd" class="dh-snd" title="Couper le son (M)" aria-label="Couper le son" aria-pressed="false"></button>
+      <button data-h="rs" class="dh-fs dh-rs" title="Recommencer (Entrée · Start sur la manette)" aria-label="Recommencer la course">↻</button>
       <div data-h="loading" class="dh-load">CHARGEMENT DU CIRCUIT…</div>`;
     frame.appendChild(hud);
     // Essais en local uniquement (jamais en ligne) : choisir n'importe quel circuit
@@ -182,12 +186,15 @@ const ENGINE = {
     }
     const $h = (k) => hud.querySelector(`[data-h="${k}"]`);
     const H$ = Object.fromEntries(['time', 'lap', 'rec', 'delta', 'speedo', 'rpm', 'speed', 'gear', 'center', 'msg', 'title', 'fin', 's0', 's1', 's2'].map((k) => [k, $h(k)]));
-    const raceHud = ['tl', 'speedo', 'map'].map($h);
+    const raceHud = ['tl', 'speedo', 'map', 'rs'].map($h);
     const showRaceHud = (on) => { raceHud.forEach((e) => (e.style.display = on ? '' : 'none')); if (!on) H$.delta.style.display = 'none'; if (raceHudExtra) raceHudExtra.style.display = on ? 'none' : ''; };
     showRaceHud(false);
     // HUD compact sur petit écran (sinon il cache la voiture)
     const compactHud = () => hud.classList.toggle('compact', canvas.clientWidth < 560);
     const ro2 = new ResizeObserver(compactHud); ro2.observe(canvas); compactHud();
+    // Recommencer tout de suite (bouton, Entrée, Start ou Select sur la manette) : la page relance une partie neuve
+    const restart = () => { if (st.phase === 'intro') { st.introT = 0; return; } if (!garage && st.phase !== 'idle') { $h('rs').blur(); api.restart?.(); } };
+    $h('rs').addEventListener('click', restart);
     $h('fs').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else frame.requestFullscreen?.(); });
 
     // ── Conduite au doigt (téléphone, tablette) ──
@@ -324,7 +331,7 @@ const ENGINE = {
       }
       scene.add(car.root);
       tails = tailLights(car, cfg);
-      if (st.ghost && !garage) { ghostMesh = ghostOf(car); ghostMesh.visible = false; scene.add(ghostMesh); }
+      buildGhostMesh();
     }
     // Salle d'exposition : podium lumineux sous la voiture, lumière d'appoint, caméra lente qu'on fait tourner au doigt
     const podium = new THREE.Group();
@@ -367,6 +374,18 @@ const ENGINE = {
       if (!padOn) return null;
       if (st.phase === 'intro' && (thr > 0.3 || b(0) > 0.5)) st.introT = 0;
       return { gas: thr > 0.05, throttle: thr, brake: brk > 0.05, brakeV: brk, hand: b(0) > 0.5 || b(5) > 0.5, left: false, right: false, axis: -steer };
+    }
+    // Manette hors pilotage : Start ou A lance la course depuis l'écran de départ ; Start ou Select recommence
+    const padMenuBtn = {};
+    function padMenu() {
+      const gp = [...(navigator.getGamepads?.() || [])].find((g) => g && g.connected && g.buttons.length > 9);
+      if (!gp) return;
+      const hit = (i) => { const on = !!gp.buttons[i]?.pressed; const e = on && !padMenuBtn[i]; padMenuBtn[i] = on; return e; };
+      const start = hit(9), back = hit(8), a = hit(0);
+      if (garage) return;
+      const lr = hit(14) || hit(15);
+      if (st.phase === 'idle' || (st.phase === 'done' && (st.doneT || 0) > 1)) { if (lr) setGhostMode(gMode === 'top' ? 'me' : 'top'); if (start || a) { padOn = true; api.restart?.(); } }
+      else if (start || back) restart();
     }
     const input = () => {
       if (import.meta.env.DEV && window.__driveAuto) return autopilot(); // tests en local uniquement
@@ -443,7 +462,7 @@ const ENGINE = {
       SECTORS.forEach((c, k) => {
         if (st.cps.has(c) || f < c || f > c + 0.1) return;
         st.cps.add(c); st.sec.push(st.t);
-        const g = st.ghost?.sec?.[k];
+        const g = st.ghost?.sec?.[k] ?? (st.ghost?.top ? ghostTimeAt(st.prog) : null);
         sectorFlash(k + 1, st.t, g != null ? st.t - g : null);
       });
       if (st.prevF > 0.9 && f < 0.1 && st.cps.size === SECTORS.length) return finish();
@@ -452,24 +471,68 @@ const ENGINE = {
       st.wrongT = back ? (st.wrongT || 0) + dt : 0;
       if (st.wrongT > 0.8 && msgT <= 0) flash('MAUVAIS SENS', 1, 'warn');
       st.prevF = f;
-      if (st.t > TIME_BASE / 100) { st.phase = 'done'; st.doneT = 0; lastResult = null; flash('TEMPS ÉCOULÉ', 3, 'warn'); setTimeout(() => api.over(0), 1500); }
+      if (st.t > TIME_BASE / 100) { st.phase = 'done'; st.doneT = 0; lastResult = null; flash('TEMPS ÉCOULÉ', 3, 'warn'); const rid = st.rid; setTimeout(() => { if (st.rid === rid) api.over(0); }, 1500); }
     }
     function finish() {
       st.phase = 'done'; st.doneT = 0;
-      const time = st.t, prev = st.ghost;
+      const time = st.t, prev = loadGhost(), vs = st.ghost?.top ? st.ghost : null; // record perso (sur cet appareil) ; vs : fantôme du n°1
       const best = !prev || time < prev.time;
       if (best) { try { localStorage.setItem(GHOST_KEY, JSON.stringify({ time, car: car?.id, sec: st.sec, f: st.frames })); } catch {} }
       lastResult = { time, best: best && !!prev, first: !prev, delta: prev ? time - prev.time : null, sec: st.sec.slice(), ghostSec: prev?.sec || null, ghostTime: prev?.time ?? null };
       // arrivée : ralenti, caméra qui tourne autour de la voiture, bandeau avec le temps
       const sub = !prev ? ['', 'PREMIER CHRONO · TON FANTÔME T’ATTEND'] : best ? ['rec', `NOUVEAU RECORD · ${fmtD(time - prev.time)}`] : ['bad', `RECORD ${fmt(prev.time)} · ${fmtD(time - prev.time)}`];
+      if (vs && !vs.me) sub[1] += ` · N°1 ${fmtD(time - vs.time)}`;
       H$.fin.innerHTML = `<div><b>ARRIVÉE</b><div class="t">${fmt(time)}</div><div class="s ${sub[0]}">${sub[1]}</div></div>`; H$.fin.className = 'dh-fin show';
       flash('', 0.01); H$.delta.style.display = 'none'; H$.center.className = 'dh-center'; H$.center.textContent = '';
       H$.s2.className = !prev ? 'on' : time < prev.time ? 'good' : 'bad';
       beep(880, 0.16); setTimeout(() => beep(1320, 0.4), 160);
       const score = Math.max(0, TIME_BASE - Math.round(time * 100));
+      lastRun = { score, frames: st.frames.slice(), car: car?.id || CARS[0].id, track: TRK.id }; // envoyé au serveur si c'est le meilleur tour de la semaine
       api.score(score);
-      setTimeout(() => { if (!disposed) { H$.fin.className = 'dh-fin'; api.over(score); } }, 2700);
+      const rid = st.rid; setTimeout(() => { if (!disposed && st.rid === rid) { H$.fin.className = 'dh-fin'; api.over(score); } }, 2700);
     }
+    // ── Fantôme : mon record (sur cet appareil) ou celui du n°1 de la semaine (serveur, course libre seulement) ──
+    const GMODE = 'pomel-drive-ghost-mode';
+    let gMode = (() => { try { return localStorage.getItem(GMODE) === 'top' ? 'top' : 'me'; } catch { return 'me'; } })();
+    let topInfo = null, extraEl = null, lastRun = null, ghostTok = 0;
+    const ghostModels = new Map();
+    async function loadTop() {
+      if (D || !api.call) return;
+      try { topInfo = await api.call('drive_ghost_top', { track: TRK.id }); } catch { topInfo = null; }
+      if (!disposed) renderExtra();
+    }
+    function pickGhost() {
+      const g = topInfo?.ghost;
+      if (!D && gMode === 'top' && g) return { time: (TIME_BASE - g.score) / 100, car: g.car, f: g.f, sec: null, top: true, name: topInfo.leader.pseudo, me: topInfo.leader.id === api.meId?.() };
+      return loadGhost();
+    }
+    // fantôme translucide, avec la voiture du tour enregistré
+    async function buildGhostMesh() {
+      const tok = ++ghostTok;
+      if (ghostMesh) { scene.remove(ghostMesh); ghostMesh = null; }
+      if (!st.ghost || !car || garage) return;
+      let src = car;
+      const id = st.ghost.car, cfg = id && id !== car.id ? CARS.find((c) => c.id === id) : null;
+      if (cfg) {
+        if (!ghostModels.has(id)) ghostModels.set(id, loadCar(loader, cfg, BASE + cfg.file).catch(() => null));
+        src = (await ghostModels.get(id)) || car;
+      }
+      if (disposed || tok !== ghostTok || !st.ghost) return;
+      ghostMesh = ghostOf(src); ghostMesh.visible = false; scene.add(ghostMesh);
+    }
+    function setGhostMode(m) {
+      if (m === 'top' && !topInfo?.ghost) return;
+      gMode = m; try { localStorage.setItem(GMODE, m); } catch {}
+      renderExtra();
+    }
+    function renderExtra() {
+      if (!extraEl) return;
+      const mine = loadGhost(), L = topInfo?.leader, G = topInfo?.ghost, meTop = L && L.id === api.meId?.();
+      const topLbl = !L ? 'N°1 : personne encore' : !G ? `N°1 ${esc(L.pseudo)} : pas encore de fantôme` : `N°1 · ${meTop ? 'toi' : esc(L.pseudo)} · ${fmt((TIME_BASE - G.score) / 100)}`;
+      const on = gMode === 'top' && G ? 'top' : 'me';
+      extraEl.innerHTML = `<span class="mono xsmall faint">FANTÔME</span><div class="pills"><button class="pill ${on === 'me' ? 'on' : ''}" data-g="me">Mon record${mine ? ` · ${fmt(mine.time)}` : ''}</button><button class="pill ${on === 'top' ? 'on' : ''}" data-g="top"${G ? '' : ' disabled'}>${topLbl}</button></div>`;
+    }
+
     // Pilote automatique (tests) : vise un point plus loin et module sa vitesse selon le virage
     function autopilot() {
       const ahead = P[(st.idx + 22) % N];
@@ -589,6 +652,7 @@ const ENGINE = {
         ghostMesh.visible = !!fr && Math.hypot(fr[0] - st.x, fr[1] - st.z) > 2.5;
         if (fr) { ghostMesh.position.set(fr[0], 0, fr[1]); ghostMesh.rotation.y = fr[2]; }
       }
+      padMenu();
       updateCamera(dt);
       if (msgT > 0) { msgT -= dt; if (msgT <= 0) H$.msg.className = 'dh-msg'; }
       updateAudio();
@@ -630,13 +694,13 @@ const ENGINE = {
     if (import.meta.env.DEV) window.__driveSim = (sec) => { for (let i = 0; i < sec * 120 && st.phase !== 'done'; i++) { physics(1 / 120); race(1 / 120); } return { phase: st.phase, t: st.t, sec: st.sec }; }; // tests : simule sans attendre l'affichage
 
     function begin() {
-      st.ghost = loadGhost();
-      if (ghostMesh) { scene.remove(ghostMesh); ghostMesh = null; }
-      if (st.ghost && car) { ghostMesh = ghostOf(car); ghostMesh.visible = false; scene.add(ghostMesh); }
+      st.ghost = pickGhost();
+      buildGhostMesh();
+      st.rid = (st.rid || 0) + 1;
       Object.assign(st, { phase: 'intro', introT: INTRO, count: 3.5, lastN: 0, cps: new Set(), sec: [], t: 0, prevF: 0, prog: 0, frames: [], frameT: 0, wrongT: 0, doneT: 0 });
       H$.title.innerHTML = `<b>${TRK.name}</b><span>${AMBIANCES[TRK.amb].name.toUpperCase()} · ${(track.length / 1000).toFixed(2).replace('.', ',')} KM · 1 TOUR</span><small>${touch.on ? 'TOUCHE L’IMAGE' : 'UNE TOUCHE'} POUR PASSER</small>`;
       H$.title.className = 'dh-title show'; H$.fin.className = 'dh-fin'; H$.center.className = 'dh-center'; H$.center.textContent = '';
-      H$.rec.textContent = st.ghost ? `RECORD ${fmt(st.ghost.time)}` : 'PREMIER ESSAI';
+      H$.rec.textContent = st.ghost?.top ? `N°1 ${st.ghost.me ? 'TOI' : st.ghost.name.toUpperCase()} ${fmt(st.ghost.time)}` : st.ghost ? `RECORD ${fmt(st.ghost.time)}` : 'PREMIER ESSAI';
       for (let k = 0; k < 3; k++) H$[`s${k}`].className = '';
       if (garage) { garage = null; podium.visible = false; keyLight.intensity = 0; $h('fs').style.display = ''; viewOffset(); setupCar(false); }
       place(4); lastResult = null; skid.count = skidK = 0; showRaceHud(true); showTouch(); updateCamera(0, true);
@@ -646,6 +710,20 @@ const ENGINE = {
       idle() { st.phase = 'idle'; place(4); showRaceHud(false); showTouch(); H$.title.className = 'dh-title'; },
       start() { if (document.activeElement?.tagName === 'SELECT') document.activeElement.blur(); audioStart(); Object.keys(keys).forEach((k) => (keys[k] = false)); paused = false; if (ready) begin(); else wantStart = true; },
       refresh() { setupCar(); },
+      // écran de départ : choix du fantôme (mon record ou le n°1 de la semaine)
+      mountExtra(el) {
+        if (D || !el) return;
+        extraEl = el;
+        el.addEventListener('click', (e) => { const b = e.target.closest('[data-g]'); if (b && !b.disabled) setGhostMode(b.dataset.g); });
+        renderExtra(); loadTop();
+      },
+      // score accepté par le serveur : si c'est le meilleur tour de la semaine, on envoie son tracé (fantôme du n°1)
+      afterScore(r, score) {
+        if (D || !api.call || !lastRun || lastRun.score !== score) return;
+        const run = lastRun; lastRun = null;
+        if (r?.week_best !== score) { loadTop(); return; }
+        api.call('drive_ghost_save', run).then(loadTop, () => {});
+      },
       // garage : sel = { car, paint } montre cette voiture sur le podium ; null referme la salle d'exposition
       showroom(sel) {
         const was = !!garage; garage = sel || null;
@@ -666,6 +744,7 @@ const ENGINE = {
         if (!down) return;
         if (st.phase === 'intro') st.introT = 0; // n'importe quelle touche passe le survol
         if (k === 'KeyR') { place(st.idx); flash('VOITURE REPLACÉE', 1); }
+        if (k === 'Enter' || k === 'NumpadEnter' || k === 'Backspace') { restart(); return; }
         if (k === 'KeyC') camMode = (camMode + 1) % 3;
         if (k === 'KeyM') setMuted(!muted);
         audioStart();
@@ -692,7 +771,7 @@ const DEFI = {
     return `Aujourd’hui : <b>${D.track.name}</b> en <b>${c.name}</b>, réglages d’origine. La même voiture pour tout le monde : seul ton pilotage compte. Nouveau défi demain.`;
   },
   rewardText: 'Classement du jour à part. Gains plus petits que la course libre.',
-  garage: null,
+  garage: null, startExtra: false,
   create: (canvas, api) => ENGINE.create(canvas, { ...api, defi: true }),
 };
 ENGINE.variant = (game) => (game === 'drivedefi' ? DEFI : ENGINE);

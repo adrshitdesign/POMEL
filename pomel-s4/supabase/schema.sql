@@ -192,7 +192,11 @@ create table if not exists edges (a text not null, b text not null, line text no
 create table if not exists teams (id text primary key, name text not null, home text[] not null);
 create table if not exists incidents (idx int primary key, kind text not null, label text not null, text text not null);
 
+-- Pomel Drive : tracé du meilleur tour de chaque joueur, pour la semaine (fantôme du n°1). Une ligne par joueur et par semaine.
+create table if not exists drive_ghosts (week text not null, user_id uuid not null references profiles(id) on delete cascade, track text not null, score bigint not null, car text not null, frames jsonb not null, at timestamptz not null default now(), primary key (week, user_id));
+
 -- ═══ Sécurité : lecture seule depuis le navigateur, écriture par fonctions ═══
+alter table drive_ghosts enable row level security; -- aucune lecture directe : passer par drive_ghost_top
 alter table profiles enable row level security;
 alter table tx enable row level security;
 alter table feed enable row level security;
@@ -2954,6 +2958,40 @@ begin
   return jsonb_build_object(
     'flags', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'game', c.game, 'score', c.score, 'secs', c.secs, 'reason', c.reason, 'at', c.at, 'player', _pubid(c.user_id), 'details', c.details, 'status', c.status) order by c.id desc) from (select * from cheat_flags order by id desc limit 60) c), '[]'),
     'log', coalesce((select jsonb_agg(jsonb_build_object('action', l.action, 'detail', l.detail, 'at', l.at, 'admin', _pubid(l.admin_id), 'target', _pubid(l.target_id)) order by l.id desc) from (select * from admin_log order by id desc limit 40) l), '[]'));
+end $$;
+
+-- ── Pomel Drive : fantôme du n°1 de la semaine ──
+-- Le jeu envoie le tracé de son tour (une position toutes les 0,1 s) juste après un score. On ne le garde que s'il
+-- correspond exactement au meilleur chrono de la semaine déjà validé par score_submit, et si sa durée colle au chrono.
+-- Le tracé ne sert qu'à afficher un fantôme : il ne change jamais le classement.
+create or replace function drive_ghost_save(p_track text, p_car text, p_score bigint, p_frames jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); sc jsonb; tb bigint; n int; secs numeric; old bigint;
+begin
+  if p_track !~ '^[a-z]{2,16}$' or p_car !~ '^[a-z]{2,16}$' then return jsonb_build_object('saved', false); end if;
+  select scores -> 'drive' into sc from profiles where id = u;
+  if sc ->> 'week' is distinct from _week() or (sc ->> 'week_best')::bigint is distinct from p_score then return jsonb_build_object('saved', false); end if;
+  if jsonb_typeof(p_frames) <> 'array' or length(p_frames::text) > 90000 then return jsonb_build_object('saved', false); end if;
+  select time_base into tb from games where id = 'drive';
+  n := jsonb_array_length(p_frames); secs := (tb - p_score) / 100.0;
+  if n < 300 or abs(n - floor(secs * 10)) > 3 or jsonb_typeof(p_frames -> 0) <> 'array' or jsonb_array_length(p_frames -> 0) <> 4 then return jsonb_build_object('saved', false); end if;
+  delete from drive_ghosts where week <> _week(); -- seulement la semaine en cours
+  select score into old from drive_ghosts where week = _week() and user_id = u;
+  if old is not null and old >= p_score then return jsonb_build_object('saved', false); end if;
+  insert into drive_ghosts (week, user_id, track, score, car, frames) values (_week(), u, p_track, p_score, p_car, p_frames)
+  on conflict (week, user_id) do update set track = excluded.track, score = excluded.score, car = excluded.car, frames = excluded.frames, at = now();
+  return jsonb_build_object('saved', true);
+end $$;
+-- n°1 de la semaine (hors bannis) et son fantôme s'il en a un pour son meilleur tour
+create or replace function drive_ghost_top(p_track text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare top profiles; v bigint; gh drive_ghosts;
+begin
+  perform _uid();
+  select p.* into top from profiles p where not p.banned and _lb_val(p.scores -> 'drive', 'week') > 0 order by _lb_val(p.scores -> 'drive', 'week') desc, p.created_at limit 1;
+  if top.id is null then return jsonb_build_object('leader', null); end if;
+  v := _lb_val(top.scores -> 'drive', 'week');
+  select * into gh from drive_ghosts where week = _week() and user_id = top.id and track = p_track and score = v;
+  return jsonb_build_object('leader', jsonb_build_object('id', top.id, 'pseudo', top.pseudo, 'score', v),
+    'ghost', case when gh.user_id is null then null else jsonb_build_object('car', gh.car, 'score', gh.score, 'f', gh.frames) end);
 end $$;
 
 -- ── Droits d'exécution ──────────────────────────────────────────
