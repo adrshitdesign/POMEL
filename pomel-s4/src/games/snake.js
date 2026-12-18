@@ -1,4 +1,4 @@
-import { C, ctx2d, rr, slice, swipe, loop, particles, DPAD4 } from './common.js';
+import { C, ctx2d, rr, slice, swipe, loop, particles, PAD_CROSS } from './common.js';
 import { createSnake, N, DIRS } from './snake-core.js';
 
 const S = 20;
@@ -6,7 +6,7 @@ const S = 20;
 export default {
   title: 'Le <b>Serpent</b>', kicker: 'Arcade · 5 Pomels par fruit', width: 400, height: 400,
   intro: 'Mange les tranches de pomelo, ne te mords pas la queue, évite les murs. Ça accélère.',
-  controls: 'FLÈCHES · ZQSD · GLISSER · P POUR PAUSE', rewardText: '5 Pomels par fruit.', dpad: DPAD4,
+  controls: 'FLÈCHES · ZQSD · GLISSER · P POUR PAUSE', rewardText: '5 Pomels par fruit.', pad: PAD_CROSS,
   seeded: true, // la partie attend la graine du serveur avant de commencer (rejeu côté serveur)
   create(canvas, api) {
     const c = ctx2d(canvas);

@@ -3,7 +3,7 @@
 // Vue de côté, décors en parallaxe pré-rendus (un drawImage par couche),
 // gare tous les 12 obstacles, cycle jour/nuit, café et pass Navigo. Score = distance (comme le jeu du dinosaure).
 // ═══════════════════════════════════════════════════════════
-import { C, ctx2d, rr, slice } from './common.js';
+import { C, ctx2d, rr, slice, padBtn, PAD_DOWN, PAD_UP } from './common.js';
 import { icon } from '../lib/icons.js';
 import { createRun, H, GROUND, PX, EVERY, MSGS, ZONE } from './rer-core.js';
 
@@ -107,7 +107,7 @@ export default {
   intro: 'Rose : saute. Bleu : glisse dessous. Violet (pigeon) : reste au sol. Le score, c’est la distance, +1 par tranche de pomelo. C = café (invincible 3 s), N = Navigo (bouclier).',
   controls: 'ESPACE / ↑ : SAUTER (APPUI COURT = PETIT SAUT, MAINTENIR = PLUS HAUT) · ↓ : GLISSER · TACTILE : TOUCHER = SAUTER, GLISSER VERS LE BAS',
   rewardText: '1 Pomel par point (la distance parcourue, +1 par tranche attrapée).',
-  dpad: `<button data-k="ArrowDown" aria-label="Glisser" style="grid-column:1">${icon('chevron').replace('<svg', '<svg style="transform:rotate(90deg)"')}</button><span></span><button data-k="ArrowUp" aria-label="Sauter" style="grid-column:3">${icon('chevron').replace('<svg', '<svg style="transform:rotate(-90deg)"')}</button>`,
+  pad: { kind: 'rer', l: padBtn('ArrowDown', 'Glisser', PAD_DOWN, 'Glisser'), r: padBtn('ArrowUp', 'Sauter', PAD_UP, 'Sauter') },
   overTitle: (s) => `<b>${s}</b> point${s > 1 ? 's' : ''}`,
 
   create(canvas, api) {

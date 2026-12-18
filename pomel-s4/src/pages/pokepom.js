@@ -97,6 +97,18 @@ export default {
     window.PM_FEATURES = { r3: isOpen('pokepom_r3'), legendaires: isOpen('legendaires') };
     if (import.meta.env.VITE_TEST_ALL === '1' && !import.meta.env.VITE_SUPABASE_URL) window.PM_TEST_ALL = true; // version de test : régions et passages ouverts
     const stopSkin = startPokepomSkin();
+    // Téléphone à l'horizontale : mode jeu (barres du site masquées, carte à la hauteur de l'écran, croix sur le côté)
+    const html = document.documentElement;
+    try { html.classList.toggle('pm-lefty', localStorage.getItem('pomel-gaucher') === '1'); } catch {}
+    const LAND = matchMedia('(hover: none) and (orientation: landscape) and (max-height: 520px)');
+    const onLand = () => {
+      html.classList.toggle('pm-land', LAND.matches);
+      window.pmS4Fit?.();
+      const wrap = document.querySelector('.pm-mapwrap');
+      if (wrap) setTimeout(() => wrap.scrollIntoView({ block: LAND.matches ? 'center' : 'start' }), 80);
+    };
+    LAND.addEventListener('change', onLand);
+    html.classList.toggle('pm-land', LAND.matches);
     const off = (await import('../lib/ui.js')).bus.on('me', (m) => { if (window.state) window.state.balance = m.balance; });
     try {
       const first = !window.pmGoTo;
@@ -106,12 +118,14 @@ export default {
       const page = document.getElementById('page-pokepom');
       if (page) { page.classList.add('active'); page.style.maxWidth = 'none'; page.style.padding = '0'; }
       await window.pmGoTo('home');
+      if (LAND.matches) onLand();
     } catch (e) {
       console.error(e);
       el.querySelector('#main-content').innerHTML = `<div class="empty">${icon('info')}<span>PokePom n’a pas pu se charger.</span></div>`;
     }
     return () => {
       off(); stopSkin();
+      LAND.removeEventListener('change', onLand); html.classList.remove('pm-land', 'pm-lefty');
       try { window.pmStopMap?.(); window.pmSaveNow?.(); } catch {}
       document.getElementById('page-pokepom')?.remove();
       document.getElementById('pm-info-float')?.remove();

@@ -106,3 +106,26 @@ html.pm-skin #pm-lore-box { background: var(--surface) !important; border: 1px s
 html.pm-skin #pm-lore-box > div:first-child { color: var(--zest) !important; font-family: var(--mono) !important; text-transform: uppercase; letter-spacing: .12em; font-size: 11px !important; }
 html.pm-skin #pm-lore-box > div:nth-child(2) { font-size: 16px !important; line-height: 1.55 !important; }
 html.pm-skin #pm-lore-box > div:last-child { color: var(--muted) !important; font-family: var(--mono) !important; font-size: 11px !important; }
+
+/* ── Croix tactile et mode paysage (déc. 2026) ── */
+@media (hover: none) { .pm-map-dpad { display: block !important; } }
+.pm-map-dpad { touch-action: none; }
+.pm-map-dpad-btn.on { background: var(--zest, #F5CF4A) !important; color: #0D1712 !important; transform: scale(.92); }
+.pm-dpad-up.on, .pm-dpad-down.on { transform: translateX(-50%) scale(.92) !important; }
+.pm-dpad-left.on, .pm-dpad-right.on { transform: translateY(-50%) scale(.92) !important; }
+.pm-dpad-swap { position: absolute; top: 2px; left: 2px; width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(244, 239, 230, .22); background: rgba(13, 23, 18, .6); color: #F4EFE6; font-size: 15px; line-height: 1; display: grid; place-items: center; padding: 0; opacity: .75; }
+html.pm-lefty .pm-dpad-swap { left: auto; right: 2px; color: var(--zest, #F5CF4A); border-color: rgba(245, 207, 74, .5); }
+@media (max-width: 700px) {
+  html.pm-lefty .pm-map-dpad { margin-left: 6px !important; margin-right: auto !important; }
+}
+/* paysage : on masque les barres du site, la carte prend la hauteur, la croix au pouce gauche (droite pour les gauchers) */
+html.pm-land .topbar, html.pm-land .subnav, html.pm-land .bottomnav, html.pm-land .demo-strip { display: none !important; }
+html.pm-land body { padding-bottom: 0 !important; }
+html.pm-land .pm-mapwrap { width: fit-content !important; max-width: 100% !important; margin: 0 auto !important; }
+html.pm-land #pm-map-canvas { width: min(calc(100vw - 2 * 192px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)), calc((100dvh - 16px) * 1.5)) !important; height: auto !important; }
+html.pm-land .pm-map-dpad { position: fixed !important; z-index: 70; left: calc(env(safe-area-inset-left, 0px) + 12px) !important; right: auto !important; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px) !important; top: auto !important; width: 172px !important; height: 172px !important; margin: 0 !important; opacity: .92; }
+html.pm-land.pm-lefty .pm-map-dpad { left: auto !important; right: calc(env(safe-area-inset-right, 0px) + 12px) !important; }
+html.pm-land .pm-map-dpad-btn { width: 56px !important; height: 56px !important; border-radius: 50% !important; background: rgba(13, 23, 18, .72) !important; border: 1px solid rgba(244, 239, 230, .25) !important; color: #F4EFE6; backdrop-filter: blur(6px); }
+/* paysage : le bouton Infos monte en haut, côté opposé à la croix */
+html.pm-land #pm-info-float { top: calc(env(safe-area-inset-top, 0px) + 10px) !important; bottom: auto !important; left: calc(env(safe-area-inset-left, 0px) + 12px) !important; right: auto !important; width: 42px !important; height: 42px !important; }
+html.pm-land.pm-lefty #pm-info-float { left: auto !important; right: calc(env(safe-area-inset-right, 0px) + 12px) !important; }

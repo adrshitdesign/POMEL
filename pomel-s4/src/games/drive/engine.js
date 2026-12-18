@@ -33,7 +33,7 @@ const fmtD = (d) => `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2).replace('.',
 const loadGhost = () => { try { return JSON.parse(localStorage.getItem(GHOST_KEY) || 'null'); } catch { return null; } };
 
 const ENGINE = {
-  title: 'Pomel <b>Drive</b>', kicker: 'Contre-la-montre · 3D', width: W, height: H,
+  title: 'Pomel <b>Drive</b>', kicker: 'Contre-la-montre · 3D', width: W, height: H, swap: true,
   get intro() {
     const t = trackOfWeek(), d = nextChange().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
     return `Circuit de la semaine : <b>${t.name}</b> (${AMBIANCES[t.amb].name.toLowerCase()}). ${t.text} Un tour, bats ton fantôme. Nouveau circuit ${d}.`;
@@ -127,7 +127,6 @@ const ENGINE = {
       .dh.touch .dh-map { left: auto; right: 10px; bottom: auto; top: 56px; width: 96px; height: 96px; }
       .dh.compact .dh-tl { transform: scale(.66); transform-origin: top left; top: 8px; left: 8px; }
       .dh.compact .dh-speedo { transform: scale(.52); transform-origin: bottom right; right: 4px; bottom: 2px; }
-      .dh.compact .dh-pad { transform: scale(.74); transform-origin: bottom left; left: 6px !important; bottom: 6px !important; }
       .dh.compact .dh-map { width: 76px; height: 76px; left: 8px; bottom: 8px; }
       .dh.compact.touch .dh-map { left: auto; right: 8px; bottom: auto; top: 50px; width: 60px; height: 60px; }
       .dh.compact .dh-title b { font-size: 22px; } .dh.compact .dh-title { bottom: 10%; }
@@ -136,6 +135,19 @@ const ENGINE = {
       .dh.compact .dh-center { font-size: 60px; }
       .dh.compact .dh-msg { font-size: 12px; padding: 5px 12px; white-space: normal; width: max-content; max-width: 82%; text-align: center; top: 26%; }
       .dh.compact .dh-fs { top: 8px; right: 8px; }
+      /* Tactile : on braque en glissant au pouce gauche, FREIN et FAM sous le pouce droit, le compteur passe à gauche.
+         Gaucher (.lefty, bouton ⇄ de la page) : tout s'inverse. */
+      .dh-pad { right: 12px; flex-direction: row; }
+      .lefty .dh-pad { right: auto; left: 12px; flex-direction: row-reverse; }
+      .dh.touch .dh-speedo { right: auto; left: 10px; }
+      .lefty .dh.touch .dh-speedo { left: auto; right: 10px; }
+      .dh.compact .dh-pad { transform: scale(.74); transform-origin: bottom right; left: auto !important; right: 6px !important; bottom: 6px !important; }
+      .lefty .dh.compact .dh-pad { transform-origin: bottom left; right: auto !important; left: 6px !important; }
+      .dh.compact.touch .dh-speedo { transform-origin: bottom left; right: auto; left: 4px; }
+      .lefty .dh.compact.touch .dh-speedo { transform-origin: bottom right; left: auto; right: 4px; }
+      .dh-snd { position: absolute; top: 12px; right: 56px; width: 36px; height: 36px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .12); background: rgba(8, 10, 14, .62); color: #F4EFE6; pointer-events: auto; cursor: pointer; display: grid; place-items: center; padding: 0; }
+      .dh-snd svg { width: 18px; height: 18px; } .dh-snd.off { color: #ff8a95; border-color: rgba(255, 124, 134, .45); }
+      .dh.compact .dh-snd { top: 8px; right: 50px; }
       @keyframes dhPop { 0% { transform: scale(1.9); opacity: 0; } 30% { transform: scale(1); opacity: 1; } 80% { opacity: 1; } 100% { transform: scale(.9); opacity: 0; } }
       @keyframes dhIn { from { opacity: 0; transform: translateX(-50%) skewX(-10deg) translateY(-10px); } }
       @keyframes dhFade { from { opacity: 0; } }
@@ -153,6 +165,7 @@ const ENGINE = {
       <div data-h="title" class="dh-title"></div>
       <div data-h="fin" class="dh-fin" role="status"></div>
       <button data-h="fs" class="dh-fs" title="Plein écran" aria-label="Plein écran">⤢</button>
+      <button data-h="snd" class="dh-snd" title="Couper le son (M)" aria-label="Couper le son" aria-pressed="false"></button>
       <div data-h="loading" class="dh-load">CHARGEMENT DU CIRCUIT…</div>`;
     frame.appendChild(hud);
     // Essais en local uniquement (jamais en ligne) : choisir n'importe quel circuit
@@ -182,8 +195,8 @@ const ENGINE = {
     const touch = { on: matchMedia('(pointer: coarse)').matches, id: null, x0: 0, axis: 0 };
     const pad = document.createElement('div');
     const tbtn = 'pointer-events:auto;touch-action:none;width:64px;height:64px;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:rgba(8,10,14,.55);color:#F4EFE6;font:700 11px var(--mono, monospace);letter-spacing:.08em;backdrop-filter:blur(6px);user-select:none;-webkit-user-select:none';
-    pad.style.cssText = 'position:absolute;left:12px;bottom:12px;display:none;gap:10px;align-items:flex-end';
-    pad.innerHTML = `<button data-t="brake" style="${tbtn}">FREIN</button><button data-t="hand" style="${tbtn};width:52px;height:52px;font-size:10px">FAM</button>`;
+    pad.style.cssText = 'position:absolute;bottom:12px;display:none;gap:10px;align-items:flex-end';
+    pad.innerHTML = `<button data-t="hand" style="${tbtn};width:52px;height:52px;font-size:10px">FAM</button><button data-t="brake" style="${tbtn};width:72px;height:72px">FREIN</button>`;
     pad.classList.add('dh-pad');
     hud.appendChild(pad);
     const knob = document.createElement('div'); // repère du doigt : montre le braquage
@@ -565,7 +578,20 @@ const ENGINE = {
     }
 
     // ── Son moteur (Web Audio, synthétisé) ──
-    let audio = null, muted = false;
+    // Son coupé : bouton haut-parleur (ou touche M), retenu d'une partie à l'autre sur cet appareil
+    let audio = null, muted = (() => { try { return localStorage.getItem('pomel-drive-mute') === '1'; } catch { return false; } })();
+    const SND_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
+    const SND_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>';
+    const syncSnd = () => { const b = $h('snd'); if (!b) return; b.innerHTML = muted ? SND_OFF : SND_ON; b.classList.toggle('off', muted); b.setAttribute('aria-pressed', String(muted)); b.title = muted ? 'Remettre le son (M)' : 'Couper le son (M)'; b.setAttribute('aria-label', b.title); };
+    function setMuted(m) {
+      muted = m;
+      try { localStorage.setItem('pomel-drive-mute', m ? '1' : '0'); } catch {}
+      if (audio) audio.master.gain.setTargetAtTime(0, audio.ac.currentTime, 0.02);
+      if (!m) audioStart();
+      syncSnd();
+    }
+    syncSnd();
+    $h('snd').addEventListener('click', (e) => { e.stopPropagation(); setMuted(!muted); });
     const GEARS = [0, 11, 19, 27, 35, 43, 99];
     function audioStart() {
       if (audio || muted) return;
@@ -727,7 +753,7 @@ const ENGINE = {
         if (st.phase === 'intro') st.introT = 0; // n'importe quelle touche passe le survol
         if (k === 'KeyR') { place(st.idx); flash('VOITURE REPLACÉE', 1); }
         if (k === 'KeyC') camMode = (camMode + 1) % 3;
-        if (k === 'KeyM') { muted = !muted; }
+        if (k === 'KeyM') setMuted(!muted);
         audioStart();
       },
       pause() { if (!paused) { paused = true; flash('PAUSE · P POUR REPRENDRE', 9999); } }, togglePause() { paused = !paused; flash(paused ? 'PAUSE' : '', paused ? 9999 : 0.01); },

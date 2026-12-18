@@ -2897,6 +2897,43 @@
     ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => cv.addEventListener(ev, stop));
   }
 
+  // Croix tactile (déc. 2026) : on marche tant que le doigt reste appuyé, petit bouton ⇄ pour les gauchers,
+  // et la carte se recadre quand on tourne le téléphone (portrait : vue haute, paysage : vue large).
+  function setupPad() {
+    const pad = document.getElementById('pm-map-dpad');
+    if (!pad || pad.dataset.s4) return;
+    pad.dataset.s4 = '1';
+    const DIR = { 'pm-dpad-up': [-1, 0], 'pm-dpad-down': [1, 0], 'pm-dpad-left': [0, -1], 'pm-dpad-right': [0, 1] };
+    let t = null;
+    const stop = () => { clearInterval(t); t = null; pad.querySelectorAll('.on').forEach((b) => b.classList.remove('on')); };
+    pad.querySelectorAll('.pm-map-dpad-btn').forEach((b) => {
+      const d = DIR[[...b.classList].find((c) => DIR[c])];
+      if (!d) return;
+      b.removeAttribute('ontouchstart');
+      b.setAttribute('aria-label', { '-1,0': 'Haut', '1,0': 'Bas', '0,-1': 'Gauche', '0,1': 'Droite' }[d.join()]);
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); stop(); b.classList.add('on');
+        if (!_pmMapPlayer) return;
+        pmMapTryMove(d[0], d[1]);
+        t = setInterval(() => { if (_pmView !== 'home' || !document.body.contains(b)) return stop(); pmMapTryMove(d[0], d[1]); }, PM_STEP_COOLDOWN + 5);
+      });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => b.addEventListener(ev, stop));
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+    });
+    pad.insertAdjacentHTML('beforeend', '<button class="pm-dpad-swap" type="button" aria-label="Inverser le côté de la croix (gaucher)" title="Inverser le côté (gaucher)">⇄</button>');
+    pad.querySelector('.pm-dpad-swap').addEventListener('click', () => {
+      const on = !document.documentElement.classList.contains('pm-lefty');
+      document.documentElement.classList.toggle('pm-lefty', on);
+      try { localStorage.setItem('pomel-gaucher', on ? '1' : '0'); } catch (e) {}
+    });
+  }
+  window.pmS4Fit = function () {
+    const cv = document.getElementById('pm-map-canvas');
+    if (!cv) return;
+    const KH = +cv.dataset.k || 1, [w, h] = isPhone() ? [240, 304] : [384, 256];
+    if (cv.width !== w * KH || cv.height !== h * KH) { cv.width = w * KH; cv.height = h * KH; try { pmRenderMap(); } catch (e) {} }
+  };
+
   let CUR_M = null;
   function r3DrawLayer(ctx, canvas, M, T) {
     CUR_M = M;
@@ -3312,6 +3349,8 @@
       const KH = window.PMHD ? PMHD.K : 1; cv.dataset.k = KH; if (KH > 1) cv.style.imageRendering = 'auto'; if (isPhone()) { cv.width = 240 * KH; cv.height = 304 * KH; } else { cv.width = 384 * KH; cv.height = 256 * KH; }
       bindTouchMove(cv);
       const wrap = cv.parentElement;
+      wrap.classList.add('pm-mapwrap');
+      setupPad();
       wrap.insertAdjacentHTML('beforeend', '<canvas id="pm-s4-mini" class="pm-s4-mini" title="Ouvrir la carte"></canvas>');
       wrap.querySelector('#pm-s4-mini').addEventListener('click', () => window.pmS4WorldMap());
       const label = document.getElementById('pm-map-zone-label');

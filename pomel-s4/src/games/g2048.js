@@ -1,4 +1,4 @@
-import { C, ctx2d, rr, loop, particles, swipe, DPAD4 } from './common.js';
+import { C, ctx2d, rr, loop, particles, swipe, PAD_CROSS } from './common.js';
 
 const N = 4, W = 400, H = 400, G = 12, T = (W - G * (N + 1)) / N;
 const TILE = {
@@ -9,7 +9,7 @@ const TILE = {
 export default {
   title: '<b>2048</b>', kicker: 'Arcade · 1 Pomel pour 20 points', width: W, height: H,
   intro: 'Fais glisser les tuiles. Deux tuiles identiques fusionnent. Vise 2048 : la tuile Albédo.',
-  controls: 'FLÈCHES · ZQSD · GLISSER', rewardText: '1 Pomel pour 20 points.', dpad: DPAD4,
+  controls: 'FLÈCHES · ZQSD · GLISSER', rewardText: '1 Pomel pour 20 points.', pad: PAD_CROSS,
   create(canvas, api) {
     const c = ctx2d(canvas);
     const fx = particles();

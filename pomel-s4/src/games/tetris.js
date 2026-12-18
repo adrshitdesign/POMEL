@@ -1,4 +1,4 @@
-import { C, ctx2d, rr, loop, particles, swipe } from './common.js';
+import { C, ctx2d, rr, loop, particles, swipe, padBtn, PAD_DOWN } from './common.js';
 import { icon } from '../lib/icons.js';
 
 const COLS = 10, ROWS = 20, S = 24, BW = COLS * S, W = BW + 130, H = ROWS * S;
@@ -13,8 +13,11 @@ export default {
   title: '<b>Tetris</b>', kicker: 'Arcade · par ligne', width: W, height: H,
   intro: 'Complète des lignes. Plus tu en fais d’un coup, mieux c’est. Ça accélère tous les 10 lignes.',
   controls: '← → BOUGER · ↑ TOURNER · ↓ DESCENDRE · ESPACE : CHUTE · GLISSER', rewardText: '12 Pomels par ligne.',
-  dpad: `<button data-k="ArrowLeft" aria-label="Gauche">${icon('back')}</button><button data-k="ArrowUp" aria-label="Tourner">${icon('refresh')}</button><button data-k="ArrowRight" aria-label="Droite">${icon('arrow')}</button>
-    <button data-k="ArrowDown" aria-label="Descendre">${icon('chevron').replace('<svg', '<svg style="transform:rotate(90deg)"')}</button><button data-k=" " aria-label="Chute" style="grid-column:span 2">${icon('down')}</button>`,
+  pad: {
+    kind: 'tetris',
+    l: padBtn('ArrowLeft', 'Gauche', icon('back')) + padBtn('ArrowRight', 'Droite', icon('arrow')) + padBtn('ArrowDown', 'Descendre', PAD_DOWN),
+    r: padBtn('ArrowUp', 'Tourner', icon('refresh'), 'Tourner') + padBtn(' ', 'Chute', icon('down'), 'Chute'),
+  },
   create(canvas, api) {
     const c = ctx2d(canvas);
     const fx = particles();

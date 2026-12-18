@@ -238,3 +238,12 @@
 /* Nouvelle version disponible */
 .update-pill { position: fixed; left: 50%; top: calc(var(--topbar-h, 64px) + var(--safe-top, 0px) + 12px); transform: translateX(-50%); z-index: 500; display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 999px; border: 0; background: var(--zest); color: #1B1405; font: 600 14px var(--font); box-shadow: 0 12px 30px rgba(0,0,0,.45); cursor: pointer; animation: pmDrop .5s var(--ease) both; white-space: nowrap; }
 .update-pill svg { width: 16px; height: 16px; }
+
+/* Partie en cours sur téléphone (page de jeu) : la barre du bas glisse hors de l'écran */
+@media (hover: none) and (max-width: 1080px) {
+  .bottomnav { transition: transform .25s var(--ease, ease); }
+  html.game-run .bottomnav { transform: translateY(110%); pointer-events: none; }
+  /* les messages passent en haut et laissent passer les doigts : ils ne bloquent plus les touches du jeu */
+  html.game-run .toasts { top: calc(env(safe-area-inset-top, 0px) + 10px); bottom: auto; }
+  html.game-run .toast { pointer-events: none; }
+}

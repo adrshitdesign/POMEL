@@ -5,8 +5,13 @@ export const C = {
   zest: '#F5CF4A', zestDeep: '#D9A92A', flesh: '#FF7C86', fleshDeep: '#E85566', albedo: '#F6EBD3', leaf: '#86D19A', leafDeep: '#3F8F55', sky: '#9DB6FF',
 };
 
-export const DPAD4 = `<span></span><button data-k="ArrowUp" aria-label="Haut">${icon('chevron').replace('<svg', '<svg style="transform:rotate(-90deg)"')}</button><span></span>
-  <button data-k="ArrowLeft" aria-label="Gauche">${icon('back')}</button><button data-k="ArrowDown" aria-label="Bas">${icon('chevron').replace('<svg', '<svg style="transform:rotate(90deg)"')}</button><button data-k="ArrowRight" aria-label="Droite">${icon('arrow')}</button>`;
+// Touches tactiles (déc. 2026) : deux groupes, l = pouce gauche (déplacements), r = pouce droit (actions).
+// La page de jeu les range selon l'écran (sous le jeu en portrait, de chaque côté en paysage)
+// et les inverse pour les gauchers. kind choisit la disposition (voir pages.css, « Touches tactiles »).
+const ch = (deg) => icon('chevron').replace('<svg', `<svg style="transform:rotate(${deg}deg)"`);
+export const padBtn = (k, label, ico, txt = '') => `<button data-k="${k}" aria-label="${label}">${ico}${txt ? `<small>${txt}</small>` : ''}</button>`;
+export const PAD_CROSS = { kind: 'cross', l: padBtn('ArrowUp', 'Haut', ch(-90)) + padBtn('ArrowLeft', 'Gauche', icon('back')) + padBtn('ArrowRight', 'Droite', icon('arrow')) + padBtn('ArrowDown', 'Bas', ch(90)) };
+export const PAD_DOWN = ch(90), PAD_UP = ch(-90);
 
 export function ctx2d(canvas) {
   const c = canvas.getContext('2d');
