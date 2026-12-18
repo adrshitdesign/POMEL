@@ -35,7 +35,7 @@ const fmtD = (d) => `${d < 0 ? '−' : '+'}${Math.abs(d).toFixed(2).replace('.',
 const loadGhost = () => { try { return JSON.parse(localStorage.getItem(GHOST_KEY) || 'null'); } catch { return null; } };
 
 const ENGINE = {
-  title: 'Pomel <b>Drive</b>', kicker: 'Contre-la-montre · 3D', width: W, height: H, swap: true, startExtra: true,
+  title: 'Pomel <b>Drive</b>', kicker: 'Contre-la-montre · 3D', width: W, height: H, swap: true, startExtra: true, immersive: true,
   get intro() {
     const t = trackOfWeek(), d = nextChange().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
     return `Circuit de la semaine : <b>${t.name}</b> (${AMBIANCES[t.amb].name.toLowerCase()}). ${t.text} Un tour, bats ton fantôme. Nouveau circuit ${d}.`;
@@ -197,7 +197,8 @@ const ENGINE = {
     // Recommencer tout de suite (bouton, Entrée, Start ou Select sur la manette) : la page relance une partie neuve
     const restart = () => { if (st.phase === 'intro') { st.introT = 0; return; } if (!garage && st.phase !== 'idle') { $h('rs').blur(); api.restart?.(); } };
     $h('rs').addEventListener('click', restart);
-    $h('fs').addEventListener('click', () => { if (document.fullscreenElement) document.exitFullscreen(); else frame.requestFullscreen?.(); });
+    // plein écran : la page met le jeu sur tout l'écran (et demande le vrai plein écran quand le navigateur sait le faire)
+    $h('fs').addEventListener('click', (e) => { e.stopPropagation(); if (api.toggleFs) return api.toggleFs(); if (document.fullscreenElement) document.exitFullscreen(); else frame.requestFullscreen?.(); });
 
     // ── Conduite au doigt (téléphone, tablette) ──
     // Joystick sous le pouce gauche (sous le droit en mode gaucher) : il se place là où on pose le pouce.
