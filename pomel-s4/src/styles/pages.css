@@ -631,6 +631,9 @@ html.game-fs-on, html.game-fs-on body { overflow: hidden; overscroll-behavior: n
    Téléphone à l'horizontale : plein écran auto, scores à gauche, jeu au centre, un groupe de chaque côté.
    .lefty (bouton ⇄, retenu sur l'appareil) inverse les côtés. */
 .game-swap { display: none; }
+/* invitation à tourner le téléphone : cachée partout sauf téléphone droit en plein écran (voir plus bas) */
+.rotate-hint { display: none; }
+.rotate-hint svg { width: 16px; height: 16px; flex: none; }
 .dpad { display: none; }
 @media (hover: none) {
   .game-swap { display: grid; }
@@ -639,7 +642,6 @@ html.game-fs-on, html.game-fs-on body { overflow: hidden; overscroll-behavior: n
   .game-hud .kpi { flex: 1 1 auto; min-width: 0; padding: 7px 9px; }
   .game-hud .kpi .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .05em; }
   .game-hud .kpi .v { font-size: 19px; white-space: nowrap; }
-  .rotate-hint { display: none; }
   .game-fsbtn { width: 44px; }
   .game-swap[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
   .dpad { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; width: 100%; }
