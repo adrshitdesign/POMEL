@@ -233,7 +233,7 @@
     run.enter = []; const pops = [];
     let W = 0, H = 0, U = 1, pos = null;
     function measure() {
-      const r = field.getBoundingClientRect(), k = Math.min(2, window.devicePixelRatio || 1); W = field.clientWidth; H = field.clientHeight;
+      const r = field.getBoundingClientRect(); W = field.clientWidth; H = field.clientHeight; const k = Math.min(2, window.devicePixelRatio || 1, Math.max(0.75, Math.sqrt(1.6e6 / Math.max(1, W * H)))); // grand écran : pas plus de 1,6 million de pixels
       if (cv.width !== Math.round(W * k) || cv.height !== Math.round(H * k)) { cv.width = Math.round(W * k); cv.height = Math.round(H * k); }
       const q = {}; let S = 0; ['me', 'foe'].forEach((s) => { const e = el[s], p = e.offsetParent ? e.offsetParent.getBoundingClientRect() : r; const w = e.offsetWidth, h = e.offsetHeight, x = p.left - r.left - field.clientLeft + e.offsetLeft + w / 2, y = p.top - r.top - field.clientTop + e.offsetTop + h / 2; q[s] = { x, y, h }; S += w; });
       U = Math.max(0.3, S / 200); ['me', 'foe'].forEach((s) => { q[s].x /= U; q[s].y /= U; q[s].h /= U; }); pos = q; g.setTransform(k * U, 0, 0, k * U, 0, 0); g.clearRect(0, 0, W / U + 1, H / U + 1);

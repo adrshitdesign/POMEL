@@ -3255,11 +3255,20 @@
   // Rendu des nouvelles tuiles par-dessus la carte de la S3
   const _render = pmRenderMap;
   pmRenderMap = function () {
+    const shown = _pmMapCanvas;
+    if (!shown || !shown.isConnected) return;
     walkHeld();
+    if (!shown.isConnected || _pmMapCanvas !== shown) return; // un pas vient d'ouvrir un combat ou un bâtiment
+    // le monde est dessiné dans une image à part, puis incliné vers l'écran : pas de recopie de l'image entière
+    const scene = window.PMHD && +shown.dataset.k > 1 ? PMHD.scene(shown) : null;
+    if (scene) _pmMapCanvas = scene;
+    try { drawWorld(shown, scene); } finally { if (_pmMapCanvas === scene) _pmMapCanvas = shown; }
+  };
+  function drawWorld(shown, scene) {
     _render();
-    const canvas = _pmMapCanvas;
+    let canvas = _pmMapCanvas;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d'), T = PM_TILE, M = pmGetActiveMapData();
+    let ctx = canvas.getContext('2d'), T = PM_TILE, M = pmGetActiveMapData();
     const kk = +canvas.dataset.k || 1, cols = Math.ceil(canvas.width / kk / T) + 1, rows = Math.ceil(canvas.height / kk / T) + 1;
     const r3Light = r3DrawLayer(ctx, canvas, M, T);
     const step = currentStep();
@@ -3299,8 +3308,8 @@
     }
     if (window.PMHD) PMHD.flush(ctx); // arbres, façades et personnages, du fond vers l'avant
     if (r3Light) r3Lights(ctx, canvas, M, T, r3Light);
-    if (HDON(ctx)) PMHD.tilt(canvas); // fausse 3D : caméra inclinée (après le décor, avant météo et étalonnage)
-    ctx.setTransform(kk, 0, 0, kk, 0, 0); // météo et étalonnage : repère de l'écran, pas du monde
+    if (scene) { PMHD.tilt(scene, shown); _pmMapCanvas = canvas = shown; ctx = shown.getContext('2d'); } // fausse 3D : caméra inclinée (après le décor, avant météo et étalonnage)
+    const ks = +canvas.dataset.k || 1; ctx.setTransform(ks, 0, 0, ks, 0, 0); // météo et étalonnage : repère de l'écran, pas du monde
     const here = M.zones[_pmMapPlayer.r] && M.zones[_pmMapPlayer.r][_pmMapPlayer.c];
     if (here && CLIMATE[here]) weatherFx(ctx, canvas, weatherFor(here), Date.now());
     if (window.PMHD && +canvas.dataset.k > 1) PMHD.grade(ctx, canvas.width / +canvas.dataset.k, canvas.height / +canvas.dataset.k, isNight());
@@ -3322,7 +3331,7 @@
       const extra = (w && weatherFor(here) !== 'clair' ? ` · ${w.icon} ${w.label}` : '') + (isNight() ? ' · 🌙 Nuit' : '');
       if (extra && !lab.textContent.endsWith(extra)) lab.textContent = lab.textContent.split(' · ')[0] + extra;
     }
-  };
+  }
 
   /* ═════════════════════════════════════════════════════════════════
      RÉGION 4 — L'ARCHIPEL DES AGRUMES (après la Tour Grisaille)
@@ -3494,7 +3503,7 @@
   const _startMap = pmStartMap;
   pmStartMap = function () {
     const player = pmGetPlayer();
-    const loopStart = () => { document.addEventListener('keydown', pmMapKeyDown); if (_pmMapLoop) cancelAnimationFrame(_pmMapLoop); const loop = () => { pmRenderMap(); _pmMapLoop = requestAnimationFrame(loop); }; _pmMapLoop = requestAnimationFrame(loop); };
+    const loopStart = () => { document.addEventListener('keydown', pmMapKeyDown); pmMapLoopStart(); };
     if (window.PM_DG) { _pmCurrentMap = window.PM_DG.id; dgData(window.PM_DG.id); loopStart(); return; }
     if (player && player.currentMap === 'r4' && r4Unlocked()) {
       _pmCurrentMap = 'r4'; r4Data();
@@ -3506,9 +3515,7 @@
       _pmCurrentMap = 'r3'; r3Data();
       if (!_pmMapPlayer || !R3.grid[_pmMapPlayer.r] || [2, 6, 8].includes(R3.grid[_pmMapPlayer.r][_pmMapPlayer.c])) _pmMapPlayer = { r: Math.floor(R3_H / 2), c: 3 };
       document.addEventListener('keydown', pmMapKeyDown);
-      if (_pmMapLoop) cancelAnimationFrame(_pmMapLoop);
-      const loop = () => { pmRenderMap(); _pmMapLoop = requestAnimationFrame(loop); };
-      _pmMapLoop = requestAnimationFrame(loop);
+      pmMapLoopStart();
       return;
     }
     if (player && player.currentMap === 'r3') player.currentMap = 'r2';

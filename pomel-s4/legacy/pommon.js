@@ -6999,14 +6999,35 @@ function pmStartMap() {
     }
   }
   document.addEventListener('keydown', pmMapKeyDown);
+  pmMapLoopStart();
+}
+/* Une seule boucle de dessin à la fois : chaque départ périme la précédente (avant, une boucle relancée pendant un
+   rendu s'ajoutait à l'autre). Rien n'est dessiné si la carte n'est pas à l'écran (combat, bâtiment). 60 images/s au plus ;
+   si l'appareil ne suit pas, PM_SLOW passe à 1 (monde dessiné avec moins de pixels) puis 2 (30 images/s régulières, sans étalonnage). */
+let _pmLoopGen = 0;
+window.PM_SLOW = 0;
+function pmMapLoopStart() {
+  const gen = ++_pmLoopGen; let last = 0, prev = 0, n = 0, sum = 0, bad = 0; const t0 = performance.now();
   if (_pmMapLoop) cancelAnimationFrame(_pmMapLoop);
-  function loop() { pmRenderMap(); _pmMapLoop = requestAnimationFrame(loop); }
+  const loop = (t) => {
+    if (gen !== _pmLoopGen) return;
+    _pmMapLoop = requestAnimationFrame(loop);
+    if (!_pmMapCanvas || !_pmMapCanvas.isConnected) { prev = 0; return; }
+    if (prev && t - t0 > 3000 && t - prev < 250) {
+      sum += t - prev;
+      if (++n === 60) { bad = sum / n > 21 ? bad + 1 : 0; n = sum = 0; if (bad >= 2 && window.PM_SLOW < 2) { window.PM_SLOW++; bad = 0; } }
+    }
+    prev = t;
+    if (t - last < (window.PM_SLOW > 1 ? 30 : 14)) return;
+    last = t; pmRenderMap();
+  };
   _pmMapLoop = requestAnimationFrame(loop);
 }
 
 function pmStopMap() {
   pmKeepScroll();
   document.removeEventListener('keydown', pmMapKeyDown);
+  _pmLoopGen++;
   if (_pmMapLoop) { cancelAnimationFrame(_pmMapLoop); _pmMapLoop = null; }
 }
 
@@ -7101,6 +7122,7 @@ function pmRenderHome(page, player) {
   }
 
   _pmMapCanvas = document.getElementById('pm-map-canvas');
+  if (_pmMapCanvas) _pmMapCanvas.getContext('2d', { alpha: false }); // image opaque : moins de travail à l'affichage
 
   if (_pmMapNeedsResume) {
     // Restaurer la carte courante depuis player.currentMap

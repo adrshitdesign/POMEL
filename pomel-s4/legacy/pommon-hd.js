@@ -79,10 +79,11 @@
     const V = VIEW; VIEW = null;
     // grandes taches de lumière et d'ombre, fixées au monde (pas à l'écran)
     ctx.save();
-    for (let gy = Math.floor(V.vy / 3) - 1; gy <= Math.ceil((V.vy + V.rows) / 3) + 1; gy++) for (let gx = Math.floor(V.vx / 3) - 1; gx <= Math.ceil((V.vx + V.cols) / 3) + 1; gx++) {
+    if (!(window.PM_SLOW > 1)) for (let gy = Math.floor(V.vy / 3) - 1; gy <= Math.ceil((V.vy + V.rows) / 3) + 1; gy++) for (let gx = Math.floor(V.vx / 3) - 1; gx <= Math.ceil((V.vx + V.cols) / 3) + 1; gx++) {
       const bx = (gx * 3 + hs(gx, gy, 1) * 3 - V.vx) * 16, by = (gy * 3 + hs(gx, gy, 2) * 3 - V.vy) * 16, rad = 26 + hs(gx, gy, 3) * 30, light = hs(gx, gy, 4) > 0.45;
-      const gr = ctx.createRadialGradient(bx, by, 0, bx, by, rad); gr.addColorStop(0, light ? 'rgba(235,255,170,.13)' : 'rgba(8,60,40,.12)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = gr; ctx.fillRect(bx - rad, by - rad, rad * 2, rad * 2);
+      if (bx + rad < 0 || by + rad < 0 || bx - rad > V.cols * 16 || by - rad > V.rows * 16) continue;
+      const sp = sprite('blot' + light, 80, 80, (g) => { const gr = g.createRadialGradient(40, 40, 0, 40, 40, 40); gr.addColorStop(0, light ? 'rgba(235,255,170,.13)' : 'rgba(8,60,40,.12)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 80, 80); });
+      ctx.drawImage(sp.cv, bx - rad, by - rad, rad * 2, rad * 2);
     }
     ctx.restore();
     QUEUE.sort((a, b) => a[0] - b[0]).forEach((q) => q[1]());
@@ -809,8 +810,14 @@
   }
 
   /* ── Ambiance : voile chaud + vignette, appliqué en fin d'image ── */
-  function grade(ctx, wLogic, hLogic, night) {
-    if (LITE) return;
+  let GR = null, GRK = '';
+  function grade(to, wLogic, hLogic, night) {
+    if (LITE || window.PM_SLOW > 1) return;
+    const key = wLogic + 'x' + hLogic + night;
+    if (GRK !== key) { GRK = key; GR = document.createElement('canvas'); GR.width = Math.ceil(wLogic); GR.height = Math.ceil(hLogic); gradeInto(GR.getContext('2d'), wLogic, hLogic, night); }
+    to.save(); to.imageSmoothingEnabled = true; to.drawImage(GR, 0, 0, wLogic, hLogic); to.restore();
+  }
+  function gradeInto(ctx, wLogic, hLogic, night) { // calculé une fois, puis simplement posé sur chaque image
     ctx.save();
     // brume de profondeur en haut (le fond de la scène est « plus loin »)
     const hz = ctx.createLinearGradient(0, 0, 0, hLogic * 0.42); hz.addColorStop(0, night ? 'rgba(40,50,110,.26)' : 'rgba(205,232,255,.2)'); hz.addColorStop(1, 'rgba(205,232,255,0)');
@@ -829,20 +836,23 @@
   /* ── Fausse 3D (style DS) : la caméra est inclinée. L'image finie est redessinée par bandes
         horizontales : le haut est « au loin » (tassé), le bas est « tout près » (agrandi).
         TILT = 0 coupe l'effet. untilt() fait le calcul inverse pour le toucher. ── */
-  let BUF = null;
+  let SCENE = null;
   const P3 = { TILT: LITE ? 0 : 0.26 };
-  function tilt(canvas) {
-    const A = P3.TILT; if (!(A > 0)) return;
-    const W = canvas.width, H = canvas.height;
-    if (!BUF || BUF.width !== W || BUF.height !== H) { BUF = document.createElement('canvas'); BUF.width = W; BUF.height = H; }
-    const b = BUF.getContext('2d'); b.clearRect(0, 0, W, H); b.drawImage(canvas, 0, 0);
-    const ctx = canvas.getContext('2d'); ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true;
-    const L = Math.log(1 + A), STEP = 4;
+  function scene(cv) {
+    if (!(P3.TILT > 0)) return null;
+    const k = window.PM_SLOW ? 2 : +cv.dataset.k, w = Math.round(cv.width / +cv.dataset.k * k), h = Math.round(cv.height / +cv.dataset.k * k); // appareil à la peine : monde dessiné avec moins de pixels
+    if (!SCENE || SCENE.width !== w || SCENE.height !== h) { SCENE = document.createElement('canvas'); SCENE.width = w; SCENE.height = h; SCENE.getContext('2d', { alpha: false }); }
+    SCENE.dataset.k = k; return SCENE;
+  }
+  function tilt(from, canvas) {
+    const A = P3.TILT, W = canvas.width, H = canvas.height, q = from.width / W;
+    const ctx = canvas.getContext('2d'); ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low';
+    const L = Math.log(1 + A), STEP = 6;
     for (let y = 0; y < H; y += STEP) {
       const y1 = Math.min(H, y + STEP);
       const v0 = H * Math.log(1 + A * y / H) / L, v1 = H * Math.log(1 + A * y1 / H) / L;
       const sc = 1 + A * ((y + y1) / 2) / H, sw = W / sc;
-      ctx.drawImage(BUF, (W - sw) / 2, v0, sw, Math.max(0.5, v1 - v0), 0, y, W, y1 - y);
+      ctx.drawImage(from, (W - sw) / 2 * q, v0 * q, sw * q, Math.max(0.5, (v1 - v0) * q), 0, y, W, y1 - y);
     }
     ctx.restore();
   }
@@ -1269,5 +1279,5 @@
     if (o.hot) { ctx.fillStyle = `rgba(255,124,134,${0.2 + (o.pulse || 0) * 0.35})`; ctx.beginPath(); ctx.ellipse(cx, by - 7, 9, 9, 0, 0, 7); ctx.fill(); }
   };
 
-  window.PMHD = { K, U, art, gem, lamp, begin, later, flush, bank, floor, tuft, water, tree, bush, flower, sign, city, train, puff, rock, path, wall, person, facade, deco, plaza, prop, wheat, crop, lava, ice, grade, tilt, untilt, P3, hs, lighten, darken, at };
+  window.PMHD = { scene, K, U, art, gem, lamp, begin, later, flush, bank, floor, tuft, water, tree, bush, flower, sign, city, train, puff, rock, path, wall, person, facade, deco, plaza, prop, wheat, crop, lava, ice, grade, tilt, untilt, P3, hs, lighten, darken, at };
 })();
