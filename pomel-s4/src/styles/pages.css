@@ -804,14 +804,41 @@ html.game-fs-on, html.game-fs-on body { overflow: hidden; overscroll-behavior: n
 @keyframes rotHint { 0%, 40% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 @media (prefers-reduced-motion: reduce) { .rotate-hint svg { animation: none; } }
 
-/* Plein écran « immersif » (Pomel Drive : compteurs et boutons déjà dans l'image) : le jeu prend tout l'écran,
-   sans colonnes autour. Le dessin s'adapte à la forme de l'écran (le moteur suit la taille du cadre). */
-.game-stage.fs.immersive { display: block; padding: 0; background: #000; }
-.game-stage.fs.immersive > :not(.game-frame) { display: none !important; }
-.game-stage.fs.immersive .game-frame {
-  position: absolute; inset: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
-  width: auto; height: auto; max-width: none; margin: 0; border: 0; border-radius: 0; box-shadow: none;
-  align-self: stretch; justify-self: stretch; grid-area: auto; /* sinon la règle paysage (align-self: center) le centre à sa hauteur naturelle, hors écran */
+/* Admin · économie (déc. 2026) */
+.eco-chart { width: 100%; height: auto; display: block; }
+.eco-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.eco-grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; }
+.eco-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+.eco-table th { text-align: left; font: 600 10px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line-2); }
+.eco-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .eco-grid { grid-template-columns: 1fr; } }
+
+/* Accueil · « Aujourd'hui » (déc. 2026) : toutes les actions du jour sur une liste */
+.today-list { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+.today-bar { height: 6px; border-radius: 99px; background: rgba(244,239,230,.08); overflow: hidden; }
+.today-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--leaf), var(--zest)); transition: width .6s var(--ease); }
+.today-rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+.today-row { display: grid; grid-template-columns: 22px 34px 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: rgba(244,239,230,.03); border: 1px solid var(--line); min-height: 58px; }
+.today-row .tr-check { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--line-3, rgba(244,239,230,.25)); display: grid; place-items: center; }
+.today-row .tr-check svg { width: 12px; height: 12px; }
+.today-row .tr-ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); color: var(--zest); }
+.today-row .tr-ico svg { width: 18px; height: 18px; }
+.today-row .tr-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.today-row .tr-main b { font-size: 14.5px; font-weight: 600; }
+.today-row .tr-main .xsmall { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.today-row .tr-done { color: var(--leaf); letter-spacing: .12em; }
+.today-row.done { opacity: .62; }
+.today-row.done .tr-check { background: var(--leaf); border-color: var(--leaf); color: var(--ink, #0D1712); }
+.today-row.done .tr-ico { color: var(--leaf); }
+.today-row.urgent { border-color: rgba(255,124,134,.45); background: rgba(255,124,134,.07); grid-column: 1 / -1; }
+.today-row.urgent .tr-ico { color: var(--flesh); }
+.today-prime { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; background: rgba(134,209,154,.1); border: 1px solid rgba(134,209,154,.35); color: var(--text); }
+.today-prime svg { width: 20px; height: 20px; color: var(--leaf); flex: none; }
+.today-prime span { flex: 1; font-size: 14px; }
+@media (max-width: 760px) {
+  .today-rows { grid-template-columns: 1fr; }
+  .today-list { padding: 12px; }
+  .today-row { grid-template-columns: 20px 30px 1fr auto; gap: 8px; padding: 8px 10px; }
+  .today-row .tr-ico { width: 30px; height: 30px; }
 }
-.game-stage.fs.immersive .game-frame > canvas { width: 100%; height: 100%; aspect-ratio: auto !important; }
-.game-stage.fs.immersive .game-fs-offer { display: inline-flex; } /* écran de départ : on peut ressortir du plein écran */
+@media (max-width: 760px) { .today-sec { order: -1; } }

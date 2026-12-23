@@ -7,9 +7,9 @@ const TILE = {
 };
 
 export default {
-  title: '<b>2048</b>', kicker: 'Arcade · 1 Pomel pour 20 points', width: W, height: H,
+  title: '<b>2048</b>', kicker: 'Arcade · 8 Pomels pour 100 points', width: W, height: H,
   intro: 'Fais glisser les tuiles. Deux tuiles identiques fusionnent. Vise 2048 : la tuile Albédo.',
-  controls: 'FLÈCHES · ZQSD · GLISSER', rewardText: '1 Pomel pour 20 points.', pad: PAD_CROSS,
+  controls: 'FLÈCHES · ZQSD · GLISSER', rewardText: '8 Pomels pour 100 points.', pad: PAD_CROSS,
   create(canvas, api) {
     const c = ctx2d(canvas);
     const fx = particles();

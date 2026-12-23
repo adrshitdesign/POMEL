@@ -106,7 +106,7 @@ export default {
   title: 'RER <b>Runner</b>', kicker: 'Arcade · de Versailles à Paris', width: 720, height: H, mobileWidth: 480,
   intro: 'Rose : saute. Bleu : glisse dessous. Violet (pigeon) : reste au sol. Le score, c’est la distance, +1 par tranche de pomelo. C = café (invincible 3 s), N = Navigo (bouclier).',
   controls: 'ESPACE / ↑ : SAUTER (APPUI COURT = PETIT SAUT, MAINTENIR = PLUS HAUT) · ↓ : GLISSER · TACTILE : TOUCHER = SAUTER, GLISSER VERS LE BAS',
-  rewardText: '1 Pomel par point (la distance parcourue, +1 par tranche attrapée).',
+  rewardText: '5 Pomels pour 4 points (la distance parcourue, +1 point par tranche attrapée).',
   pad: { kind: 'rer', l: padBtn('ArrowDown', 'Glisser', PAD_DOWN, 'Glisser'), r: padBtn('ArrowUp', 'Sauter', PAD_UP, 'Sauter') },
   overTitle: (s) => `<b>${s}</b> point${s > 1 ? 's' : ''}`,
 

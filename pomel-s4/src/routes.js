@@ -14,25 +14,28 @@ export const ROUTES = {
   tetris: { u: 'jouer', label: 'Tetris', icon: 'blocks', load: () => import('./pages/game.js'), params: { game: 'tetris' } },
   'jeu-2048': { u: 'jouer', label: '2048', icon: 'grid2048', load: () => import('./pages/game.js'), params: { game: 'g2048' } },
   'pomel-drive': { u: 'jouer', label: 'Pomel Drive', icon: 'car', load: () => import('./pages/game.js'), params: { game: 'drive' } },
-  'pomel-drive-defi': { u: 'jouer', label: 'Drive · défi', icon: 'car', hidden: true, load: () => import('./pages/game.js'), params: { game: 'drivedefi' } },
+  'pomel-drive-defi': { u: 'jouer', label: 'Drive · défi', icon: 'car', hidden: true, parent: 'pomel-drive', load: () => import('./pages/game.js'), params: { game: 'drivedefi' } },
   verger: { u: 'jouer', label: 'Verger', icon: 'sprout', load: () => import('./pages/verger.js') },
-  pfc: { u: 'jouer', label: 'PFC', icon: 'rock', load: () => import('./pages/pfc.js') },
+
 
   // Social simplifié (déc. 2026) : 5 onglets. Classement en premier (les joueurs ne le trouvaient pas, 9e sur 9).
   // parent = page « cachée » rattachée à un onglet (l'onglet reste allumé quand on y est)
   classements: { u: 'social', label: 'Classement', icon: 'podium', load: () => import('./pages/classements.js') },
   chat: { u: 'social', label: 'Chat', icon: 'chat', load: () => import('./pages/chat.js') },
   fil: { u: 'social', label: 'En direct', icon: 'feed', load: () => import('./pages/fil.js') },
-  missions: { u: 'social', label: 'Missions', icon: 'target', load: () => import('./pages/missions.js') },
-  paris: { u: 'social', label: 'Paris', icon: 'dice', load: () => import('./pages/paris.js'), pair: 'groupes', pairLabel: 'Paris & Groupes' },
-  groupes: { u: 'social', label: 'Groupes', icon: 'group', hidden: true, parent: 'paris', load: () => import('./pages/groupes.js') },
+  missions: { u: 'jouer', label: 'Missions', icon: 'target', load: () => import('./pages/missions.js') },
+  paris: { u: 'social', label: 'Paris', icon: 'dice', load: () => import('./pages/paris.js') },
   joueurs: { u: 'social', label: 'Joueurs', icon: 'users', hidden: true, parent: 'classements', load: () => import('./pages/joueurs.js') },
   proverbe: { u: 'social', label: 'Proverbe', icon: 'quote', hidden: true, parent: 'fil', load: () => import('./pages/proverbe.js') },
-  quetes: { u: 'social', label: 'Missions', icon: 'target', hidden: true, parent: 'missions', load: () => import('./pages/missions.js') },
+  quetes: { u: 'jouer', label: 'Missions', icon: 'target', hidden: true, parent: 'missions', load: () => import('./pages/missions.js') },
 
   boutique: { u: 'marche', label: 'Boutique', icon: 'bag', load: () => import('./pages/boutique.js') },
   hotel: { u: 'marche', label: 'Hôtel des Ventes', icon: 'gavel', load: () => import('./pages/hotel.js') },
-  'marche-noir': { u: 'marche', label: 'Marché Noir', icon: 'shades', load: () => import('./pages/marchenoir.js') },
+
+  // Onglet Groupes (déc. 2026) : il n'apparaît qu'à la sortie des Groupes ; PFC et Marché Noir le rejoignent ensuite
+  groupes: { u: 'groupes', label: 'Mon groupe', icon: 'group', load: () => import('./pages/groupes.js') },
+  pfc: { u: 'groupes', label: 'PFC', icon: 'rock', load: () => import('./pages/pfc.js') },
+  'marche-noir': { u: 'groupes', label: 'Marché Noir', icon: 'shades', load: () => import('./pages/marchenoir.js') },
 
   profil: { u: 'moi', label: 'Mon profil', icon: 'user', load: () => import('./pages/profil.js') },
   banque: { u: 'moi', label: 'Banque', icon: 'jar', load: () => import('./pages/banque.js') },
@@ -48,9 +51,20 @@ export const UNIVERS = [
   { id: 'accueil', label: 'Accueil', icon: 'home', home: 'accueil' },
   { id: 'jouer', label: 'Jouer', icon: 'games', home: 'jouer' },
   { id: 'social', label: 'Social', icon: 'users', home: 'classements' },
+  { id: 'groupes', label: 'Groupes', icon: 'group', home: 'groupes', optional: true }, // visible dès qu'une de ses pages est sortie
   { id: 'marche', label: 'Monop’', icon: 'bag', home: 'boutique' }, // ex-« Marché » (déc. 2026)
   { id: 'moi', label: 'Moi', icon: 'user', home: 'profil' },
 ];
+
+// Menu de Jouer (déc. 2026) : 13 onglets regroupés en 5. Un groupe = un onglet ; quand on est dedans, une rangée
+// de pastilles en haut de page permet de passer d'une page à l'autre. L'onglet mène à la dernière page visitée du groupe.
+export const GROUPS = {
+  arcade: { label: 'Arcade', icon: 'joystick', members: ['serpent', 'rer-runner', 'flappy', 'tetris', 'jeu-2048'], text: 'Parties rapides, classements de la semaine' },
+  aventures: { label: 'Aventures', icon: 'map', members: ['pomel-drive', 'pokepom', 'carriere', 'conquete'], text: 'Les grands jeux' },
+  progression: { label: 'Progression', icon: 'star', members: ['battle-pass', 'missions'], text: 'Paliers et missions du jour' },
+  detente: { label: 'Détente', icon: 'sprout', members: ['roulette', 'verger'], text: 'Roulette du jour et Verger' },
+};
+export const groupOf = (name) => { const r = ROUTES[name]; const k = r?.parent || name; return Object.keys(GROUPS).find((g) => GROUPS[g].members.includes(k)) || null; };
 
 export function parseHash() {
   const h = (location.hash || '#/accueil').replace(/^#\/?/, '');

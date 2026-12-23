@@ -4,9 +4,9 @@ import { createSnake, N, DIRS } from './snake-core.js';
 const S = 20;
 
 export default {
-  title: 'Le <b>Serpent</b>', kicker: 'Arcade · 5 Pomels par fruit', width: 400, height: 400,
+  title: 'Le <b>Serpent</b>', kicker: 'Arcade · 7 Pomels par fruit', width: 400, height: 400,
   intro: 'Mange les tranches de pomelo, ne te mords pas la queue, évite les murs. Ça accélère.',
-  controls: 'FLÈCHES · ZQSD · GLISSER · P POUR PAUSE', rewardText: '5 Pomels par fruit.', pad: PAD_CROSS,
+  controls: 'FLÈCHES · ZQSD · GLISSER · P POUR PAUSE', rewardText: '7 Pomels par fruit.', pad: PAD_CROSS,
   seeded: true, // la partie attend la graine du serveur avant de commencer (rejeu côté serveur)
   create(canvas, api) {
     const c = ctx2d(canvas);

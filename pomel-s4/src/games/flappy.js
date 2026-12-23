@@ -3,9 +3,9 @@ import { C, ctx2d, rr, slice, loop, particles } from './common.js';
 const W = 400, H = 560, GROUND = 510;
 
 export default {
-  title: 'Flappy <b>Pomel</b>', kicker: 'Arcade · 3 Pomels par quai', width: W, height: H,
+  title: 'Flappy <b>Pomel</b>', kicker: 'Arcade · 4 Pomels par quai', width: W, height: H,
   intro: 'Fais voler la tranche de pomelo entre les pylônes. Chaque passage compte pour un quai.',
-  controls: 'ESPACE · CLIC · TOUCHER', rewardText: '3 Pomels par passage.',
+  controls: 'ESPACE · CLIC · TOUCHER', rewardText: '4 Pomels par passage.',
   create(canvas, api) {
     const c = ctx2d(canvas);
     const fx = particles();

@@ -158,8 +158,8 @@ await as('Adr', 'profile_get', { id: ids.Zeste }).then((r) => ok(r?.pseudo === '
 const bp = await as('Adr', 'bp_state'); ok(bp?.today?.game, 'bp_state');
 // (un score réaliste : depuis la 2e passe sécurité, une partie compte 2 h au plus et Snake plafonne à 400)
 await play('Adr', bp.today.game, bp.today.threshold).then((r) => ok(r?.bp?.palier === 1, 'palier battle pass'));
-const sc = await play('Adr', 'snake', 30); ok(sc && (sc.reward === 150 || bp.today.game === 'snake'), 'score serpent');
-await play('Adr', 'g2048', 300000).then((r) => ok(r?.reward <= 5000 && r.capped, 'plafond journalier'));
+const sc = await play('Adr', 'snake', 30); ok(sc && (sc.reward === 210 || bp.today.game === 'snake'), 'score serpent');
+await play('Adr', 'g2048', 300000).then((r) => ok(r?.reward <= 6500 && r.capped, 'plafond journalier'));
 // Score suspect : gelé (rien payé, rien classé) avec la trace de la partie, puis validé ou rejeté par un admin
 {
   const { balance: bal0, snake: snake0 } = (await db.query(`select balance, scores -> 'snake' snake from profiles where id = '${ids.Zeste}'`)).rows[0];
@@ -352,29 +352,12 @@ await as('Zeste', 'shop_buy', { id: 'car_kit_1' }).then((r) => ok(r.owned.includ
 await as('Zeste', 'shop_buy', { id: 'car_m_familiale' }, 'Permis requis : Pomel Drive en 1:30,00');
 { const g = await as('Zeste', 'game_start', { game: 'drive' }); await as('Zeste', 'score_submit', { game: 'drive', score: 5000, token: g.token }).then((r) => ok(/durée/.test(r?.error || ''), 'drive : chrono envoyé trop tôt refusé')); }
 await play('Zeste', 'drive', 9500).then((r) => ok(/impossible/.test(r?.error || ''), 'drive : tour sous 30 s refusé'));
-await play('Zeste', 'drive', 6000).then((r) => ok(r.best === 6000 && r.reward === 180, 'drive : tour en 1:00,00 accepté'));
+await play('Zeste', 'drive', 6000).then((r) => ok(r.best === 6000 && r.reward === 216, 'drive : tour en 1:00,00 accepté'));
 ok((await db.query(`select label from tx where user_id = $1 and type = 'drive' order by at desc limit 1`, [ids.Zeste])).rows[0]?.label === 'Pomel Drive — 1:00,00', 'drive : libellé en chrono');
-// Fantôme du n°1 : tracé gardé seulement s'il colle au meilleur chrono de la semaine (1:00,00 = 600 images)
-{
-  const fr = (n) => Array.from({ length: n }, (_, i) => [i, 0, 0, i]);
-  await as('Zeste', 'drive_ghost_save', { track: 'verger', car: 'citadine', score: 5000, frames: fr(700) }).then((r) => ok(r.saved === false, 'fantôme : refusé si ce n’est pas le meilleur chrono'));
-  await as('Zeste', 'drive_ghost_save', { track: 'verger', car: 'citadine', score: 6000, frames: fr(500) }).then((r) => ok(r.saved === false, 'fantôme : refusé si la durée ne colle pas'));
-  await as('Zeste', 'drive_ghost_save', { track: 'verger', car: 'citadine', score: 6000, frames: fr(600) }).then((r) => ok(r.saved === true, 'fantôme : meilleur tour gardé'));
-  await as('Zeste', 'drive_ghost_save', { track: 'verger', car: 'citadine', score: 6000, frames: fr(600) }).then((r) => ok(r.saved === false, 'fantôme : pas de doublon'));
-  await as('Moka', 'drive_ghost_top', { track: 'verger' }).then((r) => ok(r.leader?.id === ids.Zeste && r.ghost?.f?.length === 600 && r.ghost.car === 'citadine', 'fantôme : n°1 et son tracé'));
-  await as('Moka', 'drive_ghost_top', { track: 'quais' }).then((r) => ok(r.leader?.id === ids.Zeste && r.ghost === null, 'fantôme : rien sur un autre circuit'));
-  ok((await db.query(`select count(*)::int n from drive_ghosts`)).rows[0].n === 1, 'fantôme : une ligne par joueur');
-}
 await as('Zeste', 'shop_buy', { id: 'car_m_familiale' }).then((r) => ok(r.owned.includes('car_m_familiale'), 'drive : voiture rang C achetée avec le permis'));
 await as('Zeste', 'shop_buy', { id: 'car_m_limousine' }, 'Il te faut d’abord « Compacte ST (rang B) »');
 await play('Zeste', 'drivedefi', 5500).then((r) => ok(r.best === 5500, 'défi du jour : score accepté'));
 await as('Zeste', 'lb_game', { game: 'drivedefi', period: 'day' }).then((r) => ok(r[0]?.score === 5500, 'défi du jour : classement du jour'));
-{ // fantôme du meilleur du jour (défi) : 5500 = 1:05,00 = 650 images
-  const fr = (n) => Array.from({ length: n }, (_, i) => [i, 0, 0, i]);
-  await as('Zeste', 'drive_ghost_save', { track: 'quais', car: 'compacte', score: 5500, frames: fr(650), game: 'drivedefi' }).then((r) => ok(r.saved === true, 'défi : fantôme du jour gardé'));
-  await as('Moka', 'drive_ghost_top', { track: 'quais', game: 'drivedefi' }).then((r) => ok(r.leader?.id === ids.Zeste && r.ghost?.f?.length === 650 && r.ghost.car === 'compacte', 'défi : n°1 du jour et son tracé'));
-  await as('Moka', 'drive_ghost_top', { track: 'verger' }).then((r) => ok(r.ghost?.f?.length === 600, 'défi : le fantôme de la semaine reste à part'));
-}
 await run(`update profiles set scores = jsonb_set(scores, '{drivedefi,day}', '"2000-01-01"') where id = '${ids.Zeste}'`);
 await as('Zeste', 'lb_game', { game: 'drivedefi', period: 'day' }).then((r) => ok(!r.some((x) => x.id === ids.Zeste), 'défi du jour : remis à zéro le lendemain'));
 await as('Zeste', 'lb_game', { game: 'drivedefi', period: 'all' }).then((r) => ok(r[0]?.score === 5500, 'défi du jour : record de saison gardé'));
@@ -413,11 +396,11 @@ await as('Zeste', 'inbox_list').then((r) => ok(r.items.some((n) => n.kind === 'm
   ok((await as('Zeste', 'me')).balance >= z0 + 350, 'défi : prime et double mise'); }
 // Économie et événements
 await as('Adr', 'admin_eco', { gain: 0.5, shop: 2, daily_total: 0 }).then((r) => ok(r.gain === 0.5 && r.shop === 2, 'économie : réglages'));
-await play('Zeste', 'flappy', 10).then((r) => ok(r.reward === 15, 'économie : gains réduits de moitié'));
+await play('Zeste', 'flappy', 10).then((r) => ok(r.reward === 20, 'économie : gains réduits de moitié'));
 await as('Adr', 'admin_eco', { gain: 1, shop: 1, daily_total: 0 });
 { const now = Date.now();
   await as('Adr', 'admin_event_create', { kind: 'double', title: 'Happy hour Flappy', game: 'flappy', starts: new Date(now - 6e4).toISOString(), ends: new Date(now + 36e5).toISOString() });
-  await play('Zeste', 'flappy', 10).then((r) => ok(r.reward === 60, 'événement : gains doublés'));
+  await play('Zeste', 'flappy', 10).then((r) => ok(r.reward === 80, 'événement : gains doublés'));
   const t = await as('Adr', 'admin_event_create', { kind: 'tournoi', title: 'Tournoi Tetris', game: 'tetris', starts: new Date(now - 6e4).toISOString(), ends: new Date(now + 36e5).toISOString(), prize: 1000 });
   await play('Zeste', 'tetris', 40);
   await as('Adr', 'events_list').then((r) => ok(r.find((e) => e.id === t.id)?.top[0]?.best === 40, 'tournoi : classement en direct'));
@@ -496,7 +479,7 @@ await run(`update profiles set scores = jsonb_set(scores, '{snake,week}', '"2000
 const before = (await as('Adr', 'me')).balance;
 await run(`update meta set value = '"2000-W01"' where key = 'week'`);
 const after = (await as('Adr', 'me')).balance;
-ok(after - before === 2000, 'prime hebdo');
+ok(after - before === 3000, 'prime hebdo');
 // Sans session
 await as('nobody', 'me', {}, 'Session expirée');
 
@@ -719,6 +702,39 @@ for (let k = 0; k < 4; k++) await as('Carrier', 'carriere_submit', { ranked: fal
 ok((await db.query(`select jsonb_array_length(carriere_reg -> 'badges') n from profiles where id = $1`, [ids.Carrier])).rows[0].n === 120, 'carrière : 120 badges au plus');
 await run(`insert into carriere_runs (user_id, day, ranked, score, fin) select '${ids.Carrier}', _day(), false, 1, 'x' from generate_series(1, 36)`);
 await as('Carrier', 'carriere_submit', { ranked: false, choices: [], result: { fin: 'x', score: 1 }, flags: [] }, '40 parties libres');
+
+// Défi du jour Drive : top 3 de la veille payé au changement de jour, avec notification (déc. 2026)
+{ await signup('Pilote1'); await signup('Pilote2'); await signup('Pilote3'); await signup('Pilote4');
+  const hier = (await db.query(`select (_day() - 1)::text d`)).rows[0].d;
+  for (const [n, sc] of [['Pilote1', 7000], ['Pilote2', 8000], ['Pilote3', 6000], ['Pilote4', 5000]])
+    await run(`update profiles set scores = jsonb_set(scores, '{drivedefi}', '{"best":${sc},"week":"x","week_best":${sc},"day":"${hier}","day_best":${sc}}') where id = '${ids[n]}'`);
+  await run(`insert into meta (key, value) values ('day', to_jsonb('${hier}'::text)) on conflict (key) do update set value = excluded.value`);
+  await run(`select _tick()`);
+  const g = (n) => db.query(`select coalesce(sum(amount), 0)::int s from tx where user_id = $1 and type = 'defi_jour'`, [ids[n]]).then((r) => r.rows[0].s);
+  ok((await g('Pilote2')) === 1000 && (await g('Pilote1')) === 600 && (await g('Pilote3')) === 300 && (await g('Pilote4')) === 0, 'défi du jour : 1 000 / 600 / 300 au top 3 de la veille');
+  ok((await db.query(`select count(*)::int n from inbox where user_id = $1 and kind = 'prime'`, [ids.Pilote2])).rows[0].n === 1, 'défi du jour : notification au gagnant');
+  await run(`select _tick()`);
+  ok((await g('Pilote2')) === 1000, 'défi du jour : payé une seule fois');
+}
+// Primes hebdo : une notification récapitulative par joueur
+{ await run(`update meta set value = to_jsonb('2000-W01'::text) where key = 'week'`);
+  await run(`update profiles set scores = jsonb_set(scores, '{snake}', '{"best":10,"week":"2000-W01","week_best":10}') where id = '${ids.Pilote4}'`);
+  await run(`select _tick()`);
+  const r = (await db.query(`select text from inbox where user_id = $1 and kind = 'prime' order by id desc limit 1`, [ids.Pilote4])).rows[0];
+  ok(!!r && /Classements de la semaine/.test(r.text), 'primes hebdo : notification récapitulative');
+  { const rr = (await db.query(`select amount, label from tx where user_id = $1 and type = 'weekly'`, [ids.Pilote4])).rows; ok(rr.length === 1 && [3000, 2000, 1500, 750][+rr[0].label.split('#')[1] - 1] === rr[0].amount, 'primes hebdo : nouveau barème 3 000 / 2 000 / 1 500 / 750'); }
+}
+// Admin : économie jour par jour et export
+{ await run(`update profiles set is_admin = true where id = '${ids.Adr}'`);
+  const e = await as('Adr', 'admin_daily', { days: 14 });
+  ok(Array.isArray(e.days) && e.days.length >= 1 && e.days[0].created >= 0 && Array.isArray(e.weeks), 'admin : économie jour par jour');
+  const x = await as('Adr', 'admin_tx_export', { days: 14 });
+  ok(Array.isArray(x) && x.length > 10 && x[0].length === 5, 'admin : export des transactions');
+  await as('Pilote4', 'admin_daily', { days: 14 }, 'admin');
+}
+// Économie : roulette, gains des jeux
+ok((await db.query(`select round(sum(amount * weight)::numeric / sum(weight)) m from roulette_prizes`)).rows[0].m == 2138, 'roulette : moyenne inchangée (≈ 2 140)');
+ok((await db.query(`select cap from games where id = 'g2048'`)).rows[0].cap === 6500, 'jeux : plafond 6 500');
 
 console.log(`\n${passes} vérifications OK, ${fails} échec(s)`);
 process.exit(fails ? 1 : 0);

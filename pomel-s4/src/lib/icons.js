@@ -28,6 +28,7 @@ const P = {
   bird: '<path d="M3 13c4 0 6-6 11-6a6 6 0 0 1 6 6c0 3.3-2.7 5-6 5H8"/><path d="M14 10h.01M20 11l2 1-2 1"/><path d="M8 13l-3 4"/>',
   blocks: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><path d="M13 16.5h7M16.5 13v7"/>',
   grid2048: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M12 3.5v17M3.5 12h17"/>',
+  joystick: '<rect x="3" y="11" width="18" height="9" rx="3"/><path d="M12 11V6"/><circle cx="12" cy="4.5" r="1.8"/><path d="M7.5 15.5h3M9 14v3"/><circle cx="16" cy="15.5" r=".9"/>',
   sprout: '<path d="M12 21v-9"/><path d="M12 12c0-4-3-6-7-6 0 4 3 6 7 6zM12 10c0-3.5 2.5-6 7-6 0 4-3 6-7 6z"/>',
   rock: '<path d="M7 8l4-4 6 2 3 6-2 6-7 2-6-4-1-5z"/>',
   wrapped: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M3 9h18M9 9v12M14 14l2 2 3-4"/>',

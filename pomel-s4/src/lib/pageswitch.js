@@ -3,7 +3,8 @@
 import { icon } from './icons.js';
 import { lockedFeatureForRoute, routeAllowed } from './features.js';
 
-const PAIRS = { paris: [['paris', 'Paris', 'dice'], ['groupes', 'Groupes', 'group']], groupes: [['paris', 'Paris', 'dice'], ['groupes', 'Groupes', 'group']] };
+// (déc. 2026) Groupes a rejoint son propre onglet : plus de paire Paris & Groupes
+const PAIRS = {};
 
 export function pageSwitch(current) {
   const list = (PAIRS[current] || []).filter(([k]) => routeAllowed(k) && !lockedFeatureForRoute(k));

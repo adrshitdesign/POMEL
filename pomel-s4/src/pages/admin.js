@@ -15,6 +15,45 @@ const TABS = [['ouvertures', 'Ouvertures', 'map'], ['evenements', 'Événements'
 const EV_KIND = { double: 'Gains doublés', tournoi: 'Tournoi', objectif: 'Objectif collectif' };
 let tab = 'ouvertures';
 
+// ── Économie (déc. 2026) : graphique créés / dépensés par jour, semaines, sources, exports CSV ──
+let ecoDays = 30, ecoData = null;
+const csv = (rows) => '\ufeff' + rows.map((r) => r.map((v) => { const t = String(v ?? ''); return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; }).join(';')).join('\n');
+function download(name, text) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+function ecoChart(days) {
+  if (!days.length) return '<p class="muted small">Pas encore de données.</p>';
+  const W = 720, H = 220, pad = 28, max = Math.max(1, ...days.map((d) => Math.max(d.created, d.spent))), bw = (W - pad * 2) / days.length;
+  const y = (v) => H - pad - (v / max) * (H - pad * 2);
+  const bars = days.map((d, i) => {
+    const x = pad + i * bw, w = Math.max(2, bw / 2 - 2), lab = d.day.slice(8, 10) + '/' + d.day.slice(5, 7);
+    return `<g><title>${lab} · créés ${nf(d.created)} · dépensés ${nf(d.spent)} · ${d.players} joueurs</title>
+      <rect x="${x + 1}" y="${y(d.created)}" width="${w}" height="${H - pad - y(d.created)}" rx="2" fill="var(--leaf)"/>
+      <rect x="${x + 1 + w + 1}" y="${y(d.spent)}" width="${w}" height="${H - pad - y(d.spent)}" rx="2" fill="var(--flesh)"/>
+      ${days.length <= 31 || i % 2 === 0 ? `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle" font-size="9" fill="var(--muted)">${lab}</text>` : ''}</g>`;
+  }).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" class="eco-chart" role="img" aria-label="Pomels créés et dépensés par jour">
+    <line x1="${pad}" x2="${W - pad}" y1="${H - pad}" y2="${H - pad}" stroke="var(--line-2)"/>
+    <text x="${pad}" y="12" font-size="10" fill="var(--muted)">max ${nf(max)}</text>${bars}</svg>
+    <div class="row" style="gap:16px"><span class="small"><i class="eco-dot" style="background:var(--leaf)"></i>Créés</span><span class="small"><i class="eco-dot" style="background:var(--flesh)"></i>Dépensés</span></div>`;
+}
+async function loadEco(box) {
+  const body = box.querySelector('[data-eco-body]');
+  try { ecoData = await api.call('admin_daily', { days: ecoDays }); } catch (e) { body.innerHTML = `<div class="alert">${esc(e.message || 'Erreur')}</div>`; return; }
+  const d = ecoData, tc = d.days.reduce((a, x) => a + x.created, 0), ts = d.days.reduce((a, x) => a + x.spent, 0);
+  const src = Object.entries(d.sources || {}).sort((a, b) => b[1] - a[1]);
+  body.innerHTML = `<div class="kpis admin-kpis">${[['Créés', tc], ['Dépensés', ts], ['Solde de la période', tc - ts], ['Créés / jour (moy.)', Math.round(tc / Math.max(1, d.days.length))]].map(([l, v]) => `<div class="kpi"><span class="label">${l}</span><b class="tnum">${nf(v)}</b></div>`).join('')}</div>
+    ${ecoChart(d.days)}
+    <div class="eco-grid">
+      <div><span class="label">Par semaine (gains par joueur actif, hors bonus uniques)</span>
+        <table class="eco-table"><tr><th>Semaine</th><th>Actifs</th><th>10 % du bas</th><th>Médiane</th><th>10 % du haut</th></tr>
+        ${d.weeks.map((w) => `<tr><td>${esc(w.week)}</td><td>${w.active}</td><td>${nf(w.p10)}</td><td><b>${nf(w.median)}</b></td><td>${nf(w.p90)}</td></tr>`).join('')}</table></div>
+      <div><span class="label">Sources sur la période</span>
+        <table class="eco-table">${src.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="tnum">${nf(v)}</td><td class="muted">${tc ? Math.round((v / tc) * 100) : 0} %</td></tr>`).join('')}</table></div>
+    </div>`;
+}
+
 export default {
   async mount(el) {
     await loadFeatures({ celebrate: false });
@@ -136,7 +175,14 @@ export default {
           const kinds = Object.entries(st.by_kind || {}).sort((a, b) => b[1] - a[1]);
           const max = Math.max(1, ...kinds.map((k) => k[1]));
           box.innerHTML = `<div class="kpis admin-kpis">${[['Joueurs', st.players], ['Actifs aujourd’hui', st.active_today], ['Actifs 7 jours', st.active_week], ['Pomels en circulation', st.money], ['Gagnés aujourd’hui', st.earned_today], ['Messages aujourd’hui', st.messages_today], ['Alertes 7 jours', st.flags_week], ['Suspendus', st.banned]].map(([l, v]) => `<div class="kpi"><span class="label">${l}</span><b class="tnum">${nf(v || 0)}</b></div>`).join('')}</div>
-            <section class="card pad-lg stack" style="--gap:12px;margin-top:20px"><span class="label">D’où viennent les Pomels (7 jours)</span>${kinds.map(([k, v]) => `<div class="admin-bar"><span>${esc(k)}</span><i style="width:${Math.round((v / max) * 100)}%"></i><b class="tnum">${nf(v)}</b></div>`).join('') || '<p class="muted small">Pas encore de données.</p>'}</section>`;
+            <section class="card pad-lg stack" style="--gap:12px;margin-top:20px"><span class="label">D’où viennent les Pomels (7 jours)</span>${kinds.map(([k, v]) => `<div class="admin-bar"><span>${esc(k)}</span><i style="width:${Math.round((v / max) * 100)}%"></i><b class="tnum">${nf(v)}</b></div>`).join('') || '<p class="muted small">Pas encore de données.</p>'}</section>
+            <section class="card pad-lg stack" style="--gap:16px;margin-top:20px" data-eco>
+              <div class="row-between"><span class="label">Économie jour par jour</span>
+                <div class="row" style="gap:8px"><div class="pills">${[14, 30, 60].map((n) => `<button class="pill ${n === ecoDays ? 'on' : ''}" data-eco-days="${n}">${n} j</button>`).join('')}</div>
+                <button class="btn btn-ghost btn-sm" data-eco-csv>${icon('download')}Stats (CSV)</button><button class="btn btn-ghost btn-sm" data-tx-csv>${icon('download')}Transactions (CSV)</button></div></div>
+              <div data-eco-body><p class="muted small">Chargement…</p></div>
+            </section>`;
+          loadEco(box);
         }
       } catch (err) { box.innerHTML = `<div class="alert">${esc(err.message || 'Erreur')}</div>`; }
     };
@@ -151,6 +197,18 @@ export default {
       if (e.target.closest('[data-preview-on]')) { setPreviewAsPlayer(true); await loadFeatures({ celebrate: false }); location.hash = '#/accueil'; return; }
       const t = e.target.closest('[data-tab]');
       if (t) { tab = t.dataset.tab; draw(); return; }
+      const ecoB = e.target.closest('[data-eco-days]');
+      if (ecoB) { ecoDays = +ecoB.dataset.ecoDays; el.querySelectorAll('[data-eco-days]').forEach((b) => b.classList.toggle('on', b === ecoB)); loadEco(el.querySelector('[data-eco]')); return; }
+      if (e.target.closest('[data-eco-csv]')) {
+        if (!ecoData) return;
+        download(`pomel-economie-${ecoDays}j.csv`, csv([['Jour', 'Créés', 'Dépensés', 'Joueurs'], ...ecoData.days.map((x) => [x.day, x.created, x.spent, x.players]), [], ['Semaine', 'Actifs', '10 % du bas', 'Médiane', '10 % du haut'], ...ecoData.weeks.map((w) => [w.week, w.active, w.p10, w.median, w.p90]), [], ['Source', 'Pomels créés'], ...Object.entries(ecoData.sources).sort((a, b) => b[1] - a[1])]));
+        return;
+      }
+      if (e.target.closest('[data-tx-csv]')) {
+        const rows = await api.call('admin_tx_export', { days: ecoDays }).catch((err) => { toast(esc(err.message), { kind: 'err' }); return null; });
+        if (rows) download(`pomel-transactions-${ecoDays}j.csv`, csv([['Date', 'Joueur', 'Type', 'Libellé', 'Montant'], ...rows]));
+        return;
+      }
       const box = () => el.querySelector('[data-pane]');
       const adj = e.target.closest('[data-adjust]');
       if (adj) {

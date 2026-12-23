@@ -9,7 +9,7 @@ import { sfx } from './sfx.js';
 let lastTop = null;
 let installEvt = null;
 
-const ICO = { quete: 'sword', mission: 'check', pfc: 'rock', pokepom: 'pokepom', chat: 'chat', defi: 'trophy', fil: 'sparkle', mention: 'chat' };
+const ICO = { prime: 'coin', quete: 'sword', mission: 'check', pfc: 'rock', pokepom: 'pokepom', chat: 'chat', defi: 'trophy', fil: 'sparkle', mention: 'chat' };
 
 export function bellHtml() {
   return `<div class="bell">

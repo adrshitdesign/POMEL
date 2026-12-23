@@ -12,23 +12,24 @@ const TILES = [
   { to: 'carriere', icon: 'career', color: 'var(--flesh)', label: 'NOUVEAU · CLASSÉ', title: 'Carrière <b>du jour</b>', text: 'L’évaluation annuelle, même graine pour tout le monde. Tes choix, ton score.', big: true },
   { to: 'conquete', icon: 'train', color: 'var(--leaf)', label: 'NOUVEAU · PAR ÉQUIPES', title: 'Conquête <b>du réseau</b>', text: 'RER C, L, N, U et V : rachète les gares, tiens Versailles-Chantiers.', big: true },
   { to: 'pomel-drive', icon: 'car', color: 'var(--zest)', label: 'NOUVEAU · 3D', title: 'Pomel <b>Drive</b>', text: 'Contre-la-montre dans la ville. Un circuit par semaine, cinq voitures à débloquer, un défi du jour à armes égales.', game: 'drive', big: true },
-  { to: 'pokepom', icon: 'pokepom', color: 'var(--flesh)', label: 'AVENTURE', title: 'Poke<b>Pom</b>', text: 'Une histoire en trois chapitres, 85 créatures, arènes, ligue et PvP.' },
-  { to: 'roulette', icon: 'roulette', label: 'QUOTIDIEN', title: '<b>Roulette</b>', text: 'Un tirage par jour à partir de 9h15.' },
-  { to: 'battle-pass', icon: 'star', label: 'PROGRESSION', title: 'Battle <b>Pass</b>', text: '100 paliers, un défi par jour.' },
+  { to: 'pokepom', icon: 'pokepom', color: 'var(--flesh)', label: 'AVENTURE', title: 'Poke<b>Pom</b>', text: 'Une histoire en trois chapitres, 85 créatures, arènes, ligue et PvP.', big: true },
+  { to: 'battle-pass', icon: 'star', label: 'PROGRESSION', title: 'Battle <b>Pass</b>', text: '100 paliers, un défi par jour.', prog: true },
+  { to: 'missions', icon: 'target', label: 'PROGRESSION', title: '<b>Missions</b>', text: 'Une nouvelle mission chaque jour, à valider quand c’est fait.', prog: true },
+  { to: 'roulette', icon: 'roulette', label: 'DÉTENTE', title: '<b>Roulette</b>', text: 'Un tirage par jour à partir de 9h15.' },
   { to: 'serpent', icon: 'snake', color: 'var(--leaf)', label: 'ARCADE', title: '<b>Serpent</b>', game: 'snake' },
   { to: 'rer-runner', icon: 'train', label: 'ARCADE · REMPLACE DINO', title: 'RER <b>Runner</b>', game: 'rer' },
   { to: 'flappy', icon: 'bird', color: 'var(--albedo)', label: 'ARCADE', title: 'Flappy <b>Pomel</b>', game: 'flappy' },
   { to: 'tetris', icon: 'blocks', color: 'var(--sky)', label: 'ARCADE', title: '<b>Tetris</b>', game: 'tetris' },
   { to: 'jeu-2048', icon: 'grid2048', label: 'ARCADE', title: '<b>2048</b>', game: 'g2048' },
   { to: 'verger', icon: 'sprout', color: 'var(--leaf)', label: 'CLICKER', title: 'Le <b>Verger</b>', text: 'Récolte des pépins, plante des arbres.' },
-  { to: 'pfc', icon: 'rock', color: 'var(--flesh)', label: 'DUEL', title: 'Pierre-Feuille-<b>Ciseaux</b>', text: 'Un duel par jour contre un·e collègue.' },
 ];
 
-// Trois rayons : les grands jeux, l'arcade (avec la jauge du jour), le quotidien
+// Les mêmes rayons que le menu (déc. 2026) : Aventures, Arcade, Progression, Détente
 const GROUPS = [
-  ['grands', 'Les grands jeux', (t) => t.big],
-  ['arcade', 'Arcade · jusqu’à 5 000 Pomels par jeu et par jour', (t) => t.game && !t.big],
-  ['quotidien', 'Chaque jour', (t) => !t.big && !t.game],
+  ['grands', 'Aventures · les grands jeux', (t) => t.big],
+  ['arcade', 'Arcade · jusqu’à 6 500 Pomels par jeu et par jour', (t) => t.game && !t.big],
+  ['quotidien', 'Progression · paliers et missions', (t) => t.prog],
+  ['quotidien', 'Détente · chaque jour', (t) => !t.big && !t.game && !t.prog],
 ];
 
 export default {

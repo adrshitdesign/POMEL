@@ -1,4 +1,4 @@
-import { ROUTES, UNIVERS, parseHash } from '../routes.js';
+import { ROUTES, UNIVERS, GROUPS, groupOf, parseHash } from '../routes.js';
 import { icon, logo } from '../lib/icons.js';
 import { esc, delegate } from '../lib/dom.js';
 import { nf } from '../lib/fmt.js';
@@ -131,7 +131,7 @@ export function renderShell(root) {
     updateChrome(store.me); syncRoles();
     const pre = isPrelaunch();
     if (pre !== wasPre || (current.lockedRoute && !lockedFeatureForRoute(current.lockedRoute))) { wasPre = pre; route(); }
-    renderSubnav(parseHash().name); updateBadges();
+    renderSubnav(parseHash().name); univers(); updateBadges();
   });
   syncRoles();
   setInterval(() => loadFeatures(), 60000);
@@ -149,7 +149,7 @@ async function pollNotifs() {
 const NB_FEATURE = { quetes: 'quetes', missions: 'quetes', pfc: 'pfc', bp: 'battlepass', carriere: 'carriere', marche: 'marche_noir' };
 function updateBadges() {
   notifs = Object.fromEntries(Object.entries(notifs).map(([k, v]) => [k, NB_FEATURE[k] && !isOpen(NB_FEATURE[k]) ? 0 : v]));
-  const per = { social: (notifs.quetes || 0) + (notifs.missions || 0) + (notifs.proverbe || 0) + (notifs.chat || 0), jouer: (notifs.pfc || 0) + (notifs.bp || 0) + (notifs.roulette || 0) + (notifs.carriere || 0), marche: notifs.marche || 0 };
+  const per = { social: (notifs.proverbe || 0) + (notifs.chat || 0), jouer: (notifs.quetes || 0) + (notifs.missions || 0) + (notifs.bp || 0) + (notifs.roulette || 0) + (notifs.carriere || 0), groupes: (notifs.pfc || 0) + (notifs.marche || 0) };
   document.querySelectorAll('[data-nb]').forEach((el) => { const n = per[el.dataset.nb] || 0; el.textContent = n ? String(n) : ''; el.classList.toggle('on', n > 0); });
   document.querySelectorAll('[data-sub-nb]').forEach((el) => { const n = el.dataset.subNb.split(',').reduce((t, k) => t + (notifs[k] || 0), 0); el.textContent = n ? String(n) : ''; el.classList.toggle('on', n > 0); });
   // Messages et notifications non lus : sur l'onglet du navigateur et sur l'icône de l'appli installée
@@ -186,20 +186,58 @@ function renderSubnav(name) {
   const nav = document.querySelector('.subnav');
   if (!r || r.u === 'accueil') { nav.classList.add('hidden'); el.innerHTML = ''; return; }
   nav.classList.remove('hidden');
-  const pages = Object.entries(ROUTES).filter(([k, x]) => x.u === r.u && !x.hidden && routeAllowed(k) && (!lockedFeatureForRoute(k) || (seesAll() && k === name)));
-  // badges : une page cachée (proverbe, quêtes) remonte sur l'onglet qui la porte
+  const pages = Object.entries(ROUTES).filter(([k, x]) => x.u === r.u && !x.hidden && pageShown(k, name));
+  // badges : une page cachée (proverbe, quêtes) remonte sur l'onglet qui la porte, et les pages d'un groupe sur le groupe
   const nbKey = { chat: 'chat', fil: 'proverbe', missions: 'quetes,missions', pfc: 'pfc', 'battle-pass': 'bp', roulette: 'roulette', carriere: 'carriere', 'marche-noir': 'marche' };
   const here = (k) => k === name || r.parent === k;
-  el.innerHTML = pages.map(([k, x]) => {
-    const lock = lockedFeatureForRoute(k);
-    const label = x.pair && ROUTES[x.pair] && !lockedFeatureForRoute(x.pair) && routeAllowed(x.pair) ? x.pairLabel : x.label;
-    return `<a class="subnav-link ${here(k) ? 'on' : ''} ${lock ? 'locked' : ''}" href="#/${k}" ${here(k) ? 'aria-current="page"' : ''}>${icon(lock ? 'lock' : x.icon)}<span>${lock ? 'Bientôt' : esc(label)}</span>${nbKey[k] && !lock ? `<span class="nbadge" data-sub-nb="${nbKey[k]}"></span>` : ''}</a>`;
+  const cur = groupOf(name);
+  // une entrée par page hors groupe, puis une seule entrée par groupe, dans l'ordre des groupes
+  const items = pages.filter(([k]) => !groupOf(k)).map(([k, x]) => ({ k, x }));
+  for (const g of Object.keys(GROUPS)) {
+    if (!pages.some(([k]) => groupOf(k) === g)) continue;
+    const members = GROUPS[g].members.filter((m) => pageShown(m, name));
+    if (members.length) items.push({ g, members });
+  }
+  el.innerHTML = items.map((it) => {
+    if (it.g) {
+      const G = GROUPS[it.g], on = cur === it.g, href = groupTarget(it.g, it.members);
+      const nb = it.members.map((m) => nbKey[m]).filter(Boolean).join(',');
+      return `<a class="subnav-link ${on ? 'on' : ''}" href="#/${href}" ${on ? 'aria-current="page"' : ''}>${icon(G.icon)}<span>${esc(G.label)}</span>${nb ? `<span class="nbadge" data-sub-nb="${nb}"></span>` : ''}</a>`;
+    }
+    const { k, x } = it, lock = lockedFeatureForRoute(k);
+    return `<a class="subnav-link ${here(k) ? 'on' : ''} ${lock ? 'locked' : ''}" href="#/${k}" ${here(k) ? 'aria-current="page"' : ''}>${icon(lock ? 'lock' : x.icon)}<span>${lock ? 'Bientôt' : esc(x.label)}</span>${nbKey[k] && !lock ? `<span class="nbadge" data-sub-nb="${nbKey[k]}"></span>` : ''}</a>`;
   }).join('');
-  nav.classList.toggle('few', pages.length <= 5); // 5 onglets ou moins : sur téléphone, ils tiennent tous à l'écran
+  nav.classList.toggle('few', items.length <= 5); // 5 onglets ou moins : sur téléphone, ils tiennent tous à l'écran
   const on = el.querySelector('.on');
   if (on) el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2;
   subnavEdges();
   updateBadges();
+}
+// Page visible dans les menus : autorisée et sortie (les admins voient aussi la page « Bientôt » où ils sont)
+const pageShown = (k, name) => routeAllowed(k) && (!lockedFeatureForRoute(k) || (seesAll() && k === name));
+// L'onglet d'un groupe mène à la dernière page visitée de ce groupe (retenue sur l'appareil)
+const lastInGroup = () => { try { return JSON.parse(localStorage.getItem('pomel-nav-last') || '{}'); } catch { return {}; } };
+function groupTarget(g, members) { const l = lastInGroup()[g]; return members.includes(l) ? l : members[0]; }
+function rememberGroup(name) {
+  const g = groupOf(name); if (!g) return;
+  const k = ROUTES[name].parent || name;
+  try { localStorage.setItem('pomel-nav-last', JSON.stringify({ ...lastInGroup(), [g]: k })); } catch {}
+}
+// Rangée de pastilles en haut de page pour passer d'une page du groupe à l'autre
+function groupNav(name) {
+  const g = groupOf(name); if (!g) return '';
+  const k0 = ROUTES[name].parent || name;
+  const members = GROUPS[g].members.filter((m) => pageShown(m, name));
+  if (members.length < 2) return '';
+  return `<nav class="groupnav" aria-label="${esc(GROUPS[g].label)}"><span class="groupnav-label">${icon(GROUPS[g].icon)}${esc(GROUPS[g].label)}</span>${members.map((m) => `<a class="pill ${m === k0 ? 'on' : ''}" href="#/${m}" ${m === k0 ? 'aria-current="page"' : ''}>${icon(ROUTES[m].icon)}${esc(ROUTES[m].label)}</a>`).join('')}</nav>`;
+}
+// Univers facultatifs (Groupes) : visibles dès qu'une de leurs pages est sortie ; ils mènent à la première sortie
+function univers() {
+  for (const u of UNIVERS.filter((x) => x.optional)) {
+    const open = Object.entries(ROUTES).filter(([k, x]) => x.u === u.id && !x.hidden && routeAllowed(k) && (!lockedFeatureForRoute(k) || seesAll())).map(([k]) => k);
+    document.querySelectorAll(`[data-u="${u.id}"]`).forEach((a) => { a.classList.toggle('hidden', !open.length); if (open.length) a.setAttribute('href', '#/' + (open.includes(u.home) ? u.home : open[0])); });
+  }
+  document.querySelector('.bottomnav')?.style.setProperty('--n', String(document.querySelectorAll('.bottomnav .bn-tab:not(.hidden)').length));
 }
 function subnavEdges() {
   const el = document.querySelector('[data-subnav]'), nav = document.querySelector('.subnav');
@@ -215,7 +253,9 @@ async function route() {
   const r = ROUTES[name];
   const seq = ++routeSeq;
   document.querySelectorAll('[data-u]').forEach((el) => el.classList.toggle('on', el.dataset.u === r.u));
+  rememberGroup(name);
   renderSubnav(name);
+  univers();
   document.querySelector('.usermenu-pop')?.classList.add('hidden');
   if (current.cleanup) { try { current.cleanup(); } catch (e) { console.error(e); } current.cleanup = null; }
   const view = document.getElementById('view');
@@ -238,6 +278,8 @@ async function route() {
     updateBadges();
     view.innerHTML = '';
     window.scrollTo({ top: 0 });
+    const gn = lock ? '' : groupNav(name);
+    if (gn) view.insertAdjacentHTML('beforeend', `<div class="groupnav-wrap">${gn}</div>`);
     const host = document.createElement('div');
     view.appendChild(host);
     view.classList.remove('entering'); void view.offsetWidth; view.classList.add('entering');

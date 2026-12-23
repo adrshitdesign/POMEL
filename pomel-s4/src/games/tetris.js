@@ -12,7 +12,7 @@ const LINE_SCORE = [0, 100, 300, 500, 800];
 export default {
   title: '<b>Tetris</b>', kicker: 'Arcade · par ligne', width: W, height: H,
   intro: 'Complète des lignes. Plus tu en fais d’un coup, mieux c’est. Ça accélère tous les 10 lignes.',
-  controls: '← → BOUGER · ↑ TOURNER · ↓ DESCENDRE · ESPACE : CHUTE · GLISSER', rewardText: '12 Pomels par ligne.',
+  controls: '← → BOUGER · ↑ TOURNER · ↓ DESCENDRE · ESPACE : CHUTE · GLISSER', rewardText: '16 Pomels par ligne.',
   pad: {
     kind: 'tetris',
     l: padBtn('ArrowLeft', 'Gauche', icon('back')) + padBtn('ArrowRight', 'Droite', icon('arrow')) + padBtn('ArrowDown', 'Descendre', PAD_DOWN),

@@ -127,5 +127,6 @@ export function ghostOf(car) {
   const drop = [];
   g.traverse((o) => { if (o.isMesh) { o.material = mat; o.castShadow = false; o.receiveShadow = false; } if (o.isSprite || o.isLight) drop.push(o); });
   drop.forEach((o) => o.removeFromParent()); // feux et phares : pas sur le fantôme
+  g.userData.mat = mat;
   return g;
 }

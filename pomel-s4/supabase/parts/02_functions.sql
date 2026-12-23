@@ -245,8 +245,25 @@ begin
 end $$;
 
 create or replace function _tick() returns void language plpgsql as $$
-declare prev text; wk text := _week(); g record; r record; i int;
+declare prev text; wk text := _week(); g record; r record; i int; pday text; dname text;
 begin
+  -- Changement de jour : primes du classement du jour du défi Drive (top 3), une seule fois, sous verrou
+  select value #>> '{}' into pday from meta where key = 'day';
+  if pday is distinct from _day()::text then select value #>> '{}' into pday from meta where key = 'day' for update; end if;
+  if pday is distinct from _day()::text then
+    insert into meta (key, value) values ('day', to_jsonb(_day()::text)) on conflict (key) do update set value = excluded.value;
+    if pday is not null then
+      i := 0;
+      select name into dname from games where id = 'drivedefi';
+      for r in select id from profiles where not banned and scores -> 'drivedefi' ->> 'day' = pday and coalesce((scores -> 'drivedefi' ->> 'day_best')::bigint, 0) > 0
+               order by (scores -> 'drivedefi' ->> 'day_best')::bigint desc limit 3 loop
+        i := i + 1;
+        perform _credit(r.id, case i when 1 then 1000 when 2 then 600 else 300 end, 'defi_jour', 'Défi du jour Drive — #' || i);
+        perform _notify(r.id, 'prime', 'Défi du jour Drive : tu finis ' || case i when 1 then '1er' else i || 'e' end || ' → +' || _nf(case i when 1 then 1000 when 2 then 600 else 300 end) || ' Pomels.', '#/pomel-drive-defi');
+        if i = 1 then perform _feed('record', r.id, 'a gagné le défi du jour de Pomel Drive.'); end if;
+      end loop;
+    end if;
+  end if;
   select value #>> '{}' into prev from meta where key = 'week';
   -- Changement de semaine : on relit sous verrou, sinon deux requêtes simultanées paieraient deux fois les primes
   if prev is distinct from wk then select value #>> '{}' into prev from meta where key = 'week' for update; end if;
@@ -259,15 +276,19 @@ begin
         for r in select id from profiles where not banned and scores -> g.id ->> 'week' = prev and (scores -> g.id ->> 'week_best')::bigint > 0
                  order by (scores -> g.id ->> 'week_best')::bigint desc loop
           i := i + 1;
-          perform _credit(r.id, case i when 1 then 2000 when 2 then 1500 when 3 then 1000 else 500 end, 'weekly', 'Classement hebdo ' || g.name || ' — #' || i);
+          perform _credit(r.id, case i when 1 then 3000 when 2 then 2000 when 3 then 1500 else 750 end, 'weekly', 'Classement hebdo ' || g.name || ' — #' || i);
         end loop;
       end loop;
       i := 0;
       for r in select t.user_id, count(*) n from orchard_trees t join profiles p on p.id = t.user_id where t.week = prev and not p.banned group by t.user_id order by count(*) desc loop
         i := i + 1;
-        perform _credit(r.user_id, case i when 1 then 2000 when 2 then 1500 when 3 then 1000 else 500 end, 'weekly', 'Verger — #' || i || ' (' || r.n || ' arbres)');
+        perform _credit(r.user_id, case i when 1 then 3000 when 2 then 2000 when 3 then 1500 else 750 end, 'weekly', 'Verger — #' || i || ' (' || r.n || ' arbres)');
       end loop;
       delete from orchard_trees where week = prev;
+      -- Une notification par joueur qui résume ses primes de la semaine (avant : versées sans prévenir)
+      for r in select user_id, sum(amount) tot, count(*) n from tx where type = 'weekly' and at = now() group by user_id loop
+        perform _notify(r.user_id, 'prime', 'Classements de la semaine : ' || r.n || case when r.n > 1 then ' primes' else ' prime' end || ', +' || _nf(r.tot::bigint) || ' Pomels. Le détail est dans ta banque.', '#/banque');
+      end loop;
     end if;
   end if;
   perform _conquete_roll(_day());
@@ -2270,6 +2291,31 @@ begin
     'messages_today', (select count(*) from chat_messages where at >= (now() at time zone 'Europe/Paris')::date), 'flags_week', (select count(*) from cheat_flags where at >= now() - interval '7 days'),
     'by_kind', coalesce((select jsonb_object_agg(type, s) from (select type, sum(amount) s from tx where amount > 0 and at >= now() - interval '7 days' group by type) t), '{}'));
 end $$;
+-- Économie jour par jour (déc. 2026) : Pomels créés / dépensés, joueurs actifs, sources, semaines
+create or replace function admin_daily(p_days int default 30) returns jsonb language plpgsql security definer set search_path = public as $$
+declare n int := greatest(1, least(coalesce(p_days, 30), 120)); since timestamptz;
+begin
+  perform _admin();
+  since := ((now() at time zone 'Europe/Paris')::date - (n - 1))::timestamp at time zone 'Europe/Paris';
+  return jsonb_build_object(
+    'days', coalesce((select jsonb_agg(jsonb_build_object('day', d, 'created', c, 'spent', sp, 'players', pl) order by d) from (
+      select (at at time zone 'Europe/Paris')::date d, coalesce(sum(amount) filter (where amount > 0), 0) c, coalesce(sum(-amount) filter (where amount < 0), 0) sp, count(distinct user_id) pl
+      from tx where at >= since group by 1) t), '[]'),
+    'sources', coalesce((select jsonb_object_agg(type, v) from (select type, sum(amount) v from tx where amount > 0 and at >= since group by type) t), '{}'),
+    'spend', coalesce((select jsonb_object_agg(type, v) from (select type, sum(-amount) v from tx where amount < 0 and at >= since group by type) t), '{}'),
+    'weeks', coalesce((select jsonb_agg(jsonb_build_object('week', w, 'active', a, 'median', m, 'p10', p10, 'p90', p90) order by w) from (
+      select w, count(*) a, round(percentile_cont(0.5) within group (order by g)) m, round(percentile_cont(0.1) within group (order by g)) p10, round(percentile_cont(0.9) within group (order by g)) p90 from (
+        select user_id, to_char((at at time zone 'Europe/Paris')::date, 'IYYY-"S"IW') w, sum(amount) filter (where amount > 0 and type not in ('welcome', 'veteran', 'admin')) g
+        from tx where at >= since group by 1, 2) x where g > 0 group by w) t), '[]'));
+end $$;
+-- Export des transactions (CSV côté navigateur) : date, joueur, type, libellé, montant
+create or replace function admin_tx_export(p_days int default 30) returns jsonb language plpgsql security definer set search_path = public as $$
+declare n int := greatest(1, least(coalesce(p_days, 30), 120));
+begin
+  perform _admin();
+  return coalesce((select jsonb_agg(jsonb_build_array(to_char(t.at at time zone 'Europe/Paris', 'YYYY-MM-DD HH24:MI'), p.pseudo, t.type, t.label, t.amount) order by t.id)
+    from tx t join profiles p on p.id = t.user_id where t.at >= ((now() at time zone 'Europe/Paris')::date - (n - 1))::timestamp at time zone 'Europe/Paris'), '[]');
+end $$;
 create or replace function admin_users(p_q text default '') returns jsonb language plpgsql security definer set search_path = public as $$
 begin
   perform _admin();
@@ -2357,46 +2403,6 @@ begin
   return jsonb_build_object(
     'flags', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'game', c.game, 'score', c.score, 'secs', c.secs, 'reason', c.reason, 'at', c.at, 'player', _pubid(c.user_id), 'details', c.details, 'status', c.status) order by c.id desc) from (select * from cheat_flags order by id desc limit 60) c), '[]'),
     'log', coalesce((select jsonb_agg(jsonb_build_object('action', l.action, 'detail', l.detail, 'at', l.at, 'admin', _pubid(l.admin_id), 'target', _pubid(l.target_id)) order by l.id desc) from (select * from admin_log order by id desc limit 40) l), '[]'));
-end $$;
-
--- ── Pomel Drive : fantôme du n°1 (course libre : de la semaine ; défi du jour : du jour) ──
--- Le jeu envoie le tracé de son tour (une position toutes les 0,1 s) juste après un score. On ne le garde que s'il
--- correspond exactement au meilleur chrono de la période déjà validé par score_submit, et si sa durée colle au chrono.
--- Le tracé ne sert qu'à afficher un fantôme : il ne change jamais le classement.
--- Clé de période (colonne week) : la semaine ('2026-W51') pour drive, 'D' + la date pour drivedefi.
-drop function if exists drive_ghost_save(text, text, bigint, jsonb);
-drop function if exists drive_ghost_top(text);
-create or replace function _ghost_key(p_game text) returns text language sql stable as $$ select case when p_game = 'drivedefi' then 'D' || _day()::text else _week() end $$;
-create or replace function drive_ghost_save(p_track text, p_car text, p_score bigint, p_frames jsonb, p_game text default 'drive') returns jsonb language plpgsql security definer set search_path = public as $$
-declare u uuid := _uid(); sc jsonb; tb bigint; n int; secs numeric; old bigint; k text;
-begin
-  if p_game not in ('drive', 'drivedefi') or p_track !~ '^[a-z]{2,16}$' or p_car !~ '^[a-z]{2,16}$' then return jsonb_build_object('saved', false); end if;
-  select scores -> p_game into sc from profiles where id = u;
-  if _lb_val(sc, case when p_game = 'drivedefi' then 'day' else 'week' end) is distinct from p_score then return jsonb_build_object('saved', false); end if;
-  if jsonb_typeof(p_frames) <> 'array' or length(p_frames::text) > 90000 then return jsonb_build_object('saved', false); end if;
-  select time_base into tb from games where id = p_game;
-  n := jsonb_array_length(p_frames); secs := (tb - p_score) / 100.0;
-  if n < 300 or abs(n - floor(secs * 10)) > 3 or jsonb_typeof(p_frames -> 0) <> 'array' or jsonb_array_length(p_frames -> 0) <> 4 then return jsonb_build_object('saved', false); end if;
-  delete from drive_ghosts where week <> _week() and week <> 'D' || _day()::text; -- seulement la semaine et le jour en cours
-  k := _ghost_key(p_game);
-  select score into old from drive_ghosts where week = k and user_id = u;
-  if old is not null and old >= p_score then return jsonb_build_object('saved', false); end if;
-  insert into drive_ghosts (week, user_id, track, score, car, frames) values (k, u, p_track, p_score, p_car, p_frames)
-  on conflict (week, user_id) do update set track = excluded.track, score = excluded.score, car = excluded.car, frames = excluded.frames, at = now();
-  return jsonb_build_object('saved', true);
-end $$;
--- n°1 de la période (hors bannis) et son fantôme s'il en a un pour son meilleur tour
-create or replace function drive_ghost_top(p_track text, p_game text default 'drive') returns jsonb language plpgsql security definer set search_path = public as $$
-declare top profiles; v bigint; gh drive_ghosts; per text := case when p_game = 'drivedefi' then 'day' else 'week' end;
-begin
-  perform _uid();
-  if p_game not in ('drive', 'drivedefi') then return jsonb_build_object('leader', null); end if;
-  select p.* into top from profiles p where not p.banned and _lb_val(p.scores -> p_game, per) > 0 order by _lb_val(p.scores -> p_game, per) desc, p.created_at limit 1;
-  if top.id is null then return jsonb_build_object('leader', null); end if;
-  v := _lb_val(top.scores -> p_game, per);
-  select * into gh from drive_ghosts where week = _ghost_key(p_game) and user_id = top.id and track = p_track and score = v;
-  return jsonb_build_object('leader', jsonb_build_object('id', top.id, 'pseudo', top.pseudo, 'score', v),
-    'ghost', case when gh.user_id is null then null else jsonb_build_object('car', gh.car, 'score', gh.score, 'f', gh.frames) end);
 end $$;
 
 -- ── Droits d'exécution ──────────────────────────────────────────

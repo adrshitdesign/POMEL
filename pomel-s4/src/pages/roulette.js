@@ -17,7 +17,7 @@ export default {
           <div class="row" data-state></div>
           <div class="card deep" style="max-width:560px">
             <span class="label">Probabilités</span>
-            <div class="stack" style="--gap:8px">${ROULETTE_PRIZES.map((p) => `<div class="row" style="gap:12px;flex-wrap:nowrap"><b class="tnum" style="width:70px">${nf(p.amount)}</b><div class="progress sm" style="flex:1"><i style="width:${(p.w / 52) * 100}%"></i></div><span class="mono xsmall muted" style="width:40px;text-align:right">${Math.round((p.w / total) * 100)} %</span></div>`).join('')}</div>
+            <div class="stack" style="--gap:8px">${ROULETTE_PRIZES.map((p) => `<div class="row" style="gap:12px;flex-wrap:nowrap"><b class="tnum" style="width:70px">${nf(p.amount)}</b><div class="progress sm" style="flex:1"><i style="width:${(p.w / Math.max(...ROULETTE_PRIZES.map((x) => x.w))) * 100}%"></i></div><span class="mono xsmall muted" style="width:40px;text-align:right">${Math.round((p.w / total) * 100)} %</span></div>`).join('')}</div>
           </div>
         </div>
         <div class="hero-fruit" data-fruit></div>

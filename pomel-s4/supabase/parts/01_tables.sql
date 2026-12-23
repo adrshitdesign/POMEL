@@ -184,11 +184,7 @@ create table if not exists edges (a text not null, b text not null, line text no
 create table if not exists teams (id text primary key, name text not null, home text[] not null);
 create table if not exists incidents (idx int primary key, kind text not null, label text not null, text text not null);
 
--- Pomel Drive : tracé du meilleur tour de chaque joueur, pour la semaine (fantôme du n°1). Une ligne par joueur et par semaine.
-create table if not exists drive_ghosts (week text not null, user_id uuid not null references profiles(id) on delete cascade, track text not null, score bigint not null, car text not null, frames jsonb not null, at timestamptz not null default now(), primary key (week, user_id));
-
 -- ═══ Sécurité : lecture seule depuis le navigateur, écriture par fonctions ═══
-alter table drive_ghosts enable row level security; -- aucune lecture directe : passer par drive_ghost_top
 alter table profiles enable row level security;
 alter table tx enable row level security;
 alter table feed enable row level security;

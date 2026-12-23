@@ -4,10 +4,12 @@
 // pour que le navigateur ne puisse pas les modifier.
 // ═══════════════════════════════════════════════════════════
 
+// Roulette (déc. 2026) : même moyenne qu'avant (≈ 2 140 par tour) mais plus de variété : le 2 500 sortait
+// une fois sur deux, il sort maintenant un peu plus d'une fois sur quatre, et le 5 000 trois fois plus souvent.
 export const ROULETTE_PRIZES = [
   { amount: 50, w: 1 }, { amount: 250, w: 3 }, { amount: 500, w: 6 },
-  { amount: 1000, w: 10 }, { amount: 1500, w: 10 }, { amount: 2000, w: 8 },
-  { amount: 2500, w: 52 }, { amount: 3500, w: 8 }, { amount: 5000, w: 2 },
+  { amount: 1000, w: 12 }, { amount: 1500, w: 16 }, { amount: 2000, w: 16 },
+  { amount: 2500, w: 28 }, { amount: 3500, w: 12 }, { amount: 5000, w: 6 },
 ];
 export const ROULETTE_OPEN = { h: 9, m: 15 };
 export const STREAK_REWARDS = [1000, 1000, 1000, 1000, 2500];
@@ -300,17 +302,19 @@ export const GROUP_SHOP_BY_ID = Object.fromEntries(GROUP_SHOP.map((i) => [i.id, 
 // ── Jeux à score ──
 // reward(score) = Pomels gagnés pour une partie. cap = plafond Pomels/jour par jeu.
 export const GAMES = {
-  snake: { name: 'Serpent', icon: 'snake', unit: 'fruits', perPoint: 5, cap: 5000 },
-  rer: { name: 'RER Runner', icon: 'train', unit: 'points', perPoint: 1, cap: 5000 },
-  flappy: { name: 'Flappy Pomel', icon: 'bird', unit: 'quais', perPoint: 3, cap: 5000 },
-  tetris: { name: 'Tetris', icon: 'blocks', unit: 'lignes', perPoint: 12, cap: 5000 },
-  g2048: { name: '2048', icon: 'grid2048', unit: 'points', perPoint: 0.05, cap: 5000 },
+  // Gains relevés (déc. 2026) pour qu'un gros joueur puisse tout s'offrir en un an environ : +25 à +40 %,
+  // 2048 +60 % (c'était le jeu qui payait le moins à la minute), plafonds 5 000 → 6 500 par jour
+  snake: { name: 'Serpent', icon: 'snake', unit: 'fruits', perPoint: 7, cap: 6500 },
+  rer: { name: 'RER Runner', icon: 'train', unit: 'points', perPoint: 1.25, cap: 6500 },
+  flappy: { name: 'Flappy Pomel', icon: 'bird', unit: 'quais', perPoint: 4, cap: 6500 },
+  tetris: { name: 'Tetris', icon: 'blocks', unit: 'lignes', perPoint: 16, cap: 6500 },
+  g2048: { name: '2048', icon: 'grid2048', unit: 'points', perPoint: 0.08, cap: 6500 },
   // Pomel Drive (nouveauté « drive » de la feuille de route) : contre-la-montre en 1 tour, score = timeBase − chrono
   // en centièmes (plus c'est haut, plus c'est rapide). timeBase 12 000 = 2 min ; max 9 000 = pas de tour sous 30 s
   // (le serveur en déduit aussi la durée minimale d'une partie).
-  drive: { name: 'Pomel Drive', icon: 'car', unit: 'chrono', perPoint: 0.03, cap: 5000, timeBase: 12000, max: 9000, feature: 'drive' },
+  drive: { name: 'Pomel Drive', icon: 'car', unit: 'chrono', perPoint: 0.036, cap: 6500, timeBase: 12000, max: 9000, feature: 'drive' },
   // Défi du jour : même circuit et même voiture pour tout le monde, classement du jour à part
-  drivedefi: { name: 'Drive · défi du jour', icon: 'car', unit: 'chrono', perPoint: 0.018, cap: 2000, timeBase: 12000, max: 9000, feature: 'drive' },
+  drivedefi: { name: 'Drive · défi du jour', icon: 'car', unit: 'chrono', perPoint: 0.024, cap: 2600, timeBase: 12000, max: 9000, feature: 'drive' },
 };
 // Page de chaque jeu (#/…)
 export const GAME_ROUTE = { snake: 'serpent', rer: 'rer-runner', flappy: 'flappy', tetris: 'tetris', g2048: 'jeu-2048', drive: 'pomel-drive', drivedefi: 'pomel-drive-defi' };
@@ -323,8 +327,8 @@ export function scoreText(game, score) {
 }
 // Score avec son unité (« 12 fruits », « 2:58,40 »)
 export const scoreLabel = (game, score) => (GAMES[game]?.timeBase ? scoreText(game, score) : `${Math.round(score || 0).toLocaleString('fr-FR')} ${GAMES[game]?.unit || ''}`);
-export const WEEKLY_PRIZES = [2000, 1500, 1000];
-export const WEEKLY_CONSOLATION = 500;
+export const WEEKLY_PRIZES = [3000, 2000, 1500];
+export const WEEKLY_CONSOLATION = 750;
 export const gameReward = (game, score) => Math.max(0, Math.floor((GAMES[game]?.perPoint || 0) * score));
 
 // Battle Pass : défi du jour sur un jeu à score. Seuil progressif.

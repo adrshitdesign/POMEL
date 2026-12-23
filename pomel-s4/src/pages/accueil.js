@@ -13,6 +13,7 @@ import { avatarHtml, nameHtml } from '../lib/people.js';
 import { act } from '../lib/store.js';
 import { isOpen, nextFeature, msUntil, features, shownName, isPrelaunch, seesAll } from '../lib/features.js';
 import { seasonTrack } from './saison.js';
+import { earnStatus } from '../lib/earn.js';
 import { lockArt } from './bientot.js';
 
 export default {
@@ -35,9 +36,9 @@ export default {
         <div class="hero-fruit" data-fruit></div>
       </section>
 
-      <section class="section">
-        <span class="eyebrow">À faire aujourd’hui</span>
-        <div class="today-grid" data-today>${'<div class="card skeleton" style="height:230px"></div>'.repeat(4)}</div>
+      <section class="section today-sec">
+        <div class="row-between"><span class="eyebrow">Aujourd’hui</span><span class="mono xsmall muted" data-today-count></span></div>
+        <div class="card today-list" data-today>${'<div class="skeleton" style="height:56px;border-radius:14px"></div>'.repeat(4)}</div>
       </section>
 
       <section class="section" data-mine-wrap>
@@ -113,12 +114,23 @@ export default {
     el.querySelector('[data-replay]').addEventListener('click', type);
 
     // Cartes du jour
+    // « Aujourd'hui » (déc. 2026) : toutes les actions du jour sur une seule liste, cochée au fur et à mesure
+    let earnSt = null, hist = [], lastN = notifs, lastB = bp;
+    const drawToday = (n = lastN, b = lastB) => {
+      lastN = n; lastB = b;
+      const box = el.querySelector('[data-today]'); if (!box) return;
+      const { html, done, total } = todayList(store.me, n, b, conq, carr, earnSt, hist);
+      box.innerHTML = html;
+      const c = el.querySelector('[data-today-count]'); if (c) c.innerHTML = `${done} / ${total} fait${done > 1 ? 's' : ''}`;
+    };
     const loadToday = async () => {
       const n = await api.call('notifs').catch(() => notifs);
       const b = await api.call('bp_state').catch(() => bp);
-      el.querySelector('[data-today]').innerHTML = todayCards(store.me, n, b, conq, carr);
+      drawToday(n, b);
     };
-    el.querySelector('[data-today]').innerHTML = todayCards(me, notifs, bp, conq, carr);
+    drawToday(notifs, bp);
+    const offMeToday = bus.on('me', () => drawToday());
+    Promise.all([earnStatus(true).catch(() => null), api.call('history', { limit: 80 }).catch(() => [])]).then(([e, h]) => { earnSt = e; hist = h || []; drawToday(notifs, bp); });
 
     // Saison
     const drawSeason = () => {
@@ -158,7 +170,7 @@ export default {
       bal = m.balance; fruit.caption();
     });
 
-    return () => { clearInterval(timer); clearInterval(mineTimer); fruit.dispose(); offFeed(); offMe(); offFeat(); };
+    return () => { clearInterval(timer); clearInterval(mineTimer); fruit.dispose(); offFeed(); offMe(); offFeat(); offMeToday(); };
   },
 };
 
@@ -186,42 +198,44 @@ function briefing(me, n, bp, conq, carr) {
   return L;
 }
 
-function card({ icon: ic, color = 'var(--zest)', label, title, text = '', action = '', urgent = false }) {
-  return `<article class="card today-card ${urgent ? 'urgent' : ''} rise">
-    <span style="color:${color}">${icon(ic, '').replace('class="ico ', 'style="width:30px;height:30px" class="ico ')}</span>
-    <span class="label">${label}</span>
-    <h3 class="card-title">${title}</h3>
-    ${text ? `<p class="muted small">${text}</p>` : ''}
-    <div class="spacer"></div>${action}</article>`;
-}
 
-function todayCards(me, n, bp, conq, carr) {
-  const out = [];
-  if (n.pfc) out.push(card({ icon: 'rock', color: 'var(--flesh)', label: 'PIERRE-FEUILLE-CISEAUX', title: 'Défi <b>reçu</b>', text: 'Quelqu’un t’attend pour un duel.', action: '<a class="btn btn-pink" href="#/pfc">Répondre</a>', urgent: true }));
-  if (n.quetes) out.push(card({ icon: 'sword', color: 'var(--flesh)', label: 'MISSIONS', title: `${n.quetes} mission${n.quetes > 1 ? 's' : ''} <b>à traiter</b>`, action: '<a class="btn btn-pink" href="#/missions">Voir</a>', urgent: true }));
-  if (n.missions) out.push(card({ icon: 'target', color: 'var(--flesh)', label: 'MISSIONS', title: `${n.missions} mission${n.missions > 1 ? 's' : ''} <b>en cours</b>`, action: '<a class="btn btn-pink" href="#/missions">Voir</a>', urgent: true }));
-  if (n.marche) out.push(card({ icon: 'shades', color: 'var(--flesh)', label: 'MARCHÉ NOIR', title: 'Demande <b>d’achat</b>', text: 'Quelqu’un veut un de tes titres.', action: '<a class="btn btn-pink" href="#/marche-noir">Répondre</a>', urgent: true }));
-  if (n.proverbe) out.push(card({ icon: 'quote', color: 'var(--flesh)', label: 'PROVERBE DU JOUR', title: 'C’est <b>ton tour</b>', text: 'Tu as été tiré au sort pour écrire le proverbe.', action: '<a class="btn btn-pink" href="#/proverbe">Écrire</a>', urgent: true }));
-
+function todayList(me, n, bp, conq, carr, earn, hist) {
+  const rows = [], row = (o) => rows.push(o);
+  // à traiter en premier : quelqu'un attend une réponse
+  if (n.pfc) row({ ic: 'rock', t: 'Défi PFC reçu', d: 'Quelqu’un t’attend pour un duel.', href: '#/pfc', btn: 'Répondre', urgent: true });
+  if (n.quetes) row({ ic: 'sword', t: `${n.quetes} mission${n.quetes > 1 ? 's' : ''} à traiter`, d: 'Quelqu’un compte sur toi.', href: '#/missions', btn: 'Voir', urgent: true });
+  if (n.marche) row({ ic: 'shades', t: 'Demande d’achat au Marché Noir', d: 'Quelqu’un veut un de tes titres.', href: '#/marche-noir', btn: 'Répondre', urgent: true });
+  if (n.proverbe) row({ ic: 'quote', t: 'Le proverbe du jour', d: 'Tu as été tiré au sort pour l’écrire.', href: '#/proverbe', btn: 'Écrire', urgent: true });
+  // la routine du jour
+  row({ ic: 'flame', t: 'Série quotidienne', d: me.streak?.claimed_today ? `${me.streak.days} jour${me.streak.days > 1 ? 's' : ''} d’affilée` : 'Valide ta série du jour.', done: !!me.streak?.claimed_today, action: 'streak', btn: 'Valider' });
   const nextSpin = (() => { const t = new Date(); if (t.getHours() > 9 || (t.getHours() === 9 && t.getMinutes() >= 15)) t.setDate(t.getDate() + 1); t.setHours(9, 15, 0, 0); return t - Date.now(); })();
-  out.push(card({ icon: 'roulette', label: 'ROULETTE · 1 TIRAGE', title: 'Tirage <b>du jour</b>', text: me.can_spin ? 'Lance le pomelo en haut de page, ou va sur la roulette.' : `Prochain tirage dans ${countdown(nextSpin)}.`,
-    action: me.can_spin ? '<a class="btn btn-primary" href="#/roulette">Tourner</a>' : '<div class="tag leaf" style="height:40px;justify-content:center;font-size:12px">Fait pour aujourd’hui</div>' }));
-  if (carr) out.push(card({ icon: 'career', color: 'var(--flesh)', label: `CARRIÈRE · GRAINE ${carr.day.slice(5).replace('-', '')}`, title: carr.played ? `<b>${carr.mine.score}</b> pts aujourd’hui` : 'Ton évaluation <b>t’attend</b>',
-    text: carr.played ? esc(carr.mine.fin_label || '') : `Même partie pour tout le monde. ${carr.count} collègue${carr.count > 1 ? 's l’ont' : ' l’a'} déjà jouée.`,
-    action: `<a class="btn ${carr.played ? 'btn-ghost' : 'btn-primary'}" href="#/carriere">${carr.played ? 'Voir le classement' : 'Jouer la carrière du jour'}</a>` }));
-  if (conq) out.push(card({ icon: 'train', color: 'var(--leaf)', label: `CONQUÊTE · ${conq.actions_left} ACTION${conq.actions_left > 1 ? 'S' : ''}`, title: conq.incident?.kind === 'calme' ? 'Trafic <b>normal</b>' : `${esc(conq.incident?.label || '')} <b>ligne ${conq.incident?.line || ''}</b>`,
-    text: conq.my_team ? `Tu roules pour ${esc(TEAMS[conq.my_team].name)}.` : '', action: '<a class="btn btn-ghost" href="#/conquete">Ouvrir la carte</a>' }));
-  if (bp) {
-    const g = GAMES[bp.today.game];
-    out.push(`<article class="card today-card rise"><span style="color:var(--zest)">${icon('star').replace('class="ico ', 'style="width:30px;height:30px" class="ico ')}</span>
-      <span class="label">BATTLE PASS · PALIER ${bp.palier}/100</span>
-      <h3 class="card-title">${bp.today.done ? 'Défi <b>validé</b>' : `${nf(bp.today.threshold)} ${g.unit} <b>au ${g.name}</b>`}</h3>
-      <div class="spacer"></div>
-      <div class="progress" role="progressbar" aria-label="Battle Pass" aria-valuenow="${bp.palier}" aria-valuemin="0" aria-valuemax="100"><i style="width:${bp.palier}%"></i></div>
-      <a class="btn ${bp.today.done ? 'btn-ghost' : 'btn-primary'}" href="#/battle-pass">${bp.today.done ? 'Voir le Battle Pass' : 'Relever le défi'}</a></article>`);
+  row({ ic: 'roulette', t: 'Roulette', d: me.spun_today ? 'Tirage fait.' : me.can_spin ? 'Ton tirage du jour t’attend.' : `Ouvre dans ${countdown(nextSpin)}.`, done: !!me.spun_today, href: '#/roulette', btn: 'Tourner', wait: !me.can_spin && !me.spun_today });
+  if (bp && bp.palier < 100) { const g = GAMES[bp.today.game]; row({ ic: 'star', t: `Battle Pass · palier ${bp.palier + (bp.today.done ? 0 : 1)}`, d: bp.today.done ? 'Défi validé.' : `${nf(bp.today.threshold)} ${g.unit} au ${g.name}`, done: !!bp.today.done, href: '#/battle-pass', btn: 'Relever' }); }
+  if (isOpen('quetes')) row({ ic: 'target', t: 'Mission du jour', d: me.mission_today ? 'Validée.' : n.missions ? `${n.missions} en cours` : 'Une nouvelle mission t’attend.', done: !!me.mission_today, href: '#/missions', btn: 'Voir' });
+  if (carr) row({ ic: 'career', t: 'Carrière du jour', d: carr.played ? `${carr.mine.score} pts · ${esc(carr.mine.fin_label || '')}` : `Même dossier pour tout le monde · ${carr.count} l’ont joué`, done: !!carr.played, href: '#/carriere', btn: 'Jouer' });
+  if (isOpen('drive') && earn?.games?.drivedefi) { const dd = earn.games.drivedefi.earned > 0; row({ ic: 'car', t: 'Défi du jour Drive', d: dd ? 'Couru. Le top 3 gagne une prime à minuit.' : 'Même voiture pour tout le monde. Top 3 primé.', done: dd, href: '#/pomel-drive-defi', btn: 'Courir' }); }
+  if (conq) row({ ic: 'train', t: 'Conquête', d: conq.actions_left ? `${conq.actions_left} action${conq.actions_left > 1 ? 's' : ''} à jouer` : 'Actions jouées.', done: !conq.actions_left, href: '#/conquete', btn: 'Jouer' });
+  row({ ic: 'gift', t: 'Cadeau surprise', d: me.gift_today ? 'Offert.' : '1 à 1 000 Pomels offerts à un·e collègue.', done: !!me.gift_today, href: '#/banque/cadeau', btn: 'Offrir' });
+  // arcade : ce qu'il reste à gagner sur les jeux à score
+  if (earn?.games) {
+    const ar = Object.entries(earn.games).filter(([g]) => !['drivedefi'].includes(g) && GAMES[g]);
+    const left = ar.reduce((a, [, v]) => a + Math.max(0, v.cap - v.earned), 0);
+    row({ ic: 'joystick', t: 'Jeux d’arcade', d: left > 0 ? `Encore ${nf(left)} Pomels à gagner aujourd’hui` : 'Tous les plafonds du jour atteints.', done: left <= 0, href: '#/jouer', btn: 'Jouer', opt: true });
   }
-  if (!me.gift_today) out.push(card({ icon: 'gift', label: 'CADEAU SURPRISE', title: 'Offre un <b>cadeau</b>', text: '1 à 1 000 Pomels offerts par le système à un·e collègue, une fois par jour.', action: '<a class="btn btn-ghost" href="#/banque/cadeau">Offrir</a>' }));
-  return out.join('');
+  // primes reçues ces derniers jours (classements de la semaine, défi du jour)
+  const since = Date.now() - 3 * 864e5, primes = (hist || []).filter((h) => ['weekly', 'defi_jour'].includes(h.type) && Date.parse(h.at) >= since);
+  const tot = primes.reduce((a, h) => a + h.amount, 0);
+  const banner = tot > 0 ? `<a class="today-prime" href="#/banque">${icon('coin')}<span><b>+${nf(tot)} Pomels de primes</b> ces derniers jours (${primes.length} classement${primes.length > 1 ? 's' : ''}). Le détail est dans ta banque.</span>${icon('arrow')}</a>` : '';
+  const counted = rows.filter((r) => !r.opt), done = counted.filter((r) => r.done).length;
+  const order = [...rows.filter((r) => r.urgent), ...rows.filter((r) => !r.urgent && !r.done), ...rows.filter((r) => r.done)];
+  const html = banner + `<div class="today-bar" role="progressbar" aria-label="Actions du jour" aria-valuenow="${done}" aria-valuemin="0" aria-valuemax="${counted.length}"><i style="width:${counted.length ? (done / counted.length) * 100 : 0}%"></i></div>
+    <ul class="today-rows">${order.map((r) => `<li class="today-row ${r.done ? 'done' : ''} ${r.urgent ? 'urgent' : ''}">
+      <span class="tr-check" aria-hidden="true">${r.done ? icon('check') : ''}</span>
+      <span class="tr-ico">${icon(r.ic)}</span>
+      <span class="tr-main"><b>${r.t}</b><span class="muted xsmall">${r.d}</span></span>
+      ${r.done ? '<span class="tr-done mono xsmall">FAIT</span>' : r.wait ? '<span class="tr-done mono xsmall">PLUS TARD</span>' : r.action ? `<button class="btn btn-sm ${r.urgent ? 'btn-pink' : 'btn-primary'}" data-action="${r.action}">${r.btn}</button>` : `<a class="btn btn-sm ${r.urgent ? 'btn-pink' : 'btn-ghost'}" href="${r.href}">${r.btn}</a>`}
+    </li>`).join('')}</ul>`;
+  return { html, done, total: counted.length };
 }
 
 // ── Pour toi ────────────────────────────────────────────────────
