@@ -6316,7 +6316,7 @@ function pmRenderMap() {
   ctx.setTransform(K, 0, 0, K, -camOX * K, -camOY * K);
 
   ctx.imageSmoothingEnabled = !!HD;
-  if (HD) PMHD.begin(_pmMapViewX, _pmMapViewY, viewCols, viewRows);
+  if (HD) PMHD.begin(_pmMapViewX, _pmMapViewY, viewCols, viewRows, ctx);
   const hdNow = Date.now();
 
   for (let vr = 0; vr < viewRows; vr++) {
@@ -7003,19 +7003,24 @@ function pmStartMap() {
 }
 /* Une seule boucle de dessin à la fois : chaque départ périme la précédente (avant, une boucle relancée pendant un
    rendu s'ajoutait à l'autre). Rien n'est dessiné si la carte n'est pas à l'écran (combat, bâtiment). 60 images/s au plus ;
-   si l'appareil ne suit pas, PM_SLOW passe à 1 (monde dessiné avec moins de pixels) puis 2 (30 images/s régulières, sans étalonnage). */
+   si l'appareil ne suit pas, PM_SLOW passe à 1 (monde dessiné avec moins de pixels) puis 2 (30 images/s régulières, sans étalonnage),
+   puis 3 (caméra à plat). Le niveau est gardé jusqu'à la fermeture de l'onglet : on ne recommence pas à ramer après chaque combat. */
 let _pmLoopGen = 0;
-window.PM_SLOW = 0;
+window.PM_SLOW = 0; try { window.PM_SLOW = Math.min(3, +sessionStorage.getItem('pm-slow') || 0); } catch (e) {}
+let _pmMapWarm = false;
 function pmMapLoopStart() {
-  const gen = ++_pmLoopGen; let last = 0, prev = 0, n = 0, sum = 0, bad = 0; const t0 = performance.now();
+  const gen = ++_pmLoopGen; let last = 0, prev = 0, n = 0, sum = 0, late = 0, bad = 0; const t0 = performance.now(), wait = _pmMapWarm ? 800 : 3000; _pmMapWarm = true;
   if (_pmMapLoop) cancelAnimationFrame(_pmMapLoop);
   const loop = (t) => {
     if (gen !== _pmLoopGen) return;
     _pmMapLoop = requestAnimationFrame(loop);
     if (!_pmMapCanvas || !_pmMapCanvas.isConnected) { prev = 0; return; }
-    if (prev && t - t0 > 3000 && t - prev < 250) {
-      sum += t - prev;
-      if (++n === 60) { bad = sum / n > 21 ? bad + 1 : 0; n = sum = 0; if (bad >= 2 && window.PM_SLOW < 2) { window.PM_SLOW++; bad = 0; } }
+    if (prev && t - t0 > wait && t - prev < 1000) { // fenêtres d'une seconde ; on compte les images en retard, un à-coup isolé ne suffit pas
+      const lim = window.PM_SLOW > 1 ? 45 : 21; sum += t - prev; n++; if (t - prev > lim) late++;
+      if (sum >= 1000) {
+        bad = late > n * 0.35 ? bad + 1 : 0; n = sum = late = 0;
+        if (bad >= 2 && window.PM_SLOW < 3) { window.PM_SLOW++; bad = 0; try { sessionStorage.setItem('pm-slow', window.PM_SLOW); } catch (e) {} }
+      }
     }
     prev = t;
     if (t - last < (window.PM_SLOW > 1 ? 30 : 14)) return;

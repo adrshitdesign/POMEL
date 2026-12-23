@@ -12,6 +12,7 @@ import { toast, confirmBox } from '../lib/ui.js';
 import { dayKey } from '../lib/fmt.js';
 import { icon } from '../lib/icons.js';
 import { startPokepomSkin } from '../lib/pokepom-skin.js';
+import { startPokepomFit } from '../lib/pokepom-fit.js';
 import '../styles/pokepom.css';
 import { isOpen } from '../lib/features.js';
 
@@ -99,7 +100,7 @@ export default {
     window.PM_NET = { id: store.me.id, name: store.me.pseudo, join: (map, onMsg, onReady) => api.room('pokepom-' + map, onMsg, onReady) };
     window.PM_FEATURES = { r3: isOpen('pokepom_r3'), legendaires: isOpen('legendaires') };
     if (import.meta.env.VITE_TEST_ALL === '1' && !import.meta.env.VITE_SUPABASE_URL) window.PM_TEST_ALL = true; // version de test : régions et passages ouverts
-    const stopSkin = startPokepomSkin();
+    const stopSkin = startPokepomSkin(), stopFit = startPokepomFit();
     // Téléphone à l'horizontale : mode jeu (barres du site masquées, carte à la hauteur de l'écran, croix sur le côté)
     const html = document.documentElement;
     try { html.classList.toggle('pm-lefty', localStorage.getItem('pomel-gaucher') === '1'); } catch {}
@@ -149,7 +150,7 @@ export default {
       el.querySelector('#main-content').innerHTML = `<div class="empty">${icon('info')}<span>PokePom n’a pas pu se charger.</span></div>`;
     }
     return () => {
-      off(); stopSkin(); setFs(false);
+      off(); stopSkin(); setFs(false); stopFit();
       try { window.pmS4NetLeave?.(); } catch {}
       window.removeEventListener('resize', refit);
       document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange);

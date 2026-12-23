@@ -71,7 +71,18 @@
   }
 
   // début d'image : on mémorise la fenêtre visible ; les arbres sont dessinés à la fin (profondeur correcte, canopées libres)
-  function begin(vx, vy, cols, rows) { VIEW = { vx, vy, cols, rows }; QUEUE.length = 0; }
+  function begin(vx, vy, cols, rows, ctx) {
+    VIEW = { vx, vy, cols, rows }; QUEUE.length = 0;
+    const id = (window.PM_DG ? 'd' : '') + _pmCurrentMap; COVER = { ctx, id, was: COVER.id === id ? COVER.now : new Map(), now: new Map() };
+  }
+  // Un même sol est souvent peint deux ou trois fois dans l'image (campagne, puis zone) : seul le dernier se voit.
+  // On retient combien de fois chaque case l'a été à l'image d'avant, et on saute les couches qui seront recouvertes.
+  let COVER = { was: new Map(), now: new Map() };
+  function hiddenFloor(ctx, r, c) {
+    if (ctx !== COVER.ctx) return false;
+    const k = r * 4096 + c, n = (COVER.now.get(k) || 0) + 1; COVER.now.set(k, n);
+    return n < (COVER.was.get(k) || 0);
+  }
   // dessin « debout » (perso, façade…) trié en profondeur avec les arbres : y = bas de l'objet à l'écran
   function later(y, fn) { if (VIEW) QUEUE.push([y, fn]); else fn(); }
   function flush(ctx) {
@@ -837,9 +848,9 @@
         horizontales : le haut est « au loin » (tassé), le bas est « tout près » (agrandi).
         TILT = 0 coupe l'effet. untilt() fait le calcul inverse pour le toucher. ── */
   let SCENE = null;
-  const P3 = { TILT: LITE ? 0 : 0.26 };
+  const P3 = { get TILT() { return LITE || window.PM_SLOW > 2 ? 0 : 0.26; } };
   function scene(cv) {
-    if (!(P3.TILT > 0)) return null;
+    if (LITE) return null;
     const k = window.PM_SLOW ? 2 : +cv.dataset.k, w = Math.round(cv.width / +cv.dataset.k * k), h = Math.round(cv.height / +cv.dataset.k * k); // appareil à la peine : monde dessiné avec moins de pixels
     if (!SCENE || SCENE.width !== w || SCENE.height !== h) { SCENE = document.createElement('canvas'); SCENE.width = w; SCENE.height = h; SCENE.getContext('2d', { alpha: false }); }
     SCENE.dataset.k = k; return SCENE;
@@ -847,7 +858,8 @@
   function tilt(from, canvas) {
     const A = P3.TILT, W = canvas.width, H = canvas.height, q = from.width / W;
     const ctx = canvas.getContext('2d'); ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low';
-    const L = Math.log(1 + A), STEP = 6;
+    if (!(A > 0)) { ctx.drawImage(from, 0, 0, W, H); ctx.restore(); return; }
+    const L = Math.log(1 + A), STEP = K * 2;
     for (let y = 0; y < H; y += STEP) {
       const y1 = Math.min(H, y + STEP);
       const v0 = H * Math.log(1 + A * y / H) / L, v1 = H * Math.log(1 + A * y1 / H) / L;
@@ -903,9 +915,11 @@
       for (let i = 0; i < d.length; i += 4) { d[i] += off[0]; d[i + 1] += off[1]; d[i + 2] += off[2]; }
       c.putImageData(im, 0, 0);
     } catch (e) {}
-    GROUND.set(key, cv); return cv;
+    // copie sur une toile normale : une toile « willReadFrequently » reste en mémoire processeur et serait renvoyée à la carte graphique à chaque case
+    const out = document.createElement('canvas'); out.width = cv.width; out.height = cv.height; out.getContext('2d').drawImage(cv, 0, 0);
+    GROUND.set(key, out); return out;
   }
-  const cellOf = (cv, ctx, x, y, r, c) => ctx.drawImage(cv, (((c % REP) + REP) % REP) * CELL, (((r % REP) + REP) % REP) * CELL, CELL, CELL, x, y, 16, 16);
+  const cellOf = (cv, ctx, x, y, r, c) => { if (hiddenFloor(ctx, r, c)) return false; ctx.drawImage(cv, (((c % REP) + REP) % REP) * CELL, (((r % REP) + REP) % REP) * CELL, CELL, CELL, x, y, 16, 16); return true; };
   const SEEN = new Map(), SANDS = new Set(), TILES = new Map(), SIDE = [[-1, 0], [0, 1], [1, 0], [0, -1]];
   const RANK = ['water', 'zinc', 'cave', 'paving', 'mine', 'ash', 'mud', 'sand', 'snow', 'gold', 'alpine', 'forest', 'grass'];
   const keepTile = (key, t) => { TILES.set(key, t); if (TILES.size > 1200) TILES.delete(TILES.keys().next().value); return t; };
@@ -923,11 +937,12 @@
   floor = function (ctx, x, y, col, r, c) {
     const base = Array.isArray(col) ? col[0] : col, t = TEXOF[base], cv = t && ground(t, base);
     if (!cv) return floor0(ctx, x, y, col, r, c);
-    cellOf(cv, ctx, x, y, r, c);
+    const seen = cellOf(cv, ctx, x, y, r, c);
     const id = (window.PM_DG ? 'd' : '') + _pmCurrentMap + ':', me = RANK.indexOf(t);
     if (SEEN.size > 60000) SEEN.clear();
     SEEN.set(id + r + ',' + c, base);
     if (t === 'sand') SANDS.add(id + r + ',' + c); // le sable des rives est posé après coup sur l'herbe : on s'en souvient pour souder ses cases
+    if (!seen) return;
     for (let i = 0; i < 4; i++) { // un sol déborde sur son voisin, en touffes : plus de frontière droite entre deux zones
       const at = id + (r + SIDE[i][0]) + ',' + (c + SIDE[i][1]), nb = SEEN.get(at), nt = nb && TEXOF[nb];
       if (t === 'sand' && SANDS.has(at)) continue;
