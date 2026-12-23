@@ -42,7 +42,7 @@ export default {
     el.innerHTML = `<div class="page" style="gap:32px">
       <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">${esc(E.kicker || 'Arcade')}</span><h1 class="h2">${E.title}</h1>${MODES[game] ? `<div class="pills" role="tablist">${MODES[game].map(([r, g, l]) => `<a class="pill ${g === game ? 'on' : ''}" role="tab" aria-selected="${g === game}" href="#/${r}">${l}</a>`).join('')}</div>` : ''}</div><div data-bpslot></div></div>
       <div class="game-layout">
-        <div class="game-stage ${E.width / E.height >= 1.5 ? 'wide' : ''} ${PAD ? 'has-pad' : 'no-pad'} ${isLefty() ? 'lefty' : ''}" style="--gw:${E.width}px;--ar:${(E.width / E.height).toFixed(4)};--padh:${PADSZ[0]}px;--padf:${PADSZ[1]}px;--side:${PADSZ[2]}px">
+        <div class="game-stage ${E.immersive ? 'immersive' : ''} ${E.width / E.height >= 1.5 ? 'wide' : ''} ${PAD ? 'has-pad' : 'no-pad'} ${isLefty() ? 'lefty' : ''}" style="--gw:${E.width}px;--ar:${(E.width / E.height).toFixed(4)};--padh:${PADSZ[0]}px;--padf:${PADSZ[1]}px;--side:${PADSZ[2]}px">
           <div class="game-hud">
             <div class="kpi"><span class="label">${esc(G.unit)}</span><span class="v" data-score>${G.timeBase ? fmt(G.timeBase) : '0'}</span></div>
             <div class="kpi"><span class="label">Pomels</span><span class="v leaf" data-earn>+0</span></div>
@@ -57,6 +57,7 @@ export default {
               <h2 class="h3" data-ot>${E.title}</h2>
               <p class="muted small" data-os style="max-width:320px">${E.intro}</p>
               <div class="row" style="gap:10px;justify-content:center"><button class="btn btn-primary btn-lg" data-start>${icon('play')}Jouer</button><button class="btn btn-ghost btn-lg game-fs-offer" data-fs>${icon('expand')}Plein écran</button>${E.garage ? `<button class="btn btn-ghost btn-lg" data-garage-open>${icon('car')}Garage</button>` : ''}</div>
+              ${E.startExtra ? '<div data-extra class="row" style="gap:8px;justify-content:center;align-items:center;flex-wrap:wrap"></div>' : ''}
               ${E.height >= 360 ? `<span class="mono xsmall faint">${esc(E.controls)}</span>` : ''}
             </div>
             ${E.garage ? '<div data-garage class="hidden"></div>' : ''}
@@ -108,6 +109,9 @@ export default {
     const tracePause = (on) => { if (!tr || !!tr.pausedAt === on) return; if (on) { tr.pauses++; tr.pausedAt = now(); } else { tr.pausedMs += now() - tr.pausedAt; tr.pausedAt = 0; } };
     const eng = E.create(canvas, {
       owned: () => store.me?.owned || [],
+      restart: () => start(), // recommencer tout de suite (Pomel Drive : bouton, Entrée, manette)
+      call: (fn, args) => api.call(fn, args), meId: () => store.me?.id, // Pomel Drive : fantôme du n°1
+      toggleFs: () => { autoFs = false; setFs(!stage.classList.contains('fs')); }, // bouton plein écran dans l'image du jeu
       score: (n) => { if (tr && !G.timeBase && tr.pts.length < 400) tr.pts.push(Math.round((now() - tr.t0) / 100) / 10); $('[data-score]').textContent = G.timeBase ? fmt(n) : nf(n); $('[data-earn]').textContent = '+' + nf(Math.floor(gameReward(game, n) / (msToLaunch() > 0 ? 2 : 1))); }, // avant l'ouverture : gains / 2 (comme le serveur)
       over: async (score) => {
         running = false; playing(false);
@@ -123,6 +127,7 @@ export default {
         if (!tk) { $('[data-os]').textContent = 'Partie non enregistrée : la connexion a coupé au lancement. Vérifie ton réseau et relance.'; return; }
         const r = await act('score_submit', { game, score, token: tk, trace, ...(moves ? { moves } : {}) }).catch(() => null);
         // une nouvelle partie a déjà commencé : on ne touche pas à son écran, juste le gain et les classements
+        if (r && !r.error) eng.afterScore?.(r, score);
         if (cur !== run) { if (r?.reward) toastGain(r.reward, G.name); else if (r?.error) toast(esc(r.error), { ico: 'info' }); loadLb(); loadMeter(true); return; }
         if (!r) { $('[data-os]').textContent = 'Score non enregistré.'; return; }
         if (r.error) { $('[data-os]').textContent = r.error; if (r.cheat || r.frozen) toast(esc(r.error), { ico: 'lock' }); return; }
@@ -187,7 +192,11 @@ export default {
       document.documentElement.classList.toggle('game-fs-on', on);
       el.querySelectorAll('[data-fs]').forEach((b) => { b.setAttribute('aria-label', on ? 'Quitter le plein écran' : 'Plein écran'); });
       const hb = $('.game-fsbtn[data-fs]'); if (hb) hb.innerHTML = icon(on ? 'shrink' : 'expand');
+      const ob = $('.game-fs-offer'); if (ob) ob.innerHTML = `${icon(on ? 'shrink' : 'expand')}${on ? 'Quitter le plein écran' : 'Plein écran'}`;
       if (on && !soft) {
+        // iPhone : pas de vrai plein écran dans Safari ; le jeu couvre la page, et l'appli sur l'écran d'accueil le fait en vrai
+        const api2 = stage.requestFullscreen || stage.webkitRequestFullscreen;
+        if (!api2 && !matchMedia('(display-mode: standalone)').matches && !sessionStorage.getItem('pomel-fs-tip')) { try { sessionStorage.setItem('pomel-fs-tip', '1'); } catch {} toast('Pour un vrai plein écran sur iPhone : <b>Partager → Sur l’écran d’accueil</b>, puis ouvre Pomel depuis l’icône.', { ico: 'info' }); }
         try { const p = stage.requestFullscreen?.({ navigationUI: 'hide' }) || stage.webkitRequestFullscreen?.(); p?.then?.(() => { if (E.width > E.height * 1.3) screen.orientation?.lock?.('landscape').catch(() => {}); }).catch?.(() => {}); } catch {}
       } else if (document.fullscreenElement || document.webkitFullscreenElement) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document)?.catch?.(() => {}); } catch {} }
       window.dispatchEvent(new Event('resize'));
@@ -198,7 +207,7 @@ export default {
     const LAND = matchMedia('(hover: none) and (orientation: landscape) and (max-height: 520px)');
     let autoFs = false;
     const onLand = () => {
-      if (LAND.matches && !stage.classList.contains('fs')) { autoFs = true; setFs(true, true); }
+      if (LAND.matches && !stage.classList.contains('fs')) { autoFs = true; setFs(true, true); setTimeout(() => window.dispatchEvent(new Event('resize')), 350); } // iPhone : tailles justes un peu après la rotation
       else if (!LAND.matches && autoFs) { autoFs = false; if (stage.classList.contains('fs')) setFs(false); if (running) setTimeout(fitView, 120); }
     };
     LAND.addEventListener('change', onLand);
@@ -242,7 +251,7 @@ export default {
       if (document.hidden) { tr.hides++; tr.hiddenAt = now(); } else if (tr.hiddenAt) { tr.hiddenMs += now() - tr.hiddenAt; tr.hiddenAt = 0; }
     };
     document.addEventListener('visibilitychange', vis);
-    loadLb(); loadBp(); eng.idle?.();
+    loadLb(); loadBp(); eng.idle?.(); eng.mountExtra?.($('[data-extra]'));
     // Garage (Pomel Drive) : salle d'exposition dans l'image du jeu, ouverte depuis l'écran de départ
     const garage = E.garage ? await E.garage($('[data-garage]'), {
       me: () => store.me, act, confirmBox, toast, engine: eng, play: start,

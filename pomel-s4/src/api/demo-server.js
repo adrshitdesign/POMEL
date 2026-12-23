@@ -166,6 +166,8 @@ function tick() {
       .forEach((u, i) => { const amt = [1000, 600, 300][i]; credit(u, amt, 'defi_jour', `Défi du jour Drive — #${i + 1}`); notify(u.id, 'prime', `Défi du jour Drive : tu finis ${i ? i + 1 + 'e' : '1er'} → +${amt} Pomels.`, '#/pomel-drive-defi'); });
   }
 }
+// meilleur chrono Drive de la période (semaine pour la course libre, jour pour le défi)
+function ghostVal(u, game) { const s = u.scores[game]; if (!s) return 0; return game === 'drivedefi' ? (s.day === dayKey() ? s.day_best || 0 : 0) : (s.week === weekKey() ? s.week_best : 0); }
 function payWeekly(prevWeek) {
   for (const g of Object.keys(GAMES)) {
     // les comptes suspendus (tricheurs) ne touchent pas de prime
@@ -177,6 +179,7 @@ function payWeekly(prevWeek) {
   (DB.orchard.trees || []).filter((t) => t.week === prevWeek).forEach((t) => (counts[t.user_id] = (counts[t.user_id] || 0) + 1));
   Object.entries(counts).filter(([id]) => !userById(id)?.banned).sort((a, b) => b[1] - a[1]).forEach(([id, n], i) => { const u = userById(id); if (u) credit(u, i < 3 ? WEEKLY_PRIZES[i] : WEEKLY_CONSOLATION, 'weekly', `Verger — #${i + 1} (${n} arbres)`); });
   DB.orchard.trees = (DB.orchard.trees || []).filter((t) => t.week !== prevWeek);
+  DB.ghosts = (DB.ghosts || []).filter((g) => g.week === weekKey() || g.week === 'D' + dayKey()); // fantômes Drive : période en cours
   // une notification par joueur qui résume ses primes
   const sums = {};
   DB.tx.filter((t) => t.type === 'weekly' && Date.now() - Date.parse(t.at) < 5000).forEach((t) => { sums[t.user_id] = sums[t.user_id] || [0, 0]; sums[t.user_id][0] += t.amount; sums[t.user_id][1]++; });
@@ -634,6 +637,28 @@ const H = {
     if (ok) { r = scoreApply(t, f.game, f.score); notify(t.id, 'admin', `L’équipe a validé ton score de ${scoreLabel(f.game, f.score)} à ${GAMES[f.game].name}${r.reward ? ` : +${r.reward.toLocaleString('fr-FR')} Pomels` : ''}.`, '#/classements'); }
     else notify(t.id, 'admin', `L’équipe a refusé ton score de ${scoreLabel(f.game, f.score)} à ${GAMES[f.game].name}.`);
     return { ok: true, reward: r?.reward || 0 };
+  },
+  // Pomel Drive : fantôme du n°1 (course libre : de la semaine ; défi : du jour), mêmes règles qu'en SQL
+  drive_ghost_save: (ctx, { track, car, score, frames, game = 'drive' }) => {
+    const u = ctx.me, day = game === 'drivedefi', key = day ? 'D' + dayKey() : weekKey();
+    if (!['drive', 'drivedefi'].includes(game) || !/^[a-z]{2,16}$/.test(track || '') || !/^[a-z]{2,16}$/.test(car || '')) return { saved: false };
+    if (ghostVal(u, game) !== score) return { saved: false };
+    if (!Array.isArray(frames) || JSON.stringify(frames).length > 90000) return { saved: false };
+    const n = frames.length, secs = (GAMES[game].timeBase - score) / 100;
+    if (n < 300 || Math.abs(n - Math.floor(secs * 10)) > 3 || !Array.isArray(frames[0]) || frames[0].length !== 4) return { saved: false };
+    DB.ghosts = (DB.ghosts || []).filter((g) => g.week === weekKey() || g.week === 'D' + dayKey());
+    const old = DB.ghosts.find((g) => g.week === key && g.user_id === u.id);
+    if (old && old.score >= score) return { saved: false };
+    DB.ghosts = DB.ghosts.filter((g) => g !== old).concat({ week: key, user_id: u.id, track, score, car, frames });
+    return { saved: true };
+  },
+  drive_ghost_top: (ctx, { track, game = 'drive' }) => {
+    if (!['drive', 'drivedefi'].includes(game)) return { leader: null };
+    const key = game === 'drivedefi' ? 'D' + dayKey() : weekKey();
+    const top = Object.values(DB.users).filter((u) => !u.banned && ghostVal(u, game) > 0).sort((a, b) => ghostVal(b, game) - ghostVal(a, game))[0];
+    if (!top) return { leader: null };
+    const v = ghostVal(top, game), gh = (DB.ghosts || []).find((g) => g.week === key && g.user_id === top.id && g.track === track && g.score === v);
+    return { leader: { id: top.id, pseudo: top.pseudo, score: v }, ghost: gh ? { car: gh.car, score: gh.score, f: gh.frames } : null };
   },
   lb_game: (ctx, { game, period = 'week' }) => {
     const wk = weekKey(), dk = dayKey();

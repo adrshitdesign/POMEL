@@ -354,10 +354,27 @@ await as('Zeste', 'shop_buy', { id: 'car_m_familiale' }, 'Permis requis : Pomel 
 await play('Zeste', 'drive', 9500).then((r) => ok(/impossible/.test(r?.error || ''), 'drive : tour sous 30 s refusé'));
 await play('Zeste', 'drive', 6000).then((r) => ok(r.best === 6000 && r.reward === 216, 'drive : tour en 1:00,00 accepté'));
 ok((await db.query(`select label from tx where user_id = $1 and type = 'drive' order by at desc limit 1`, [ids.Zeste])).rows[0]?.label === 'Pomel Drive — 1:00,00', 'drive : libellé en chrono');
+// Fantôme du n°1 : tracé gardé seulement s'il colle au meilleur chrono de la semaine (1:00,00 = 600 images)
+{
+  const fr = (n) => Array.from({ length: n }, (_, i) => [i, 0, 0, i]);
+  await as('Zeste', 'drive_ghost_save', { track: 'verger', car: 'citadine', score: 5000, frames: fr(700) }).then((r) => ok(r.saved === false, 'fantôme : refusé si ce n’est pas le meilleur chrono'));
+  await as('Zeste', 'drive_ghost_save', { track: 'verger', car: 'citadine', score: 6000, frames: fr(500) }).then((r) => ok(r.saved === false, 'fantôme : refusé si la durée ne colle pas'));
+  await as('Zeste', 'drive_ghost_save', { track: 'verger', car: 'citadine', score: 6000, frames: fr(600) }).then((r) => ok(r.saved === true, 'fantôme : meilleur tour gardé'));
+  await as('Zeste', 'drive_ghost_save', { track: 'verger', car: 'citadine', score: 6000, frames: fr(600) }).then((r) => ok(r.saved === false, 'fantôme : pas de doublon'));
+  await as('Moka', 'drive_ghost_top', { track: 'verger' }).then((r) => ok(r.leader?.id === ids.Zeste && r.ghost?.f?.length === 600 && r.ghost.car === 'citadine', 'fantôme : n°1 et son tracé'));
+  await as('Moka', 'drive_ghost_top', { track: 'quais' }).then((r) => ok(r.leader?.id === ids.Zeste && r.ghost === null, 'fantôme : rien sur un autre circuit'));
+  ok((await db.query(`select count(*)::int n from drive_ghosts`)).rows[0].n === 1, 'fantôme : une ligne par joueur');
+}
 await as('Zeste', 'shop_buy', { id: 'car_m_familiale' }).then((r) => ok(r.owned.includes('car_m_familiale'), 'drive : voiture rang C achetée avec le permis'));
 await as('Zeste', 'shop_buy', { id: 'car_m_limousine' }, 'Il te faut d’abord « Compacte ST (rang B) »');
 await play('Zeste', 'drivedefi', 5500).then((r) => ok(r.best === 5500, 'défi du jour : score accepté'));
 await as('Zeste', 'lb_game', { game: 'drivedefi', period: 'day' }).then((r) => ok(r[0]?.score === 5500, 'défi du jour : classement du jour'));
+{ // fantôme du meilleur du jour (défi) : 5500 = 1:05,00 = 650 images
+  const fr = (n) => Array.from({ length: n }, (_, i) => [i, 0, 0, i]);
+  await as('Zeste', 'drive_ghost_save', { track: 'quais', car: 'compacte', score: 5500, frames: fr(650), game: 'drivedefi' }).then((r) => ok(r.saved === true, 'défi : fantôme du jour gardé'));
+  await as('Moka', 'drive_ghost_top', { track: 'quais', game: 'drivedefi' }).then((r) => ok(r.leader?.id === ids.Zeste && r.ghost?.f?.length === 650 && r.ghost.car === 'compacte', 'défi : n°1 du jour et son tracé'));
+  await as('Moka', 'drive_ghost_top', { track: 'verger' }).then((r) => ok(r.ghost?.f?.length === 600, 'défi : le fantôme de la semaine reste à part'));
+}
 await run(`update profiles set scores = jsonb_set(scores, '{drivedefi,day}', '"2000-01-01"') where id = '${ids.Zeste}'`);
 await as('Zeste', 'lb_game', { game: 'drivedefi', period: 'day' }).then((r) => ok(!r.some((x) => x.id === ids.Zeste), 'défi du jour : remis à zéro le lendemain'));
 await as('Zeste', 'lb_game', { game: 'drivedefi', period: 'all' }).then((r) => ok(r[0]?.score === 5500, 'défi du jour : record de saison gardé'));
