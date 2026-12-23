@@ -47,6 +47,7 @@ function installCompat() {
     try {
       const r = amount < 0 ? await api.call('pokepom_spend', { amount: -amount, label }) : await api.call('pokepom_reward', { amount, label });
       st.balance = r.balance;
+      if (amount > 0 && !(r.reward >= amount) && window.PM_CAP_DAY !== dayKey()) { window.PM_CAP_DAY = dayKey(); toast('Tu as atteint le maximum de Pomels à gagner dans PokePom aujourd’hui. L’aventure continue, les gains reprennent demain.', { ico: 'coin' }); }
       refreshMe();
       return { ...st, balance: r.balance };
     } catch (e) { toast(esc(e.message || 'Opération refusée.'), { kind: 'err', ico: 'info' }); return null; }
@@ -82,7 +83,7 @@ const script = (file) => new Promise((resolve, reject) => {
 // Le jeu de la S3, puis l'extension S4 (Région 3, histoire, légendaires)
 function loadScript() {
   if (loaded) return loaded;
-  loaded = script('pommon.js').then(() => script('pommon-hd.js')).then(() => script('pommon-maps.js')).then(() => script('pommon-s4.js')).then(() => script('pommon-int.js'));
+  loaded = script('pommon.js').then(() => script('pommon-hd.js')).then(() => script('pommon-maps.js')).then(() => script('pommon-s4.js')).then(() => script('pommon-int.js')).then(() => script('pommon-mon.js')).then(() => script('pommon-fx.js'));
   return loaded;
 }
 
@@ -95,6 +96,7 @@ export default {
     </div>`;
     installCompat();
     window.PM_SCROLL = 0;
+    window.PM_NET = { id: store.me.id, name: store.me.pseudo, join: (map, onMsg, onReady) => api.room('pokepom-' + map, onMsg, onReady) };
     window.PM_FEATURES = { r3: isOpen('pokepom_r3'), legendaires: isOpen('legendaires') };
     if (import.meta.env.VITE_TEST_ALL === '1' && !import.meta.env.VITE_SUPABASE_URL) window.PM_TEST_ALL = true; // version de test : régions et passages ouverts
     const stopSkin = startPokepomSkin();
@@ -148,6 +150,7 @@ export default {
     }
     return () => {
       off(); stopSkin(); setFs(false);
+      try { window.pmS4NetLeave?.(); } catch {}
       window.removeEventListener('resize', refit);
       document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange);
       LAND.removeEventListener('change', onLand); html.classList.remove('pm-land', 'pm-lefty');

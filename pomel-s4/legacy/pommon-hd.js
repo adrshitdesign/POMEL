@@ -853,5 +853,421 @@
     return [wL / 2 + (sx - wL / 2) / sc, hL * Math.log(1 + A * f) / Math.log(1 + A)];
   }
 
-  window.PMHD = { K, U, begin, later, flush, bank, floor, tuft, water, tree, bush, flower, sign, rock, path, wall, person, facade, deco, plaza, prop, wheat, crop, lava, ice, grade, tilt, untilt, P3, hs, lighten, darken, at };
+  /* ── Décors peints (23 déc. 2026) ──
+        Textures de sol, arbres, bâtiments et fonds de combat en images (legacy/art/*.webp), générées en local
+        puis détourées et raccordées. Chargées à la demande : tant qu'une image n'est pas là (ou en graphismes
+        légers), on garde le dessin d'origine ci-dessus. Changer une image = monter ART_V. ── */
+  const ART_V = 3, ARTS = {};
+  const FAST = new Set(['t_grass', 't_path', 's_oak0', 's_oak1', 'p_tuft', 'c_hero', 'c_man', 'c_woman']);
+  function art(name) {
+    if (LITE) return null;
+    let a = ARTS[name];
+    if (!a) {
+      a = ARTS[name] = { img: new Image(), ok: false };
+      a.img.decoding = 'async'; a.img.onload = () => { a.ok = true; };
+      a.img.src = new URL('legacy/art/' + name + '.webp?v=' + ART_V, document.baseURI).href;
+    }
+    return a.ok ? a.img : null;
+  }
+  FAST.forEach(art);
+
+  // Sols : chaque couleur de zone a sa texture, recentrée sur la teinte de la zone. 12 cases avant de se répéter.
+  const TEXOF = {
+    '#48a848': 'grass', '#78c850': 'grass', '#6FB04E': 'grass', '#4E9A3A': 'grass', '#7CB86A': 'grass', '#9CD070': 'grass', '#E8D49A': 'sand',
+    '#3E7E42': 'forest', '#3E5A28': 'forest', '#4a6028': 'forest', '#3A7A3C': 'forest', '#3F6B45': 'forest', '#4E6E42': 'forest', '#90a880': 'alpine', '#8FA07E': 'alpine', '#3E6E7A': 'alpine',
+    '#c8c078': 'gold', '#D8C878': 'gold', '#a8a848': 'gold', '#CFC27A': 'gold', '#606068': 'cave', '#55525E': 'cave', '#3E4670': 'cave', '#35303F': 'cave', '#688898': 'snow', '#DCE8F0': 'snow',
+    '#5a2818': 'ash', '#4A3028': 'ash', '#5A4038': 'ash', '#3e3018': 'mine', '#5A4A34': 'mine', '#2a2838': 'mud', '#3A3A4A': 'mud',
+    '#4F4C47': 'mine', '#6F7E8C': 'zinc', '#8C8273': 'paving', '#8B857A': 'paving', '#3B3631': 'cave', '#557A4A': 'grass',
+  };
+  const REP = 12, CELL = 16 * K, GROUND = new Map();
+  function ground(name, base) {
+    if (name === 'grass') base = '#62B54E'; // un seul vert pour toute la prairie : plus de carrés de deux teintes
+    const key = name + base; let g = GROUND.get(key); if (g) return g;
+    const img = art('t_' + name); if (!img) return null;
+    const cv = document.createElement('canvas'); cv.width = cv.height = REP * CELL;
+    const c = cv.getContext('2d', { willReadFrequently: true }); c.imageSmoothingQuality = 'high'; c.drawImage(img, 0, 0, cv.width, cv.height);
+    try {
+      const im = c.getImageData(0, 0, cv.width, cv.height), d = im.data, m = [0, 0, 0]; let n = 0;
+      for (let i = 0; i < d.length; i += 64) { m[0] += d[i]; m[1] += d[i + 1]; m[2] += d[i + 2]; n++; }
+      const b = hex(base), off = m.map((v, i) => (b[i] - v / n) * 0.72);
+      for (let i = 0; i < d.length; i += 4) { d[i] += off[0]; d[i + 1] += off[1]; d[i + 2] += off[2]; }
+      c.putImageData(im, 0, 0);
+    } catch (e) {}
+    GROUND.set(key, cv); return cv;
+  }
+  const cellOf = (cv, ctx, x, y, r, c) => ctx.drawImage(cv, (((c % REP) + REP) % REP) * CELL, (((r % REP) + REP) % REP) * CELL, CELL, CELL, x, y, 16, 16);
+  const SEEN = new Map(), SANDS = new Set(), TILES = new Map(), SIDE = [[-1, 0], [0, 1], [1, 0], [0, -1]];
+  const RANK = ['water', 'zinc', 'cave', 'paving', 'mine', 'ash', 'mud', 'sand', 'snow', 'gold', 'alpine', 'forest', 'grass'];
+  const keepTile = (key, t) => { TILES.set(key, t); if (TILES.size > 1200) TILES.delete(TILES.keys().next().value); return t; };
+  function fringe(name, base, side, r, c) {
+    const rr0 = ((r % REP) + REP) % REP, cc0 = ((c % REP) + REP) % REP, key = 'fr' + name + base + side + rr0 + ',' + cc0;
+    const had = TILES.get(key); if (had) return had;
+    const cv = ground(name, base); if (!cv) return null;
+    const t = document.createElement('canvas'); t.width = t.height = CELL; const g = t.getContext('2d'); g.scale(DS, DS);
+    g.save(); g.translate(20, 20); g.rotate(side * Math.PI / 2); g.translate(-20, -20);
+    for (let i = 0; i < 9; i++) { const px = -2 + i * 5.5, rad = 5 + hs(rr0 * 13 + cc0, i, side) * 6.5; const gr = g.createRadialGradient(px, -1, rad * 0.55, px, -1, rad); gr.addColorStop(0, '#000'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.beginPath(); g.arc(px, -1, rad, 0, 7); g.fill(); }
+    g.restore(); g.globalCompositeOperation = 'source-in'; g.drawImage(cv, cc0 * CELL, rr0 * CELL, CELL, CELL, 0, 0, 40, 40);
+    return keepTile(key, t);
+  }
+  const floor0 = floor;
+  floor = function (ctx, x, y, col, r, c) {
+    const base = Array.isArray(col) ? col[0] : col, t = TEXOF[base], cv = t && ground(t, base);
+    if (!cv) return floor0(ctx, x, y, col, r, c);
+    cellOf(cv, ctx, x, y, r, c);
+    const id = (window.PM_DG ? 'd' : '') + _pmCurrentMap + ':', me = RANK.indexOf(t);
+    if (SEEN.size > 60000) SEEN.clear();
+    SEEN.set(id + r + ',' + c, base);
+    if (t === 'sand') SANDS.add(id + r + ',' + c); // le sable des rives est posé après coup sur l'herbe : on s'en souvient pour souder ses cases
+    for (let i = 0; i < 4; i++) { // un sol déborde sur son voisin, en touffes : plus de frontière droite entre deux zones
+      const at = id + (r + SIDE[i][0]) + ',' + (c + SIDE[i][1]), nb = SEEN.get(at), nt = nb && TEXOF[nb];
+      if (t === 'sand' && SANDS.has(at)) continue;
+      if (nt && nt !== t && RANK.indexOf(nt) > me) { const f = fringe(nt, nb, i, r, c); if (f) ctx.drawImage(f, x, y, 16, 16); }
+    }
+    if ((t === 'grass' || t === 'alpine') && hs(r, c, 21) > 0.93) flower(ctx, x, y, null, r, c);
+  };
+  // Chemins et places : même principe, avec un bord irrégulier et une ombre douce là où l'herbe commence
+  const path0 = path;
+  path = function (ctx, x, y, r, c, e, col) {
+    const cv = ground('path', '#E2C88F'); if (!cv) return path0(ctx, x, y, r, c, e, col);
+    e = e || { n: 1, s: 1, w: 1, o: 1 };
+    if (e.n && e.s && e.w && e.o) { cellOf(cv, ctx, x, y, r, c); return; }
+    if (col) floor(ctx, x, y, col, r, c);
+    const key = (r % REP) + ',' + (c % REP) + (e.n ? 1 : 0) + (e.s ? 1 : 0) + (e.w ? 1 : 0) + (e.o ? 1 : 0);
+    let t = TILES.get(key);
+    if (!t) {
+      t = document.createElement('canvas'); t.width = t.height = CELL; const g = t.getContext('2d'); g.scale(DS, DS);
+      const rr0 = r % REP, cc0 = c % REP, w = (i, a, b) => 2.6 + hs(a, b, i) * 3.4, P = [];
+      const L = e.w ? 0 : 1, T = e.n ? 0 : 1, R = e.o ? 0 : 1, B = e.s ? 0 : 1;
+      // contour : un point tous les quarts de case, partagé entre cases voisines pour que le bord se suive
+      for (let i = 0; i <= 4; i++) P.push([i * 10, T ? w(i % 4 + 30, rr0, (cc0 + (i >> 2)) % REP) : 0]);
+      for (let i = 0; i <= 4; i++) P.push([40 - (R ? w(i % 4 + 40, (rr0 + (i >> 2)) % REP, cc0) : 0), i * 10]);
+      for (let i = 4; i >= 0; i--) P.push([i * 10, 40 - (B ? w(i % 4 + 50, rr0, (cc0 + (i >> 2)) % REP) : 0)]);
+      for (let i = 4; i >= 0; i--) P.push([L ? w(i % 4 + 60, (rr0 + (i >> 2)) % REP, cc0) : 0, i * 10]);
+      const minX = L ? 3 : 0, minY = T ? 3 : 0, maxX = R ? 37 : 40, maxY = B ? 37 : 40;
+      const Q = P.map(([a, b]) => { // coins ouverts arrondis
+        let X = Math.max(minX, Math.min(maxX, a)), Y = Math.max(minY, Math.min(maxY, b));
+        const cx = L && T && X < 11 && Y < 11 ? [11, 11] : R && T && X > 29 && Y < 11 ? [29, 11] : R && B && X > 29 && Y > 29 ? [29, 29] : L && B && X < 11 && Y > 29 ? [11, 29] : null;
+        if (cx) { const dx = X - cx[0], dy = Y - cx[1], d = Math.hypot(dx, dy); if (d > 8) { X = cx[0] + dx / d * 8; Y = cx[1] + dy / d * 8; } }
+        return [X, Y];
+      });
+      const shape = () => { g.beginPath(); Q.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); g.closePath(); };
+      g.save(); shape(); g.clip(); g.drawImage(cv, cc0 * CELL, rr0 * CELL, CELL, CELL, 0, 0, 40, 40);
+      g.strokeStyle = 'rgba(110,74,30,.34)'; g.lineWidth = 5; g.lineJoin = 'round';
+      const side = (a, b) => { g.beginPath(); for (let i = a; i <= b; i++) (i === a ? g.moveTo(Q[i][0], Q[i][1]) : g.lineTo(Q[i][0], Q[i][1])); g.stroke(); };
+      for (const lw of [6, 2.4]) { g.lineWidth = lw; g.strokeStyle = lw > 3 ? 'rgba(120,84,40,.16)' : 'rgba(96,66,28,.34)'; if (T) side(0, 4); if (R) side(5, 9); if (B) side(10, 14); if (L) side(15, 19); }
+      g.restore();
+      keepTile(key, t);
+    }
+    ctx.drawImage(t, x, y, 16, 16);
+  };
+  const plaza0 = plaza;
+  plaza = function (ctx, x, y, r, c) { const cv = ground('paving', '#CFC6B4'); if (cv) cellOf(cv, ctx, x, y, r, c); else plaza0(ctx, x, y, r, c); };
+
+  // Eau : texture qui ondule doucement, rive de sable et liseré d'écume (bord irrégulier, comme les chemins)
+  const WATER = new Map();
+  const water0 = water;
+  water = function (ctx, x, y, deep, light, t, r, c) {
+    let cv = WATER.get(deep);
+    if (!cv) {
+      const g0 = ground('water', deep); if (!g0) return water0(ctx, x, y, deep, light, t, r, c);
+      cv = document.createElement('canvas'); cv.width = cv.height = (REP + 1) * CELL; const g = cv.getContext('2d'), n = REP * CELL;
+      for (const a of [0, n]) for (const b of [0, n]) g.drawImage(g0, a, b);
+      WATER.set(deep, cv);
+    }
+    const u = Math.sin(t / 1900) * 0.5 + 0.5, v = Math.cos(t / 2500) * 0.5 + 0.5;
+    ctx.drawImage(cv, (((c % REP) + REP) % REP + u) * CELL, (((r % REP) + REP) % REP + v) * CELL, CELL, CELL, x, y, 16, 16);
+    const k = (t / 2600 + hs(r, c, 1)) % 1; // un reflet de temps en temps
+    if (hs(r, c, 9) > 0.62) { ctx.strokeStyle = `rgba(255,255,255,${0.5 * Math.sin(k * Math.PI)})`; ctx.lineWidth = 0.7; ctx.lineCap = 'round'; const px = x + 3 + hs(r, c, 2) * 6 + k * 2, py = y + 4 + hs(r, c, 3) * 8; ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(px + 2, py - 1.3, px + 4.5, py); ctx.stroke(); }
+  };
+  const bank0 = bank;
+  bank = function (ctx, x, y, e) {
+    if (!WATER.size) return bank0(ctx, x, y, e);
+    if (e.n && e.s && e.w && e.o) return;
+    const cell = (VIEW ? [Math.round(y / 16 + VIEW.vy), Math.round(x / 16 + VIEW.vx)] : [0, 0]), v = (((cell[0] * 7 + cell[1] * 3) % 5) + 5) % 5;
+    const s = sprite('bk' + v + (e.n ? 1 : 0) + (e.s ? 1 : 0) + (e.w ? 1 : 0) + (e.o ? 1 : 0), 40, 40, (g) => {
+      g.lineJoin = 'round'; g.lineCap = 'butt';
+      const line = (pts) => { // [bord extérieur fixe] ; léger relief au milieu, jointif aux deux bouts
+        for (const [lw, col, off] of [[9, 'rgba(20,60,80,.22)', 3], [5.5, '#D3B983', 0], [1.6, 'rgba(255,255,255,.75)', 4]]) {
+          g.lineWidth = lw; g.strokeStyle = col; g.beginPath();
+          for (let i = 0; i <= 4; i++) { const j = i && i < 4 ? (hs(v, i, 77) - 0.5) * 2.6 : 0, [px, py] = pts(i * 10, 2 + off + j); i ? g.lineTo(px, py) : g.moveTo(px, py); }
+          g.stroke();
+        }
+      };
+      if (!e.w) line((a, d) => [d, a]); if (!e.o) line((a, d) => [40 - d, a]); if (!e.s) line((a, d) => [a, 40 - d]); if (!e.n) line((a, d) => [a, d + 1]);
+    });
+    blit(ctx, s, x, y);
+  };
+
+  // Objet debout : image posée au pied de la case, ombre portée vers la droite, léger balancement
+  function cutout(name, h) {
+    const img = art(name); if (!img) return null;
+    const w = h * img.naturalWidth / img.naturalHeight;
+    const s = sprite('ai' + name + h, w / U, h / U, (g) => { g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, w / U, h / U); });
+    if (!s.sh) {
+      const q = document.createElement('canvas'); q.width = Math.ceil(s.cv.width / 3); q.height = Math.ceil(s.cv.height / 3);
+      const g = q.getContext('2d'); g.drawImage(s.cv, 0, 0, q.width, q.height); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#0B2418'; g.fillRect(0, 0, q.width, q.height); s.sh = q;
+    }
+    return Object.assign(s, { w, h });
+  }
+  function cast(ctx, s, cx, by, a = 0.26) {
+    ctx.save(); ctx.globalAlpha *= a; ctx.translate(cx, by); ctx.transform(1, 0, 0.6, 0.2, 0, 0); ctx.scale(1, -1);
+    ctx.drawImage(s.sh, -s.w / 2, -s.h, s.w, s.h); ctx.restore();
+    ctx.fillStyle = 'rgba(8,26,18,.3)'; ctx.beginPath(); ctx.ellipse(cx + 1, by - 0.4, s.w * 0.24, 2, 0, 0, 7); ctx.fill();
+  }
+  function stand(ctx, s, cx, by, sway) {
+    if (!sway) { ctx.drawImage(s.cv, cx - s.w / 2, by - s.h, s.w, s.h); return; }
+    ctx.save(); ctx.translate(cx, by); ctx.transform(1, 0, sway, 1, 0, 0); ctx.drawImage(s.cv, -s.w / 2, -s.h, s.w, s.h); ctx.restore();
+  }
+  // Ce qui passe devant ton personnage devient transparent, d'autant plus qu'il le cache
+  function veil(ctx, x0, y0, x1, y1, draw) {
+    const P = window.PM_SEE; let k = 0;
+    if (P && y1 > P[3] + 1) k = Math.max(0, Math.min(x1, P[2]) - Math.max(x0, P[0])) * Math.max(0, Math.min(y1, P[3]) - Math.max(y0, P[1])) / ((P[2] - P[0]) * (P[3] - P[1]));
+    if (k < 0.05) { draw(); return; }
+    ctx.save(); ctx.globalAlpha *= 1 - 0.58 * Math.min(1, k * 1.4); draw(); ctx.restore();
+  }
+  const TREE = { oak: ['s_oak', 46, 1], plat: ['s_oak', 48, 1], pine: ['s_pine', 50, 1], snow: ['s_snowpine', 50, 0], big: ['s_big', 54, 1], dead: ['s_dead', 42, 0] };
+  const tree0 = tree;
+  tree = function (ctx, x, y, kind, r, c, opts = {}) {
+    const D = TREE[kind] || TREE.oak, s = cutout(D[0] + (D[2] ? (hs(r, c, 5) > 0.5 ? 1 : 0) : ''), Math.round(D[1] * [0.94, 1.04, 1.13][Math.floor(hs(r, c, 2) * 3)]));
+    if (!s) return tree0(ctx, x, y, kind, r, c, opts);
+    const cx = x + 8 + (hs(r, c, 7) - 0.5) * 3, by = y + 14.5;
+    const go = () => veil(ctx, cx - s.w * 0.44, by - s.h, cx + s.w * 0.44, by - s.h * 0.25, () => stand(ctx, s, cx, by, Math.sin(Date.now() / 1500 + c * 0.7 + r * 0.4) * 0.012));
+    if (VIEW && !opts.now) { QUEUE.push([-1e6 + y, () => cast(ctx, s, cx, by)]); QUEUE.push([y, go]); } else { cast(ctx, s, cx, by); go(); }
+  };
+  const bush0 = bush;
+  bush = function (ctx, x, y, col) { const s = cutout('s_bush', 17); if (!s) return bush0(ctx, x, y, col); ctx.fillStyle = 'rgba(8,26,18,.28)'; ctx.beginPath(); ctx.ellipse(x + 9.5, y + 15, 8.5, 2.2, 0, 0, 7); ctx.fill(); stand(ctx, s, x + 8, y + 16); };
+  // [image, hauteur, pied x, pied y, force de l'ombre]
+  const PROPS = { palm: ['s_palm', 44, 8, 14.5, 0.24], fountain: ['p_fountain', 36, 16, 31, 0.12], lighthouse: ['p_lighthouse', 66, 8, 15, 0.22], parasol: ['p_parasol', 24, 8, 15.5, 0], bench: ['p_bench', 14, 8, 15, 0.12], stall: ['p_stall', 23, 8, 15.6, 0.16], chest: ['p_chest', 13, 8, 15, 0.14], chestOpen: ['p_chestOpen', 15, 8, 15, 0.14], cavemouth: ['p_cave', 27, 8, 16, 0.12], shell: ['p_shell', 6.5, 8, 13, 0.1] };
+  const sign0 = sign;
+  sign = function (ctx, x, y) { const s = cutout('p_sign', 16); if (!s) return sign0(ctx, x, y); cast(ctx, s, x + 8, y + 15, 0.18); stand(ctx, s, x + 8, y + 15.4); };
+  function lamp(ctx, x, y, night) { // réverbère ; faux si l'image n'est pas là
+    const s = cutout('p_lamp', 27); if (!s) return false;
+    cast(ctx, s, x + 8, y + 15, 0.16); stand(ctx, s, x + 8, y + 15.4);
+    if (night) { ctx.fillStyle = 'rgba(255,224,138,.35)'; ctx.beginPath(); ctx.arc(x + 8, y - 7, 5.5, 0, 7); ctx.fill(); }
+    return true;
+  }
+  const prop0 = prop;
+  prop = function (ctx, x, y, kind, t, c) {
+    if (kind === 'mill') { // tour peinte + ailes qui tournent, posées sur le toit
+      const b = cutout('p_milltower', 62), v = cutout('p_millsail', 50); if (!b || !v) return prop0.apply(this, arguments);
+      cast(ctx, b, x + 16, y + 30, 0.2); stand(ctx, b, x + 16, y + 31);
+      ctx.save(); ctx.translate(x + 16, y + 31 - 45); ctx.rotate((t || 0) / 2600); ctx.drawImage(v.cv, -v.w / 2, -v.h / 2, v.w, v.h); ctx.restore(); return;
+    }
+    if (kind === 'wheel') { // grande roue : pieds, anneau qui tourne, nacelles toujours droites
+      const b = cutout('p_wheelbase', 58), v = cutout('p_wheelring', 76); if (!b || !v) return prop0.apply(this, arguments);
+      const X = x + 24, Y = y + 47, hy = Y - 56, q = (t || 0) / 4000;
+      cast(ctx, b, X, Y - 1, 0.2); stand(ctx, b, X, Y);
+      ctx.save(); ctx.translate(X, hy); ctx.rotate(q); ctx.drawImage(v.cv, -38, -38, 76, 76); ctx.restore();
+      for (let i = 0; i < 12; i++) {
+        const an = q + i * Math.PI / 6, gx = X + Math.sin(an) * 37, gy = hy - Math.cos(an) * 37, col = ['#F5CF4A', '#4FA9DC', '#6CC78A', '#FF7C86'][i % 4];
+        const s = sprite('wcab' + i % 4, 24, 26, (g) => {
+          g.fillStyle = '#7A2A2A'; g.fillRect(11, 1, 2, 5); rr(g, 3, 6, 18, 17, 6); const w = g.createLinearGradient(3, 6, 21, 23); w.addColorStop(0, lighten(col, 0.35)); w.addColorStop(1, darken(col, 0.22)); g.fillStyle = w; g.fill();
+          rr(g, 5.5, 9.5, 13, 6, 2); g.fillStyle = '#DDF3FF'; g.fill(); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(6, 7, 9, 1.4);
+        });
+        blit(ctx, s, gx - 4.8, gy - 1);
+      }
+      return;
+    }
+    const D = PROPS[kind], s = D && cutout(D[0], D[1]);
+    if (!s) return prop0.apply(this, arguments);
+    cast(ctx, s, x + D[2], y + D[3], D[4]); stand(ctx, s, x + D[2], y + D[3], kind === 'palm' ? Math.sin(Date.now() / 1300 + c) * 0.02 : 0);
+    if (kind === 'lighthouse') { const k = (Math.sin((t || 0) / 500) + 1) / 2; ctx.fillStyle = `rgba(255,240,160,${0.18 + k * 0.3})`; ctx.beginPath(); ctx.arc(x + 8, y + 15 - 53, 7 + k * 2, 0, 7); ctx.fill(); }
+    if (kind === 'chest') { const k = (Math.sin((t || 0) / 300) + 1) / 2; ctx.fillStyle = `rgba(255,240,150,${0.3 + k * 0.5})`; ctx.fillRect(x + 12 + k, y, 0.9, 3); ctx.fillRect(x + 11 + k, y + 1, 3, 0.9); }
+  };
+  // [image, hauteur, balancement] — les autres décors gardent leur dessin
+  Object.assign(PROPS, { signal: ['p_signal', 24, 8, 15, 0.16], crate: ['p_crate', 15, 8, 15.4, 0.16], fern: ['p_fern', 18, 8, 15.6, 0.14], pot: ['p_orangepot', 24, 8, 15.6, 0.2], chimney: ['p_chimney', 28, 8, 15.6, 0.2], bones: ['p_bones', 8, 8, 13.5, 0.12], candle: ['p_candle', 11, 8, 14.6, 0.1] });
+
+  /* ── Région 3 : les quartiers de la ville. Renvoie faux si le décor n'est pas géré ici. ── */
+  const HOUR = () => { const h = new Date().getHours(); return h >= 20 || h < 7; };
+  function wide(ctx, name, h, x, y, a) { const s = cutout(name, h); if (!s) return false; cast(ctx, s, x, y, a); stand(ctx, s, x, y); return true; }
+  function rails(ctx, x, y) {
+    blit(ctx, sprite('rails', 40, 40, (g) => {
+      for (let i = 0; i < 4; i++) { g.fillStyle = 'rgba(0,0,0,.28)'; rr(g, 2 + i * 10, 7.5, 6, 28, 1.2); g.fill(); const w = g.createLinearGradient(0, 6, 0, 34); w.addColorStop(0, '#9A7650'); w.addColorStop(1, '#6A4C32'); g.fillStyle = w; rr(g, 1.5 + i * 10, 6, 5.6, 28, 1.2); g.fill(); }
+      for (const v of [11, 27]) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, v + 3, 40, 2.2); g.fillStyle = '#7C858F'; g.fillRect(0, v, 40, 3.4); g.fillStyle = '#DDE4EA'; g.fillRect(0, v, 40, 1.3); }
+    }), x, y);
+  }
+  // e : voisins de même nature {n,s,w,o} ; first : première case visible d'un objet large (k = son rang)
+  function city(ctx, x, y, cell, d, zone, r, c, t, e, k, lights) {
+    const base = cell === 7 || !zone ? '#8B857A' : { faubourg: '#4F4C47', serres: '#6FB04E', toits: '#6F7E8C', canal: '#6FB04E', catacombes: '#3B3631' }[zone];
+    if (!base) return false;
+    const sol = (col) => { // l'herbe ne déborde que là où il y a vraiment une pelouse à côté (e.g : nord, est, sud, ouest)
+      const n = TEXOF[col], cv = n && ground(n, col); if (!cv || n === 'grass') { floor(ctx, x, y, col, r, c); return; }
+      cellOf(cv, ctx, x, y, r, c); SEEN.set((window.PM_DG ? 'd' : '') + _pmCurrentMap + ':' + r + ',' + c, col);
+      for (let i = 0; i < 4; i++) if (e.g[i]) { const q = fringe('grass', '#6FB04E', i, r, c); if (q) ctx.drawImage(q, x, y, 16, 16); }
+    };
+    const wet = (deep, light) => { water(ctx, x, y, deep, light, t, r, c); bank(ctx, x, y, e); };
+    if (cell === 6 || d === 'pond') {
+      if (d && d.startsWith('fountain')) { sol(base); if (d === 'fountain00') later(y + 16, () => prop(ctx, x, y, 'fountain', t, c)); return true; }
+      if (d === 'puddle') { sol(base); at(ctx, x, y, (g) => { g.fillStyle = 'rgba(30,38,46,.75)'; g.beginPath(); g.ellipse(20, 23, 15, 8.5, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(150,190,215,.45)'; g.beginPath(); g.ellipse(16, 20, 7, 2.6, -0.2, 0, 7); g.fill(); }); return true; }
+      if (d === 'darkwater') wet('#22343C', '#5C7C86'); else wet('#3E8AC8', '#8FC8F0');
+      if (d && d.startsWith('boat') && k >= 0) { const X = x - k * 16 + 32, bob = Math.sin(t / 900) * 0.6; later(y + 6, () => { const s = cutout('p_barge', 17); if (!s) return; ctx.save(); ctx.globalAlpha *= 0.3; ctx.translate(X, y + 13.5); ctx.scale(1, -0.45); ctx.drawImage(s.cv, -34, -s.h, 68, s.h); ctx.restore(); ctx.drawImage(s.cv, X - 34, y + 14 - s.h + bob, 68, s.h); }); }
+      return true;
+    }
+    if (d === 'bridge') {
+      wet('#3E8AC8', '#8FC8F0');
+      blit(ctx, sprite('ironbridge', 40, 52, (g) => { // passerelle de fer vert : tablier de bois, garde-corps ajourés
+        g.fillStyle = 'rgba(8,26,40,.3)'; g.fillRect(3, 6, 38, 46);
+        for (let i = 0; i < 9; i++) { g.fillStyle = i % 2 ? '#B98B5C' : '#A97C4F'; g.fillRect(5, i * 5.8, 30, 5.3); g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(5, i * 5.8, 30, 1.1); }
+        for (const v of [1, 33]) { g.fillStyle = '#1F5240'; rr(g, v, 0, 6, 52, 1.5); g.fill(); g.fillStyle = '#4E9A78'; g.fillRect(v + 0.8, 0, 1.8, 52); for (let i = 0; i < 4; i++) { g.fillStyle = '#2F6E55'; g.beginPath(); g.arc(v + 3, 6 + i * 13, 3.6, 0, 7); g.fill(); g.fillStyle = '#7CC4A2'; g.beginPath(); g.arc(v + 2.2, 5 + i * 13, 1.4, 0, 7); g.fill(); } }
+      }), x, y - 2);
+      return true;
+    }
+    const quay = zone === 'canal' && d && (d.startsWith('quai') || d.startsWith('lamp'));
+    sol(quay ? '#8C8273' : base);
+    if (cell === 7) return true;
+    if (quay) {
+      const S = d.endsWith('S');
+      blit(ctx, sprite('quay' + (S ? 1 : 0), 40, 40, (g) => { const v = S ? 31 : 0; g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, S ? 29 : 9, 40, 2); g.fillStyle = '#D9CFBB'; g.fillRect(0, v, 40, 9); g.fillStyle = '#F3ECDD'; g.fillRect(0, v, 40, 2); g.fillStyle = 'rgba(90,76,56,.45)'; g.fillRect(19, v, 1.2, 9); g.fillRect(39, v, 1, 9); }), x, y);
+      if (d.startsWith('lamp')) { later(y + 1, () => lamp(ctx, x, y, HOUR())); lights.push([x + 8, y - 7, 34, 'rgba(255,224,138,']); }
+      else if (c % 4 === 1) at(ctx, x, y, (g) => { const v = S ? 22 : 15; g.fillStyle = 'rgba(0,0,0,.3)'; g.beginPath(); g.ellipse(22, v + 5, 6, 2.6, 0, 0, 7); g.fill(); g.fillStyle = '#2A2F36'; rr(g, 16, v - 4, 8, 9, 2.4); g.fill(); g.fillStyle = '#5E6873'; rr(g, 14.6, v - 6, 10.8, 4, 2); g.fill(); });
+      return true;
+    }
+    const put = (kind) => { later(y + 1, () => prop(ctx, x, y, kind, t, c)); return true; };
+    switch (d) {
+      case 'rail': rails(ctx, x, y); return true;
+      case 'wagonL': case 'wagonM': case 'wagonR': rails(ctx, x, y); if (k >= 0) later(y + 1, () => wide(ctx, 'p_train', 19, x - k * 16 + 24, y + 14, 0.14)); return true;
+      case 'signal': { const on = Math.floor(t / 900 + c) % 2; put('signal'); later(y + 1.1, () => { ctx.fillStyle = 'rgba(10,14,18,.62)'; ctx.beginPath(); ctx.arc(x + 8, y - (on ? 0.1 : 5.4), 2.2, 0, 7); ctx.fill(); }); lights.push([x + 8, y - 3, 14, on ? 'rgba(255,90,90,' : 'rgba(90,224,122,']); return true; }
+      case 'crate': case 'fern': case 'pot': case 'chimney': case 'bones': return put(d);
+      case 'candle': { const f = Math.sin(t / 120 + c * 3) > 0; lights.push([x + 8, y + 6, f ? 30 : 27, 'rgba(255,190,110,']); return put('candle'); }
+      case 'weeds': tuft(ctx, x, y, '#A9B25A', '#5E6A34', r, c, t); return true;
+      case 'reeds': deco(ctx, x, y, 'reeds2', () => {}, true, t, r, c); return true;
+      case 'bloom': flower(ctx, x, y, null, r, c); return true;
+      case 'platane': tree(ctx, x, y, 'plat', r, c); return true;
+      case 'skulls': {
+        const img = art('w_skull'); if (!img) return false;
+        const top = !e.n, i = ((c % 4) + 4) % 4;
+        const s = sprite('skw' + i + (e.s ? 1 : 0) + (e.w ? 1 : 0) + (e.o ? 1 : 0), 40, 62, (g) => {
+          g.fillStyle = '#6E6152'; g.fillRect(0, 0, 40, 26); g.fillStyle = '#8D7E6A'; g.fillRect(0, 0, 40, 23); g.fillStyle = 'rgba(255,240,210,.16)'; for (let q = 0; q < 5; q++) g.fillRect(hs(i, q, 3) * 32, 3 + q * 4, 7, 1.4); g.fillStyle = '#A89880'; g.fillRect(0, 21, 40, 2.4);
+          if (!e.s) { g.drawImage(img, img.naturalWidth * i / 4, 0, img.naturalWidth / 4, img.naturalHeight, 0, 24, 40, 38); const q = g.createLinearGradient(0, 24, 0, 62); q.addColorStop(0, 'rgba(20,14,10,.5)'); q.addColorStop(0.25, 'rgba(20,14,10,0)'); q.addColorStop(1, 'rgba(20,14,10,.4)'); g.fillStyle = q; g.fillRect(0, 24, 40, 38); }
+          g.fillStyle = 'rgba(20,14,10,.45)'; if (!e.w) g.fillRect(0, 0, 1.6, 62); if (!e.o) g.fillRect(38.4, 0, 1.6, 62);
+        });
+        later(y + 0.5, () => blit(ctx, s, x, y - 8.8)); return true; }
+      case 'ridge': blit(ctx, sprite('ridge', 40, 40, (g) => { g.fillStyle = 'rgba(10,20,30,.3)'; g.fillRect(0, 23, 40, 4); const w = g.createLinearGradient(0, 13, 0, 24); w.addColorStop(0, '#C9D4DD'); w.addColorStop(0.45, '#93A2AF'); w.addColorStop(1, '#5B6975'); g.fillStyle = w; g.fillRect(0, 13, 40, 11); g.fillStyle = 'rgba(40,52,62,.5)'; g.fillRect(19, 13, 1.2, 11); }), x, y); return true;
+      case 'velux': { const n = HOUR(); blit(ctx, sprite('velux' + (n ? 1 : 0), 40, 40, (g) => { g.fillStyle = 'rgba(10,20,30,.32)'; rr(g, 7, 7, 30, 31, 3); g.fill(); g.fillStyle = '#39444F'; rr(g, 5, 4, 30, 31, 3); g.fill(); g.fillStyle = '#5D6B78'; rr(g, 5, 4, 30, 28, 3); g.fill(); const w = g.createLinearGradient(8, 7, 32, 30); if (n) { w.addColorStop(0, '#FFF0B8'); w.addColorStop(1, '#F0B84A'); } else { w.addColorStop(0, '#E4F4FF'); w.addColorStop(1, '#6FA9DC'); } g.fillStyle = w; g.fillRect(8.5, 7.5, 23, 21); g.fillStyle = 'rgba(255,255,255,.45)'; g.beginPath(); g.moveTo(11, 28); g.lineTo(22, 8); g.lineTo(27, 8); g.lineTo(16, 28); g.fill(); }), x, y); if (n) lights.push([x + 8, y + 8, 14, 'rgba(245,207,74,']); return true; }
+      case 'antenna': later(y + 1, () => at(ctx, x, y, (g) => { g.lineCap = 'round'; for (const [o, col, lw] of [[1.2, 'rgba(10,20,30,.45)', 3], [0, '#4A5560', 2.6], [-0.6, '#A9B6C2', 0.9]]) { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); g.moveTo(20 + o, 37); g.lineTo(20 + o, -16); for (let i = 0; i < 4; i++) { g.moveTo(8 + i * 1.6 + o, -13 + i * 7); g.lineTo(32 - i * 1.6 + o, -13 + i * 7); } g.stroke(); } g.fillStyle = '#FF5A5A'; g.beginPath(); g.arc(20, -17, 2, 0, 7); g.fill(); })); return true;
+      case 'moss': { const v = Math.floor(hs(r, c, 1) * 6); blit(ctx, sprite('moss' + v, 40, 40, (g) => { const mx = 13 + hs(v, 3, 1) * 14, my = 14 + hs(v, 5, 2) * 12; for (const [col, o, q] of [['rgba(10,20,30,.25)', 1.4, 1.12], ['#4F6B40', 0.5, 1], ['#6C8B50', -0.5, 0.72], ['#8FAE66', -1.3, 0.36]]) { g.fillStyle = col; for (let i = 0; i < 7; i++) { g.beginPath(); g.arc(mx + (hs(v, 7, i + 3) - 0.5) * 17, my + (hs(v, 9, i + 11) - 0.5) * 9 + o, (1.8 + hs(v, 11, i + 19) * 2.6) * q, 0, 7); g.fill(); } } }), x, y); return true; }
+    }
+    if (cell === 1) { if (base === '#6FB04E') tuft(ctx, x, y, '#5FB04A', '#2F6B2C', r, c, t); return true; }
+    if (d === 'glass' || d === 'glassT') return false;
+    if (cell === 9) { if (base === '#6FB04E') flower(ctx, x, y, null, r, c); return true; }
+    if (cell === 8) return put('crate');
+    return true;
+  }
+  // Le train de banlieue qui passe : trois voitures
+  function train(ctx, x, y) { const s = cutout('p_train', 21); if (!s) return false; for (let k = 0; k < 3; k++) ctx.drawImage(s.cv, x + k * 53, y + 14.5 - s.h, 54, s.h); return true; }
+  // Fumée : bouffées douces
+  function puff(ctx, x, y, t, c) { for (let i = 0; i < 4; i++) { const k = (t / 2600 + i / 4 + c * 0.17) % 1; ctx.fillStyle = `rgba(236,238,242,${0.42 * (1 - k) * Math.min(1, k * 6)})`; ctx.beginPath(); ctx.arc(x + 5.5 + Math.sin(k * 5 + c) * 2.5 + k * 5, y - 13 - k * 22, 1.8 + k * 5, 0, 7); ctx.fill(); } }
+  const DECO = { boulder: ['p_boulder', 17], stalag: ['p_stalag', 20], icecrystal: ['p_icecrystal', 20], basalt: ['p_basalt', 19], orerock: ['p_orerock', 16], haystack: ['p_haystack', 18], sunflower: ['p_sunflower', 24, 1], mushroom: ['p_mushroom', 14], log: ['p_log', 12], column: ['p_column', 25], reeds2: ['p_reeds', 20, 1], cairn: ['p_cairn', 17], edelweiss: ['p_edelweiss', 12, 1], cart: ['p_cart', 17], rockwall: ['p_rockwall', 19], cliff: ['p_rockwall', 19] };
+  const deco0 = deco;
+  deco = function (ctx, x, y, key, draw, sway, t, r, c) {
+    const D = DECO[key.replace(/\d$/, '')] || DECO[key.replace(/\d$/, '').replace(/2$/, '')], s = D && cutout(D[0], D[1]);
+    if (!s) return deco0.apply(this, arguments);
+    const cx = x + 8, by = y + 15.6, go = () => { stand(ctx, s, cx, by, D[2] ? Math.sin((t || 0) / 700 + c * 0.8) * 0.05 : 0); };
+    if (D[0] !== 'p_rockwall') cast(ctx, s, cx, by - 0.6, 0.2);
+    go();
+  };
+  function gem(ctx, x, y, k) { // cristal luisant de la Grotte ; faux si l'image n'est pas là
+    const s = cutout('p_crystal', 16); if (!s) return false;
+    stand(ctx, s, x + 8, y + 15.5); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.12 + k * 0.3; stand(ctx, s, x + 8, y + 15.5); ctx.restore(); return true;
+  }
+  // Hautes herbes et blé : une touffe peinte, teintée selon la zone
+  function blades(name, col, h) {
+    const img = art(name); if (!img) return null;
+    const w = h * img.naturalWidth / img.naturalHeight;
+    return Object.assign(sprite('bl' + name + (col || ''), w / U, h / U, (g) => {
+      g.imageSmoothingQuality = 'high'; const W = w / U, H = h / U; g.drawImage(img, 0, 0, W, H);
+      if (col) { g.globalCompositeOperation = 'color'; g.globalAlpha = 0.75; g.fillStyle = col; g.fillRect(0, 0, W, H); g.globalAlpha = 1; g.globalCompositeOperation = 'destination-in'; g.drawImage(img, 0, 0, W, H); }
+    }), { w, h });
+  }
+  const tuft0 = tuft;
+  tuft = function (ctx, x, y, col, dark, r, c, t) {
+    const s = blades('p_tuft', col, 13); if (!s) return tuft0.apply(this, arguments);
+    for (let i = 0; i < 2; i++) {
+      const by = y + 9.5 + i * 6.5, cx = x + 8 + (hs(r, c, i) - 0.5) * 3 + (i ? 1 : -1);
+      ctx.fillStyle = 'rgba(8,30,18,.2)'; ctx.beginPath(); ctx.ellipse(cx + 0.6, by - 0.2, 7.6, 1.7, 0, 0, 7); ctx.fill();
+      stand(ctx, s, cx, by, Math.sin((t || Date.now()) / 620 + c * 0.7 + r * 0.4 + i) * 0.07);
+    }
+  };
+  /* ── Personnages peints : c_<type>.webp = trois vues de 300 px (face, profil gauche, dos).
+        Le haut rouge, les cheveux bruns et la casquette jaune de l'image sont reteints selon la tenue ;
+        la marche est faite ici : les jambes sont redessinées à part, au-dessous de « cut ». ── */
+  const BODY = { hero: { cut: 0.8 }, man: { cut: 0.79 }, woman: { cut: 0.85 }, prof: { cut: 0.87 } };
+  const PH = 30, PEOPLE = new Map(); // hauteur d'un personnage, en pixels logiques
+  const kindOf = (L) => L.cap ? 'hero' : L.g === 'prof' ? 'prof' : L.g === 'f' ? 'woman' : L.g === 'm' ? 'man' : hs(hex(L.shirt)[0], hex(L.shirt)[2], hex(L.hair)[1]) > 0.5 ? 'woman' : 'man';
+  function dye(g, w, h, kind, L) {
+    const im = g.getImageData(0, 0, w, h), d = im.data, zone = new Uint8Array(w * h), sum = [0, 0, 0, 0], cnt = [0, 0, 0, 0];
+    for (let i = 0, q = 0; i < d.length; i += 4, q++) {
+      if (d[i + 3] < 8) continue;
+      const R = d[i], G = d[i + 1], B = d[i + 2], mx = Math.max(R, G, B), mn = Math.min(R, G, B), c = mx - mn, y = Math.floor(q / w) / h;
+      if (!c) continue;
+      const sat = c / mx; let hue = mx === R ? ((G - B) / c) * 60 : mx === G ? 120 + ((B - R) / c) * 60 : 240 + ((R - G) / c) * 60; if (hue < 0) hue += 360;
+      const z = y > 0.46 && y < 0.93 && (sat > 0.62 && (hue < 12 || hue > 345) || sat > 0.74 && hue < 17 && y < 0.78) ? 1 : y < 0.62 && hue < 34 && (sat > 0.22 && mx > 42 && mx < 138 || sat > 0.5 && hue < 24 && mx < 168) ? 2 : L.cap && y < 0.4 && hue > 34 && hue < 58 && sat > 0.4 ? 3 : 0;
+      zone[q] = z; if (z) { sum[z] += mx; cnt[z]++; }
+    }
+    const tint = [null, hex(L.shirt), hex(L.hair), L.cap ? hex(L.cap) : null].map((t) => t && (Math.max(...t) < 70 ? t.map((v) => v + 22) : t));
+    for (let i = 0, q = 0; i < d.length; i += 4, q++) {
+      const z = zone[q]; if (!z || !tint[z] || (z === 3 && L.cap === '#F5CF4A')) continue;
+      const r = Math.max(d[i], d[i + 1], d[i + 2]) / (sum[z] / cnt[z]), t = tint[z];
+      for (let k = 0; k < 3; k++) { const v = r <= 1 ? t[k] * r : t[k] + (255 - t[k]) * Math.min(0.5, (r - 1) * 0.55); d[i + k] = v; }
+    }
+    g.putImageData(im, 0, 0);
+  }
+  function figure(L, facing, step, big) {
+    const kind = kindOf(L), key = [kind, L.shirt, L.hair, L.cap || '', facing, step, big ? 1 : 0].join('|');
+    const had = PEOPLE.get(key); if (had) return had;
+    const img = art('c_' + kind); if (!img) return null;
+    const base = kind + L.shirt + L.hair + (L.cap || '');
+    let sheet = PEOPLE.get(base);
+    if (!sheet) {
+      sheet = document.createElement('canvas'); sheet.width = img.naturalWidth; sheet.height = img.naturalHeight;
+      const g = sheet.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+      if (kind !== 'prof') try { dye(g, sheet.width, sheet.height, kind, L); } catch (e) {}
+      PEOPLE.set(base, sheet);
+    }
+    const H = sheet.height, view = facing === 1 ? 0 : facing === 0 ? 2 : 1, sx = view * 300, cut = Math.round(H * BODY[kind].cut), side = view === 1;
+    const full = document.createElement('canvas'); full.width = 300; full.height = H + 8; const g = full.getContext('2d');
+    if (facing === 3) { g.translate(300, 0); g.scale(-1, 1); }
+    const leg = (x0, x1, lift, swing, dark) => { // un morceau de jambe : pied levé (lift) ou balancé vers l'avant / l'arrière (swing)
+      g.save(); g.translate(0, cut + 4); if (swing) g.transform(1, 0, swing, 1 - Math.abs(swing) * 0.12, 0, 0);
+      if (dark) g.filter = 'brightness(.72)';
+      g.drawImage(sheet, sx + x0, cut, x1 - x0, H - cut, x0, 0, x1 - x0, (H - cut) * (1 - lift)); g.restore();
+    };
+    if (!step) leg(0, 300, 0, 0);
+    else if (side) { const k = step === 1 ? 1 : -1; leg(0, 300, 0, 0.42 * k, true); leg(0, 300, 0, -0.42 * k); }
+    else { leg(0, 150, step === 1 ? 0.3 : 0, 0); leg(150, 300, step === 2 ? 0.3 : 0, 0); }
+    g.drawImage(sheet, sx, 0, 300, cut + 2, step && !side ? (step === 1 ? 5 : -5) : 0, step ? 1 : 4, 300, cut + 2);
+    // réduit une fois pour toutes à la bonne taille : contours nets sur la carte
+    const px = big ? H : Math.round(PH * K * 1.0), out = document.createElement('canvas'); out.width = Math.round(300 * px / H); out.height = Math.round((H + 8) * px / H);
+    let src = full, w = 300, h = H + 8; // par moitiés : pas de crénelage
+    while (w / 2 > out.width) { const t = document.createElement('canvas'); t.width = Math.round(w / 2); t.height = Math.round(h / 2); const q = t.getContext('2d'); q.imageSmoothingQuality = 'high'; q.drawImage(src, 0, 0, t.width, t.height); src = t; w = t.width; h = t.height; }
+    const o = out.getContext('2d'); o.imageSmoothingQuality = 'high'; o.drawImage(src, 0, 0, out.width, out.height);
+    PEOPLE.set(key, out); if (PEOPLE.size > 500) PEOPLE.delete(PEOPLE.keys().next().value);
+    return out;
+  }
+  const person0 = person;
+  person = function (ctx, x, y, look, facing = 1, step = 0) {
+    const L = Object.assign({ hair: '#5A3A28', shirt: '#86D19A' }, look), big = Math.abs(ctx.getTransform().a) > K * 1.3;
+    const f = figure(L, facing, step || 0, big); if (!f) return person0(ctx, x, y, look, facing, step);
+    const h = PH * f.height / (f.height - 8 * f.width / 300), w = h * f.width / f.height, cx = x + 8, by = y + 15;
+    ctx.fillStyle = 'rgba(8,26,18,.3)'; ctx.beginPath(); ctx.ellipse(cx + 0.8, by - 0.2, 5.4, 1.7, 0, 0, 7); ctx.fill();
+    ctx.drawImage(f, cx - w / 2, by - h + 0.6, w, h);
+  };
+  const wheat0 = wheat;
+  wheat = function (ctx, x, y, r, c, t) {
+    const s = blades('p_wheat', '#E3BE48', 17); if (!s) return wheat0.apply(this, arguments);
+    for (let i = 0; i < 2; i++) stand(ctx, s, x + 8 + (hs(r, c, i) - 0.5) * 3, y + 9 + i * 7, Math.sin((t || Date.now()) / 700 + c * 0.6 + r * 0.3 + i) * 0.06);
+  };
+  // Bâtiments : l'image prend la largeur du bâtiment, la porte tombe sur la case d'entrée
+  const facade0 = facade;
+  facade = function (ctx, b, x, y, w, h, o) {
+    const name = 'b_' + (b.kind === 'house' ? 'house' + ((b.hue || 0) % 4) : b.kind), known = b.kind === 'house' || FACADE[b.kind] || b.kind === 'immeuble', img = known && art(name);
+    if (!img) return facade0(ctx, b, x, y, w, h, o);
+    const W = w * (b.kind === 'tower' ? 1.08 : 1.2), s = cutout(name, Math.round(W * img.naturalHeight / img.naturalWidth));
+    const cx = x + w / 2 + (b.kind === 'immeuble' ? 4 : 0), by = y + h + 1.5;
+    cast(ctx, s, cx, by - 3, 0.2);
+    veil(ctx, cx - s.w / 2, by - s.h, cx + s.w / 2, by, () => stand(ctx, s, cx, by));
+    if (o.hot) { ctx.fillStyle = `rgba(255,124,134,${0.2 + (o.pulse || 0) * 0.35})`; ctx.beginPath(); ctx.ellipse(cx, by - 7, 9, 9, 0, 0, 7); ctx.fill(); }
+  };
+
+  window.PMHD = { K, U, art, gem, lamp, begin, later, flush, bank, floor, tuft, water, tree, bush, flower, sign, city, train, puff, rock, path, wall, person, facade, deco, plaza, prop, wheat, crop, lava, ice, grade, tilt, untilt, P3, hs, lighten, darken, at };
 })();

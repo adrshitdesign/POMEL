@@ -53,7 +53,7 @@
   /* ── les pièces ── */
   const ROOMS = {
     centre: {
-      place: 'Centre PokePom', host: 'Infirmière Pomme', look: { shirt: '#FFFFFF', hair: '#E86A8A', scarf: '#FF7C86', pants: '#F2B8C4' },
+      place: 'Centre PokePom', host: 'Infirmière Pomme', look: { g: 'f', shirt: '#FFFFFF', hair: '#E86A8A', scarf: '#FF7C86', pants: '#F2B8C4' },
       line: 'Bienvenue au Centre PokePom ! Ici, on soigne tes PokePoms et on range ton équipe.',
       draw(g, t, st) {
         wall(g, 58, '#F8E6E8', '#FF9FB0');
@@ -75,7 +75,7 @@
       },
     },
     itemShop: {
-      place: 'Boutique d’objets', host: 'Vendeur Kumquat', look: { shirt: '#2F8C9C', hair: '#4A3020', scarf: '#F5CF4A' },
+      place: 'Boutique d’objets', host: 'Vendeur Kumquat', look: { g: 'm', shirt: '#2F8C9C', hair: '#4A3020', scarf: '#F5CF4A' },
       line: 'Bonjour ! Un objet pour ton équipe ? Un seul objet par PokePom, mais tu peux l’échanger quand tu veux.',
       draw(g) {
         wall(g, 58, '#E4F0EA', '#9FD4C8');
@@ -96,7 +96,7 @@
       },
     },
     dojo: {
-      place: 'Dojo', host: 'Maître Yuzu', look: { shirt: '#F4EFE6', hair: '#D8D0C0', scarf: '#9A3A28', pants: '#2A2A3A' },
+      place: 'Dojo', host: 'Maître Yuzu', look: { g: 'm', shirt: '#F4EFE6', hair: '#D8D0C0', scarf: '#9A3A28', pants: '#2A2A3A' },
       line: 'Un disciple, un art. Choisis un PokePom de niveau 10 ou plus et je lui apprendrai une technique.',
       draw(g) {
         wall(g, 60, '#C8A070');
@@ -131,7 +131,7 @@
       },
     },
     league: {
-      place: 'Ligue PokePom', host: 'Huissière Bergamote', look: { shirt: '#6A4A9A', hair: '#D8D0C0', scarf: '#F5CF4A', pants: '#3A2A5A' },
+      place: 'Ligue PokePom', host: 'Huissière Bergamote', look: { g: 'f', shirt: '#6A4A9A', hair: '#D8D0C0', scarf: '#F5CF4A', pants: '#3A2A5A' },
       line: 'Seuls les dresseurs qui ont battu les sept arènes peuvent entrer dans la Ligue. Le Conseil t’attend.',
       draw(g) {
         wall(g, 58, '#4A3A78', '#F5CF4A');
@@ -145,7 +145,7 @@
       },
     },
     pension: {
-      place: 'Pension PokePom', host: 'Mamie Clémentine', look: { shirt: '#E8A23A', hair: '#E8E4DC', scarf: '#86D19A', pants: '#6A4A2A' },
+      place: 'Pension PokePom', host: 'Mamie Clémentine', look: { g: 'f', shirt: '#E8A23A', hair: '#E8E4DC', scarf: '#86D19A', pants: '#6A4A2A' },
       line: 'Je garde tes PokePoms pendant que tu te promènes. Deux PokePoms qui s’entendent bien… parfois, on trouve un œuf !',
       draw(g) {
         wall(g, 58, '#F2E4C8', '#E8A23A'); windowPane(g, 40, 12, 30, 22); windowPane(g, 250, 12, 30, 22);
@@ -159,7 +159,7 @@
       },
     },
     tower: {
-      place: 'Tour de combat', host: 'Arbitre Cédrat', look: { shirt: '#2A2C30', hair: '#4A3020', scarf: '#F5CF4A', pants: '#2A2C30' },
+      place: 'Tour de combat', host: 'Arbitre Cédrat', look: { g: 'm', shirt: '#2A2C30', hair: '#4A3020', scarf: '#F5CF4A', pants: '#2A2C30' },
       line: 'Des étages sans fin, des adversaires de plus en plus forts. Tous les cinq étages, un champion revient se venger.',
       draw(g) {
         wall(g, 54, '#2A2D33', '#F5CF4A');
@@ -171,7 +171,7 @@
       },
     },
     trades: {
-      place: 'Salle des échanges', host: 'Hôtesse Mandarine', look: { shirt: '#F28C5B', hair: '#2A2A3A', scarf: '#FFFFFF' },
+      place: 'Salle des échanges', host: 'Hôtesse Mandarine', look: { g: 'f', shirt: '#F28C5B', hair: '#2A2A3A', scarf: '#FFFFFF' },
       line: 'Échange tes PokePoms avec tes collègues ! Propose un échange, ils te répondent quand ils passent.',
       draw(g) {
         wall(g, 58, '#E4ECF8', '#5BB3D6'); windowPane(g, 30, 12, 30, 22); windowPane(g, 260, 12, 30, 22);
@@ -283,7 +283,7 @@
     drawAvatars(root);
     bindMenu(root, items, (it) => {
       if (it.say) return say(root, it.say);
-      if (it.id === 'heal') { st.heal = Date.now(); say(root, 'Un instant… Voilà ! Tes PokePoms sont en pleine forme. Reviens quand tu veux !'); return; }
+      if (it.id === 'heal') { st.heal = Date.now(); window.pmS4Heal(); pmSaveNow(); say(root, 'Un instant… Voilà ! Tes PokePoms sont en pleine forme. Reviens quand tu veux !'); return; }
       if (it.id === 'team') return pmGoTo('team');
       if (it.id === 'dex') return pmGoTo('collection');
       if (it.id === 'info') return pmGoTo('info');
@@ -377,7 +377,7 @@
   const TYPES = ['feu', 'eau', 'plante', 'electrique', 'air', 'ombre', 'lumiere', 'glace', 'metal'];
   const hash = (str) => { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
   function residents(mapId, h) {
-    const key = mapId + ':' + h.r0 + ',' + h.c0, k = hash(key), office = h.kind === 'immeuble';
+    const key = mapId + ':' + (h.k0 || h.r0 + ',' + h.c0), k = hash(key), office = h.kind === 'immeuble';
     const names = office ? OFFICE : FIRST, n = 1 + (k % 3 === 0 ? 1 : 0);
     const out = [];
     for (let i = 0; i < n; i++) {
@@ -589,7 +589,22 @@
     try { const M = pmGetActiveMapData(), z = M.zones[_pmMapPlayer.r] && M.zones[_pmMapPlayer.r][_pmMapPlayer.c]; if (z && ZONE_ARENA[z]) return ZONE_ARENA[z]; if (M.mapId === 'r3') return 'ville'; if (M.mapId === 'r4') return 'sable'; } catch (e) {}
     return 'herbe';
   }
-  function drawArena(cv, key) {
+  function drawArena(cv, key) { // fond peint dès que l'image est là ; dessin simple en attendant (et en graphismes légers)
+    arena0(cv, key);
+    let n = 0;
+    (function wait() {
+      const img = window.PMHD.art && PMHD.art('a_' + (ARENA[key] ? key : 'herbe'));
+      if (!img) { if (!window.PM_GFX_LITE && n++ < 60) setTimeout(wait, 100); return; }
+      const g = cv.getContext('2d'), W = cv.width / K, H = cv.height / K, sc = Math.max(W / img.naturalWidth, H / img.naturalHeight), w = img.naturalWidth * sc, h = img.naturalHeight * sc;
+      g.imageSmoothingQuality = 'high'; g.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+      (H > 200 ? [[246, 150, 52, 13], [80, 262, 66, 16]] : [[228, 92, 56, 13], [84, 156, 70, 16]]).forEach(([x, y, rx, ry]) => {
+        g.save(); g.translate(x, y); g.scale(1, ry / rx);
+        const gr = g.createRadialGradient(0, 0, 0, 0, 0, rx); gr.addColorStop(0, 'rgba(10,20,16,.42)'); gr.addColorStop(0.65, 'rgba(10,20,16,.24)'); gr.addColorStop(1, 'rgba(10,20,16,0)');
+        g.fillStyle = gr; g.beginPath(); g.arc(0, 0, rx, 0, 7); g.fill(); g.restore();
+      });
+    })();
+  }
+  function arena0(cv, key) {
     const A = ARENA[key] || ARENA.herbe, W = 320, H = window.matchMedia('(max-width: 600px)').matches ? 300 : 180;
     cv.width = W * K; cv.height = H * K; const g = cv.getContext('2d'); g.setTransform(K, 0, 0, K, 0, 0);
     const HZ = H > 200 ? 130 : 86; const sk = g.createLinearGradient(0, 0, 0, HZ); sk.addColorStop(0, A.sky[0]); sk.addColorStop(1, A.sky[1]); g.fillStyle = sk; g.fillRect(0, 0, W, HZ + 4);
@@ -693,11 +708,11 @@
     #page-pokepom .pm-ds-battle .pm-battle-field{position:relative;display:block!important;aspect-ratio:320/180;width:100%;max-width:760px;margin:0 auto;align-self:center;border:3px solid #2A2230;border-radius:18px;overflow:hidden;background:#BDE6FF;padding:0!important}
     .pm-ds-bg{position:absolute;inset:0;width:100%;height:100%;display:block}
     #page-pokepom .pm-ds-battle .pm-battle-side{position:absolute!important;background:none!important;border:0!important;box-shadow:none!important;padding:0!important;width:100%;height:100%;inset:0;pointer-events:none}
-    #page-pokepom .pm-ds-battle .pm-battle-side canvas{position:absolute;width:24%!important;height:auto!important;aspect-ratio:1;image-rendering:pixelated;filter:drop-shadow(0 3px 0 rgba(0,0,0,.15))}
+    #page-pokepom .pm-ds-battle .pm-battle-side canvas{position:absolute;width:24%!important;height:auto!important;aspect-ratio:1}
+    #page-pokepom .pm-ds-battle .pm-battle-side.active canvas{animation:pmDsBreath 2.8s ease-in-out infinite;transform-origin:50% 98%}#page-pokepom .pm-ds-battle .pm-ds-foe canvas{animation-delay:-1.1s}
+    @keyframes pmDsBreath{50%{transform:scale(1.012,.975)}}
     #page-pokepom .pm-ds-battle .pm-ds-foe canvas{left:59%;top:14%}
-    #page-pokepom .pm-ds-battle .pm-ds-me canvas{left:12%;top:47%;width:30%!important}
-    #page-pokepom .pm-ds-battle .pm-ds-foe :is(.pm-s4-burst){left:71%;top:30%}#page-pokepom .pm-ds-battle .pm-ds-me :is(.pm-s4-burst){left:27%;top:66%}
-    #page-pokepom .pm-ds-battle .pm-ds-foe .pm-s4-dmg{left:71%;top:12%}#page-pokepom .pm-ds-battle .pm-ds-me .pm-s4-dmg{left:27%;top:46%}
+    #page-pokepom .pm-ds-battle .pm-ds-me canvas{left:12%;top:auto;bottom:4%;width:30%!important}
     #page-pokepom .pm-ds-battle .pm-battle-info{text-align:left;position:absolute;pointer-events:auto;width:min(44%,300px);background:#FFFDF6;color:#2A2230;border:3px solid #2A2230;border-radius:14px;padding:8px 12px 8px;box-shadow:inset 0 0 0 2px #E9E2CF,0 4px 0 rgba(0,0,0,.3)}
     #page-pokepom .pm-ds-battle .pm-ds-foe .pm-battle-info{left:4%;top:6%}
     #page-pokepom .pm-ds-battle .pm-ds-me .pm-battle-info{right:4%;bottom:6%}
@@ -720,12 +735,11 @@
       #page-pokepom .pm-ds-battle .pm-battle-name{font-size:13px}#page-pokepom .pm-ds-battle .pm-battle-level,#page-pokepom .pm-ds-battle .pm-battle-hp-text{font-size:11px}
       #page-pokepom .pm-ds-battle .pm-battle-talent{display:none}
       #page-pokepom .pm-ds-battle .pm-ds-foe .pm-battle-info{left:3%;top:3%}#page-pokepom .pm-ds-battle .pm-ds-me .pm-battle-info{right:3%;bottom:3%}
-      #page-pokepom .pm-ds-battle .pm-ds-foe canvas{left:60%;top:20%;width:34%!important}#page-pokepom .pm-ds-battle .pm-ds-me canvas{left:5%;top:48%;width:40%!important}
-      #page-pokepom .pm-ds-battle .pm-ds-foe .pm-s4-burst{left:77%;top:34%}#page-pokepom .pm-ds-battle .pm-ds-me .pm-s4-burst{left:25%;top:64%}
+      #page-pokepom .pm-ds-battle .pm-ds-foe canvas{left:60%;top:20%;width:34%!important}#page-pokepom .pm-ds-battle .pm-ds-me canvas{left:5%;top:auto;bottom:9%;width:40%!important}
     }
     @keyframes pmDsBob{50%{transform:translateY(3px)}}
     @media (max-width:600px){.pm-int-line,.pm-ds-text{font-size:16px}.pm-int-place{font-size:12px;top:8px;left:8px}.pm-int-out{top:8px;right:8px;padding:6px 12px}}
-    @media (prefers-reduced-motion: reduce){.pm-int-talk i,.pm-ds-next{animation:none}}
+    @media (prefers-reduced-motion: reduce){.pm-int-talk i,.pm-ds-next{animation:none}#page-pokepom .pm-ds-battle .pm-battle-side canvas{animation:none!important}}
   `;
   document.head.appendChild(css);
 })();

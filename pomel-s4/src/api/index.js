@@ -22,6 +22,12 @@ async function demoImpl() {
     async signOut() { userId = null; clearInterval(bots); bots = null; try { localStorage.removeItem(SESSION_KEY); } catch {} },
     async linkS3(p) { return demoServer.linkS3(userId, p); },
     async changePassword(p) { return demoServer.changePassword(userId, p); },
+    // salon éphémère : ici, entre les onglets du navigateur
+    room(name, onMsg, onReady) {
+      if (typeof BroadcastChannel === 'undefined') return { send() {}, close() {} };
+      const ch = new BroadcastChannel('pomel-' + name); ch.onmessage = (e) => onMsg(e.data); setTimeout(() => onReady?.(), 0);
+      let open = true; return { send: (m) => { if (open) ch.postMessage(m); }, close: () => { open = false; ch.close(); } };
+    },
     async call(name, args) { await new Promise((r) => setTimeout(r, 60 + Math.random() * 90)); return demoServer.call(userId, name, args); },
   };
 }
@@ -80,6 +86,13 @@ async function supabaseImpl() {
       if (error) throw clean(error);
       return true;
     },
+    // salon éphémère entre joueurs (positions sur la carte PokePom) : rien n'est écrit dans la base
+    room(name, onMsg, onReady) {
+      let ok = false;
+      const ch = sb.channel('pomel-' + name, { config: { broadcast: { self: false, ack: false } } });
+      ch.on('broadcast', { event: 'm' }, (p) => onMsg(p.payload)).subscribe((s) => { ok = s === 'SUBSCRIBED'; if (ok) onReady?.(); });
+      return { send: (m) => { if (ok) ch.send({ type: 'broadcast', event: 'm', payload: m }); }, close: () => { setTimeout(() => sb.removeChannel(ch), 150); } };
+    },
     async call(name, args = {}) {
       const params = Object.fromEntries(Object.entries(args || {}).map(([k, v]) => ['p_' + k, v]));
       const { data, error } = await sb.rpc(name, params);
@@ -103,4 +116,5 @@ export const api = {
   linkS3: (p) => impl.linkS3(p),
   changePassword: (p) => impl.changePassword(p),
   call: (name, args) => impl.call(name, args),
+  room: (name, onMsg, onReady) => impl.room(name, onMsg, onReady),
 };

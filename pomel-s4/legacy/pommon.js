@@ -4272,6 +4272,29 @@ function pmCreateFighter(instance, statMultiplier = 1.0) {
   };
 }
 
+// ── Santé gardée d'un combat à l'autre (déc. 2026) ──
+// inst.hpr = part de vie restante (0 à 1 ; absent = pleine forme). Ligue, Tour, raids et PvP : équipe toujours au complet.
+function pmHpr(inst) { return !inst || inst.hpr == null ? 1 : Math.max(0, Math.min(1, +inst.hpr || 0)); }
+function pmTeamFighters(team) {
+  return team.map(inst => {
+    const f = pmCreateFighter(inst, 1.0), r = pmHpr(inst);
+    if (r < 1) { f.hp = r <= 0 ? 0 : Math.max(1, Math.round(f.maxHp * r)); f.ko = f.hp <= 0; }
+    return f;
+  });
+}
+function pmKeepHp(bs) {
+  if (!bs || !bs.keepHp || !bs.team) return;
+  bs.teamFighters.forEach((f, i) => {
+    const inst = bs.team[i]; if (!inst) return;
+    const r = f.ko ? 0 : Math.max(0, f.hp) / f.maxHp;
+    if (r >= 1) delete inst.hpr; else inst.hpr = Math.round(r * 1000) / 1000;
+  });
+}
+function pmHpLine(inst) {
+  const r = pmHpr(inst);
+  return `<div style="width:100%;height:5px;background:rgba(0,0,0,.35);border-radius:3px;overflow:hidden;margin:4px 0;"><div style="height:100%;width:${Math.round(r * 100)}%;background:${r > .5 ? '#86D19A' : r > .2 ? '#F5CF4A' : '#FF5A6A'};"></div></div>${r <= 0 ? '<div style="font-size:.72rem;color:#FF7C86;font-weight:700;">K.O.</div>' : ''}`;
+}
+
 // Applique les crans aux stats
 function pmApplyStages(fighter) {
   fighter.atk = Math.floor(fighter.baseAtk * PM_STAGE_MULT[fighter.stages.atk + 3]);
@@ -5042,6 +5065,8 @@ function pmGenerateWildEncounter() {
   // Niveau du sauvage : basé sur niveau moyen de l'équipe, ±1
   // R1 : plafond PM_R1_WILD_LEVEL_CAP (12)
   // R2 : plancher PM_R2_WILD_LEVEL_MIN (6), plafond PM_LEVEL_MAX (30)
+  const lvTeam = pmGetTeam(pmGetPlayer());
+  const avgLvl = lvTeam.length ? Math.floor(lvTeam.reduce((n, p) => n + p.level, 0) / lvTeam.length) : 1;
   let wildLvl;
   if (mapId === 'r2') {
     wildLvl = Math.max(PM_R2_WILD_LEVEL_MIN, Math.min(PM_LEVEL_MAX, avgLvl + (Math.floor(Math.random() * 5) - 2)));
@@ -7592,22 +7617,11 @@ function pmRenderCollection(page, player) {
         <div class="pm-collection-level">Non découvert</div>
       `;
       grid.appendChild(card);
-      // Dessiner le sprite puis appliquer le filtre silhouette
+      // Seulement la silhouette
       setTimeout(() => {
         const canvas = document.getElementById('pm-coll-unk-' + base.id);
         if (!canvas) return;
-        drawPokePom(canvas, base.id);
-        setTimeout(() => {
-          const ctx = canvas.getContext('2d');
-          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          const d = imgData.data;
-          for (let i = 0; i < d.length; i += 4) {
-            if (d[i + 3] > 0) { // pixel non transparent
-              d[i] = 0; d[i + 1] = 0; d[i + 2] = 0; // tout en noir
-            }
-          }
-          ctx.putImageData(imgData, 0, 0);
-        }, 50);
+        drawPokePomSilhouette(canvas, base.id); canvas.style.filter = 'brightness(0)'; // forme noire : ne montre jamais la créature
       }, 10);
     }
   });
@@ -7691,11 +7705,12 @@ function pmRenderWildBattle(page, player) {
     const slot = document.createElement('div');
     slot.className = 'pm-team-slot';
     slot.style.cursor = 'pointer';
-    slot.onclick = () => pmStartWildBattle(inst);
+    if (pmHpr(inst) > 0) slot.onclick = () => pmStartWildBattle(inst); else { slot.style.opacity = .45; slot.style.cursor = 'not-allowed'; }
     slot.innerHTML = `
       <canvas width="64" height="64" class="pm-sprite pm-sprite-lg" id="pm-pick-${i}"></canvas>
       <div style="font-weight:700;">${base.name}</div>
       <div style="font-size:.75rem; color:var(--muted); font-family:'Space Mono',monospace;">Niv ${inst.level}</div>
+      ${pmHpLine(inst)}
       <span class="pm-type-badge" style="background:${PM_TYPE_COLOR[base.type]};">${PM_TYPE_EMOJI[base.type]}</span>
     `;
     slots.appendChild(slot);
@@ -7709,10 +7724,11 @@ function pmStartWildBattle(firstInstance) {
   if (team.length === 0) return;
 
   // Créer fighters pour toute l'équipe
-  const teamFighters = team.map(inst => pmCreateFighter(inst, 1.0));
+  const teamFighters = pmTeamFighters(team);
+  if (!teamFighters.some(f => !f.ko)) { pmGoTo('home'); return; }
   // Placer le PokePom choisi en premier
   let firstIdx = team.findIndex(t => t.uid === firstInstance.uid);
-  if (firstIdx < 0) firstIdx = 0;
+  if (firstIdx < 0 || teamFighters[firstIdx].ko) firstIdx = teamFighters.findIndex(f => !f.ko);
 
   // L'encounter à utiliser dépend de la map courante (R1 → pmGenerateZoneEncounter, R2 → pmGenerateR2ZoneEncounter)
   const M = pmGetActiveMapData();
@@ -7724,6 +7740,7 @@ function pmStartWildBattle(firstInstance) {
 
   _pmBattleState = {
     mode: 'wild',
+    keepHp: true,
     wildInstance: wild,
     team: team,                      // instances joueur
     teamFighters: teamFighters,      // fighters correspondants
@@ -7842,11 +7859,12 @@ function pmRenderGymPick(page, player) {
     const slot = document.createElement('div');
     slot.className = 'pm-team-slot';
     slot.style.cursor = 'pointer';
-    slot.onclick = () => pmLaunchGymBattle(gym, inst);
+    if (pmHpr(inst) > 0) slot.onclick = () => pmLaunchGymBattle(gym, inst); else { slot.style.opacity = .45; slot.style.cursor = 'not-allowed'; }
     slot.innerHTML = `
       <canvas width="64" height="64" class="pm-sprite pm-sprite-lg" id="pm-gympick-${i}"></canvas>
       <div style="font-weight:700;">${base.name}</div>
       <div style="font-size:.75rem; color:var(--muted); font-family:'Space Mono',monospace;">Niv ${inst.level}</div>
+      ${pmHpLine(inst)}
       <span class="pm-type-badge" style="background:${PM_TYPE_COLOR[base.type]};">${PM_TYPE_EMOJI[base.type]}</span>
     `;
     slots.appendChild(slot);
@@ -7857,15 +7875,17 @@ function pmRenderGymPick(page, player) {
 function pmLaunchGymBattle(gym, firstInstance) {
   const player = pmGetPlayer();
   const team = pmGetTeam(player);
-  const teamFighters = team.map(inst => pmCreateFighter(inst, 1.0));
+  const teamFighters = pmTeamFighters(team);
+  if (!teamFighters.some(f => !f.ko)) { pmGoTo('home'); return; }
   let firstIdx = team.findIndex(t => t.uid === firstInstance.uid);
-  if (firstIdx < 0) firstIdx = 0;
+  if (firstIdx < 0 || teamFighters[firstIdx].ko) firstIdx = teamFighters.findIndex(f => !f.ko);
 
   const championInstance = pmGenerateGymChampion(gym);
   const championFighter = pmCreateFighter(championInstance, PM_GYM_BOOST);
 
   _pmBattleState = {
     mode: 'gym',
+    keepHp: true,
     gym: gym,
     team: team,
     teamFighters: teamFighters,

@@ -589,7 +589,7 @@
     return { deco, tracks };
   }
   function r3Data() {
-    if (!R3 && frozen('r3')) { const F = frozen('r3'), U = unpack(F); R3 = { grid: U.grid, zones: U.zones, deco: U.deco, lore: clone(F.lore), story: clone(F.story), tower: clone(F.tower), tracks: clone(F.tracks) }; MAPX.r3 = mapxFrom(F, U.deco); lateStory('r3', U.grid, U.zones, R3.story, U.deco); }
+    if (!R3 && frozen('r3')) { const F = frozen('r3'), U = unpack(F); R3 = { grid: U.grid, zones: U.zones, deco: U.deco, lore: clone(F.lore), story: clone(F.story), tower: clone(F.tower), tracks: clone(F.tracks) }; MAPX.r3 = mapxFrom(F, U.deco); openFronts(R3.grid, R3.zones, U.deco, MAPX.r3, R3.lore, R3.story); lateStory('r3', U.grid, U.zones, R3.story, U.deco); }
     if (!R3) seeded(3303, () => {
       buildR3();
       carvePocket(R3.grid, R3.zones, R3.deco, R3_W, R3_H, 'canal', 'quai_fantome', 24, 'fence', 'ghostgrass');
@@ -1236,6 +1236,49 @@
   };
   function unpack(F) { return { grid: decG(F.g), zones: dec2(F.z, F.zp), deco: dec2(F.d, F.dp) }; }
   function mapxFrom(F, deco) { return { deco, houses: clone(F.houses), buildings: clone(F.buildings), life: clone(F.life) }; }
+  // Aucune porte cachée : les bâtiments peints sont plus hauts que leur emprise. Au chargement (même résultat pour tous),
+  // on déplace une maison qui en masque une autre, puis on retire les arbres plantés devant une porte.
+  // h.k0 garde la position d'origine : les habitants et leurs quêtes ne changent pas.
+  const TALL = { centre: 0.91, combat: 1.03, dojo: 0.9, echanges: 0.99, gym: 1.04, house: 1.12, immeuble: 1.31, ligue: 0.91, pension: 1, shop: 0.96, tower: 1.75 };
+  const bRect = (b) => { const w = (b.c1 - b.c0) * 16, W = w * (b.kind === 'tower' ? 1.08 : 1.2), cx = b.c0 * 16 + w / 2 + (b.kind === 'immeuble' ? 4 : 0), y = b.r1 * 16 + 1.5; return [cx - W / 2, y - W * (TALL[b.kind] || 1), cx + W / 2, y]; };
+  const lap = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  function hides(b, z, max) { // z (un objet dessiné devant b) cache-t-il sa porte, le pas de la porte ou trop de façade ?
+    const R = bRect(b), [r, c] = b.door || [b.r1 - 1, (b.c0 + b.c1) >> 1];
+    return lap([c * 16 + 1, r * 16 - 6, c * 16 + 15, r * 16 + 16], z) > 12 || lap([c * 16 - 1, r * 16 + 8, c * 16 + 17, r * 16 + 30], z) > 60 || lap(R, z) > max * (R[2] - R[0]) * (R[3] - R[1]);
+  }
+  function openFronts(grid, zones, deco, X, lore, story) {
+    const H = grid.length, W = grid[0].length, all = () => [...X.houses, ...X.buildings], taken = new Set([...Object.keys(lore || {}), ...Object.keys(story || {})]);
+    ['trainers', 'hidden', 'walkers'].forEach((k) => ((X.life && X.life[k]) || []).forEach((q) => taken.add(q.r + ',' + q.c)));
+    const clash = (h) => all().some((o) => o !== h && ((o.r1 > h.r1 && hides(h, bRect(o), 0.12)) || (h.r1 > o.r1 && hides(o, bRect(h), 0.12))));
+    const TREES = new Set(['oak', 'pine', 'bigtree', 'snowpine', 'deadtree', 'platane']);
+    const isTree = (r, c) => grid[r][c] === 8 && (!deco[r][c] || TREES.has(deco[r][c]));
+    X.houses.forEach((h) => {
+      if (!clash(h)) return;
+      const hh = h.r1 - h.r0, w = h.c1 - h.c0, dc = h.door[1] - h.c0, old = [h.r0, h.c0], spots = [];
+      const free = (r, c) => {
+        let road = false;
+        for (let a = -2; a < hh + 2; a++) for (let b = -2; b < w + 2; b++) {
+          const rr = r + a, cc = c + b, edge = a < -1 || b < -1 || a > hh || b > w; if (rr < 1 || cc < 1 || rr >= H - 1 || cc >= W - 1) return false;
+          if (grid[rr][cc] === 7) road = true; if (edge) continue;
+          if (zones[rr][cc] || taken.has(rr + ',' + cc) || !([0, 1, 9].includes(grid[rr][cc]) || isTree(rr, cc)) || (deco[rr][cc] && !TREES.has(deco[rr][cc]))) return false;
+        }
+        return road;
+      };
+      for (let r = 2; r < H - 4; r++) for (let c = 2; c < W - w - 2; c++) spots.push([Math.hypot(r - old[0], c - old[1]), r, c]);
+      spots.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+      const put = (r, c) => Object.assign(h, { r0: r, r1: r + hh, c0: c, c1: c + w, door: [r + hh - 1, c + dc] });
+      const spot = spots.find(([d, r, c]) => { if (!free(r, c)) return false; put(r, c); const ok = !clash(h); put(old[0], old[1]); return ok; });
+      if (!spot) return;
+      for (let a = 0; a < hh; a++) for (let b = 0; b < w; b++) { grid[old[0] + a][old[1] + b] = 0; deco[old[0] + a][old[1] + b] = null; }
+      h.k0 = old.join(','); put(spot[1], spot[2]);
+      for (let a = 0; a < hh; a++) for (let b = 0; b < w; b++) { grid[h.r0 + a][h.c0 + b] = 8; deco[h.r0 + a][h.c0 + b] = 'bldg'; }
+      grid[h.door[0]][h.door[1]] = 30; grid[h.r1][h.door[1]] = 7; deco[h.r1][h.door[1]] = null;
+    });
+    all().forEach((b) => { for (let r = b.r1; r < Math.min(H - 1, b.r1 + 4); r++) for (let c = Math.max(1, b.c0 - 2); c < Math.min(W - 1, b.c1 + 2); c++) {
+      if (isTree(r, c) && hides(b, [c * 16 - 14, r * 16 - 38, c * 16 + 30, r * 16], 0.14)) { grid[r][c] = 0; deco[r][c] = null; }
+    } });
+    return X;
+  }
   // une seule fois par joueur et par version : remise à zéro des progrès liés aux positions
   function checkMapVersion(p) {
     const V = window.PM_MAPS && window.PM_MAPS.v; if (!V || !p) return;
@@ -1249,7 +1292,7 @@
 
   pmBuildMap = function () {
     const F = frozen('r1');
-    if (F) { const U = unpack(F); _pmMapGrid = U.grid; _pmMapZoneGrid = U.zones; _pmLoreR1 = clone(F.lore); STORY_DICT.r1 = clone(F.story); if (F.entry) DG_ENTRY.r1 = clone(F.entry); MAPX.r1 = mapxFrom(F, U.deco); lateStory('r1', U.grid, U.zones, STORY_DICT.r1, U.deco); return; }
+    if (F) { const U = unpack(F); _pmMapGrid = U.grid; _pmMapZoneGrid = U.zones; _pmLoreR1 = clone(F.lore); STORY_DICT.r1 = clone(F.story); if (F.entry) DG_ENTRY.r1 = clone(F.entry); MAPX.r1 = mapxFrom(F, U.deco); openFronts(_pmMapGrid, _pmMapZoneGrid, U.deco, MAPX.r1, _pmLoreR1, STORY_DICT.r1); lateStory('r1', U.grid, U.zones, STORY_DICT.r1, U.deco); return; }
     seeded(1101, () => {
       _buildR1();
       const W = PM_MAP_FULL_W, H = PM_MAP_FULL_H, cx = Math.floor(W / 2), cy = Math.floor(H / 2);
@@ -1273,7 +1316,7 @@
   };
   pmBuildMapR2 = function () {
     const F = frozen('r2');
-    if (F) { const U = unpack(F); _pmMapR2Grid = U.grid; _pmMapR2ZoneGrid = U.zones; _pmLoreR2 = clone(F.lore); STORY_DICT.r2 = clone(F.story); if (F.entry) DG_ENTRY.r2 = clone(F.entry); MAPX.r2 = mapxFrom(F, U.deco); lateStory('r2', U.grid, U.zones, STORY_DICT.r2, U.deco); return; }
+    if (F) { const U = unpack(F); _pmMapR2Grid = U.grid; _pmMapR2ZoneGrid = U.zones; _pmLoreR2 = clone(F.lore); STORY_DICT.r2 = clone(F.story); if (F.entry) DG_ENTRY.r2 = clone(F.entry); MAPX.r2 = mapxFrom(F, U.deco); openFronts(_pmMapR2Grid, _pmMapR2ZoneGrid, U.deco, MAPX.r2, _pmLoreR2, STORY_DICT.r2); lateStory('r2', U.grid, U.zones, STORY_DICT.r2, U.deco); return; }
     seeded(2202, buildR2v2);
   };
   function buildR2v2() {
@@ -1340,19 +1383,22 @@
     const player = pmGetPlayer();
     const team = pmGetTeam(player);
     if (!team.length) return;
-    const teamFighters = team.map((inst) => pmCreateFighter(inst, 1.0));
+    const keepHp = step.kind !== 'raid' && step.kind !== 'tower'; // raid et Tour : équipe toujours au complet
+    const teamFighters = keepHp ? pmTeamFighters(team) : team.map((inst) => pmCreateFighter(inst, 1.0));
+    const first0 = teamFighters.findIndex((f) => !f.ko);
+    if (first0 < 0) { pmGoTo('home'); return; }
     step.team.forEach(([id]) => markSeen(id));
     const queue = step.team.map(([id, lvl]) => pmCreateFighter(pmCreatePokePomInstance(id, lvl), step.kind === 'boss' ? 1.15 : 1.05));
     const first = queue.shift();
     if (step.kind === 'raid') { first.hp = first.maxHp = RAID_HP; }
     _pmBattleState = {
-      mode: 'story', step, trainerName, oppQueue: queue, oppTotal: step.team.length,
-      team, teamFighters, currentTeamIdx: 0, playerInstance: team[0], playerFighter: teamFighters[0], opponentFighter: first,
-      log: [`${trainerName} te défie !`, `${trainerName} envoie ${first.name} (Niv ${first.level}).`, `Tu envoies ${teamFighters[0].name} !`],
+      mode: 'story', keepHp, step, trainerName, oppQueue: queue, oppTotal: step.team.length,
+      team, teamFighters, currentTeamIdx: first0, playerInstance: team[first0], playerFighter: teamFighters[first0], opponentFighter: first,
+      log: [`${trainerName} te défie !`, `${trainerName} envoie ${first.name} (Niv ${first.level}).`, `Tu envoies ${teamFighters[first0].name} !`],
       turn: 0, playerSide: { traps: 0 }, opponentSide: { traps: 0 }, finished: false, ended: false,
     };
-    pmApplyTalentOnSwitchIn(teamFighters[0], first).forEach((ev) => _pmBattleState.log.push(pmEventToText(ev)));
-    pmApplyTalentOnSwitchIn(first, teamFighters[0]).forEach((ev) => _pmBattleState.log.push(pmEventToText(ev)));
+    pmApplyTalentOnSwitchIn(teamFighters[first0], first).forEach((ev) => _pmBattleState.log.push(pmEventToText(ev)));
+    pmApplyTalentOnSwitchIn(first, teamFighters[first0]).forEach((ev) => _pmBattleState.log.push(pmEventToText(ev)));
     pmStopMap();
     _pmView = 'battle';
     pmRenderPage();
@@ -1384,7 +1430,7 @@
     } else if (p.ko) {
       const hasOther = bs.teamFighters && bs.teamFighters.some((f, i) => !f.ko && i !== bs.currentTeamIdx);
       if (hasOther) { bs.forcedSwitch = true; return; }
-      bs.log.push('<strong>Toute ton équipe est K.O.</strong> Soigne-toi au Centre et retente ta chance.');
+      bs.log.push('<strong>Toute ton équipe est K.O.</strong> On te ramène au Centre PokePom.');
       bs.ended = true;
     }
   };
@@ -1393,6 +1439,7 @@
     const bs = _pmBattleState;
     const r = _hbeS4.apply(this, arguments);
     try {
+      pmKeepHp(bs); if (bs && bs.ended && bs.keepHp) { pmSavePlayer(pmGetPlayer()); pmSaveNow(); }
       if (bs && bs.mode === 'wild' && bs.opponentFighter && bs.opponentFighter.ko && !bs._chalWin) { bs._chalWin = true; bumpChallenge('win', 1); }
       if (bs && bs.mode === 'story' && bs.step) {
         if (bs.step.kind === 'raid' && bs.ended) raidSend(bs);
@@ -1419,7 +1466,7 @@
     const tr = kind === 'trainer';
     return bs.won
       ? `<div class="pm-result-screen"><div class="pm-result-title win">Victoire !</div><div>${bs.trainerName} est battu.${tr ? ` +${trainerPrize(bs.step)} Pomels` : ''}</div><button class="btn-primary" onclick="pmS4StoryWin()">${tr ? 'Retour à la carte' : 'Continuer l’histoire'}</button></div>`
-      : `<div class="pm-result-screen"><div class="pm-result-title lose">Défaite…</div><div>Ton équipe a besoin de repos. Tu pourras retenter quand tu veux.</div><button class="btn-primary" onclick="pmGoTo('home')">Retour à la carte</button></div>`;
+      : `<div class="pm-result-screen"><div class="pm-result-title lose">Défaite…</div><div>Ton équipe a besoin de repos : on te ramène au Centre PokePom.</div><button class="btn-primary" onclick="pmGoTo('home')">Retour à la carte</button></div>`;
   };
   const trainerPrize = (step) => ({ r1: 150, r2: 250, r3: 350, r4: 450, dg_grotte: 250, dg_mines: 350 }[step.mapId] || 150);
   window.pmS4StoryWin = function () {
@@ -1449,7 +1496,7 @@
   const _renderBattle = pmRenderBattle;
   pmRenderBattle = function (page, player) {
     _renderBattle(page, player);
-    try { playBattleAnims(); } catch (e) {}
+    try { pmKeepHp(_pmBattleState); netBusy(); } catch (e) {}
     const bs = _pmBattleState;
     if (bs && bs.mode === 'story') {
       const t = page.querySelector('.pm-title');
@@ -1590,6 +1637,17 @@
 
   function r3Tile(ctx, x, y, cell, d, zone, r, c, t, lights) {
     const T = 16, R = (a, b, w, h, col) => { ctx.fillStyle = col; ctx.fillRect(x + a, y + b, w, h); };
+    if (HDON(ctx) && PMHD.city) { // version peinte des quartiers
+      const M = CUR_M, D = MAPX.r3 && MAPX.r3.deco, g = (a, b) => (M && M.grid[a] ? M.grid[a][b] : -1), q = (a, b) => (D && D[a] ? D[a][b] : null) || '';
+      const wet = (a, b) => g(a, b) === 6 || q(a, b) === 'bridge' || q(a, b) === 'pond', same = d === 'skulls' ? (a, b) => q(a, b) === 'skulls' : wet;
+      const e = { n: same(r - 1, c), s: same(r + 1, c), w: same(r, c - 1), o: same(r, c + 1) };
+      const lawn = (a, b) => { const z = M && M.zones[a] && M.zones[a][b], o = q(a, b); return (z === 'serres' || z === 'canal') && g(a, b) !== 7 && g(a, b) !== 6 && !/^(quai|lamp|bridge|pond)/.test(o); };
+      e.g = [lawn(r - 1, c), lawn(r, c + 1), lawn(r + 1, c), lawn(r, c - 1)];
+      let k = -1; // objet large : dessiné une seule fois, par sa première case visible
+      const run = (w) => { let n = 0; while (n < w && q(r, c - n - 1).slice(0, 4) === d.slice(0, 4) && !q(r, c - n).endsWith('L')) n++; return n; };
+      if (d && (d.startsWith('wagon') || d.startsWith('boat'))) { const n = run(4); if (n === 0 || c === _pmMapViewX) k = n; }
+      if (PMHD.city(ctx, x, y, cell, d, zone, r, c, t, e, k, lights)) return;
+    }
     const Z = zone ? R3_ZONES[zone] : null;
     // ── Sol de base, propre à chaque quartier
     const floor = () => {
@@ -1681,12 +1739,13 @@
     R3.tracks.forEach((tr, i) => {
       const period = 16000 + i * 7000, ph = ((t + i * 5000) % period) / period;
       if (ph > 0.45) return;
-      const span = tr.c1 - tr.c0, L = 7;
+      const span = tr.c1 - tr.c0, L = HDON(ctx) ? 10 : 7;
       let head = tr.c0 - L + (ph / 0.45) * (span + L);
       if (tr.dir < 0) head = tr.c1 - (ph / 0.45) * (span + L);
       const sx = (tr.c0 - _pmMapViewX) * T, ex = (tr.c1 - _pmMapViewX) * T, sy = (tr.r - _pmMapViewY) * T;
-      ctx.save(); ctx.beginPath(); ctx.rect(sx, sy - 6, ex - sx, T + 6); ctx.clip();
+      ctx.save(); ctx.beginPath(); ctx.rect(sx, sy - 9, ex - sx, T + 9); ctx.clip();
       const x0 = (head - _pmMapViewX) * T;
+      if (HDON(ctx) && PMHD.train(ctx, x0, sy)) { ctx.restore(); return; }
       for (let k = 0; k < 3; k++) {
         const vx = x0 + k * 37;
         ctx.fillStyle = '#D9D4C7'; ctx.fillRect(vx, sy - 3, 35, 16);
@@ -1702,6 +1761,7 @@
 
   // Fumées des cheminées (au-dessus des tuiles)
   function r3Smoke(ctx, x, y, t, c) {
+    if (HDON(ctx)) { PMHD.puff(ctx, x, y, t, c); return; }
     for (let i = 0; i < 3; i++) {
       const k = ((t / 1600 + i / 3 + c * 0.17) % 1);
       ctx.fillStyle = `rgba(220,220,225,${0.55 * (1 - k)})`;
@@ -1748,6 +1808,8 @@
   const PROP3D = new Set(['cliff', 'rockwall', 'edelweiss', 'boulder', 'cairn', 'sunflower', 'haystack', 'stalag', 'mushroom', 'log', 'basalt', 'icecrystal', 'orerock', 'cart', 'beam', 'sunbloom', 'column', 'ruin', 'reeds2']);
   const SWAY3D = new Set(['sunflower', 'sunbloom', 'reeds2', 'edelweiss']);
   window.pmDecoAt = (mapId, r, c) => { const X = MAPX[mapId] || (mapId === 'r3' && R3 ? R3 : null) || (mapId === 'r4' && R4 ? R4 : null); return X && X.deco && X.deco[r] ? X.deco[r][c] : null; };
+  // quel personnage peint pour ce nom (voir « Personnages peints » dans pommon-hd.js)
+  const whoIs = (n) => !n ? null : /^Professeure/.test(n) ? 'prof' : /Odile|Inès|Malika|Clara|Nadia|Léa|Zoé|Josy|Kenza|Romane|Lou\b|Ilse|Mireille|Clémentine|Véga|Consultante|Associée|Héritière|Contremaîtresse|Pêcheuse|Présidente|Satsuma/.test(n) ? 'f' : 'm';
   const HDON = (ctx) => !!(window.PMHD && ctx.canvas && +ctx.canvas.dataset.k > 1);
   // sol sous un PNJ : se raccorde au chemin voisin, sinon herbe de la zone (plus de carré de sable isolé)
   function groundUnder(ctx, M, x, y, mr, mc, onRoad) {
@@ -1794,7 +1856,7 @@
       // Grotte du Crépuscule
       case 'cavemoss': tufts('#9A86C8', '#5E4E86'); return;
       case 'stalag': ctx.fillStyle = '#6E6A7A'; ctx.beginPath(); ctx.moveTo(x + 3, y + 16); ctx.lineTo(x + 7, y + 2); ctx.lineTo(x + 11, y + 16); ctx.fill(); R(9, 9, 4, 7, '#5A5666'); return;
-      case 'crystal': { const k = 0.5 + Math.sin(t / 300 + c) * 0.5; R(6, 4, 4, 10, '#9DB6FF'); R(3, 8, 3, 6, '#C79BFF'); R(10, 7, 3, 7, '#C79BFF'); R(7, 5, 1, 4, '#FFFFFF'); glow(24 + k * 6, 'rgba(180,160,255,'); return; }
+      case 'crystal': { const k = 0.5 + Math.sin(t / 300 + c) * 0.5; if (HDON(ctx) && PMHD.gem(ctx, x, y, k)) { glow(16, 'rgba(199,155,255,'); return; } R(6, 4, 4, 10, '#9DB6FF'); R(3, 8, 3, 6, '#C79BFF'); R(10, 7, 3, 7, '#C79BFF'); R(7, 5, 1, 4, '#FFFFFF'); glow(24 + k * 6, 'rgba(180,160,255,'); return; }
       case 'cavepool': wave('#2A2A44', '#4A4A7A'); return;
       case 'rockwall': R(0, 0, T, T, '#3E3B46'); R(0, 0, T, 2, '#5A5664'); R(4, 6, 6, 3, '#4A4654'); return;
       // Bois d'Aelmoria
@@ -1858,6 +1920,7 @@
       case 'bench': case 'bed': case 'stall': if (HDON(ctx)) { PMHD.plaza(ctx, x, y, r, c); PMHD.prop(ctx, x, y, d, t, c); return; } R(2, 4, 12, 8, d === 'bed' ? '#5E9C42' : '#8A6A42'); return;
       case 'pond2': wave('#3E8AC8', '#8FC8F0'); return;
       case 'streetlamp': if (HDON(ctx)) {
+        if (PMHD.lamp(ctx, x, y, isNight())) { lights.push([x + 8, y - 7, 32, 'rgba(255,224,138,']); return; }
         PMHD.at(ctx, x, y, (g) => {
           g.fillStyle = 'rgba(10,30,20,.25)'; g.beginPath(); g.ellipse(25, 38, 9, 2.6, -0.1, 0, 7); g.fill();
           const pg = g.createLinearGradient(17, 0, 23, 0); pg.addColorStop(0, '#4A5A66'); pg.addColorStop(1, '#232D35'); g.fillStyle = pg; g.fillRect(18, -6, 4.5, 44);
@@ -2005,7 +2068,24 @@
     if (here === 'r3') return nearestCell(M, [17]);
     return nearestCell(M, want === 'r1' ? [11] : want === 'r4' ? [34] : [16]);
   }
-  let G_KEY = '', G_TGT = null;
+  let G_KEY = '', G_TGT = null, G_CENTRE = false;
+  // Sous l'objectif : la vie de l'équipe (touche : la flèche mène au Centre) et le nombre de joueurs présents
+  function chips(wrap) {
+    let el = wrap.querySelector('.pm-s4-chips');
+    if (!el) {
+      wrap.insertAdjacentHTML('beforeend', '<div class="pm-s4-chips"><button type="button" class="pm-s4-team"></button><span class="pm-s4-here"></span></div>'); el = wrap.querySelector('.pm-s4-chips');
+      el.firstElementChild.addEventListener('click', () => { G_CENTRE = !G_CENTRE; G_KEY = ''; });
+    }
+    const bar = wrap.querySelector('.pm-s4-obj'), top = bar.hidden ? 8 : bar.offsetTop + bar.offsetHeight + 6;
+    if (el.dataset.top !== String(top)) { el.dataset.top = top; el.style.top = top + 'px'; }
+    const team = pmGetTeam(pmGetPlayer()), rs = team.map(pmHpr), low = rs.length && rs.reduce((a, b) => a + b, 0) / rs.length < 0.4;
+    if (G_CENTRE && rs.every((r) => r >= 1)) { G_CENTRE = false; G_KEY = ''; }
+    const key = rs.join() + G_CENTRE + PEERS.size; if (el.dataset.k === key) return; el.dataset.k = key;
+    const b = el.firstElementChild, n = PEERS.size;
+    b.classList.toggle('low', !!low); b.setAttribute('aria-label', 'Vie de l’équipe : montrer le Centre PokePom');
+    b.innerHTML = rs.map((r) => `<i><u style="width:${Math.round(r * 100)}%;background:${r > 0.5 ? '#86D19A' : r > 0.2 ? '#F5CF4A' : '#FF5A6A'}"></u></i>`).join('') + (G_CENTRE ? '<em>→ Centre</em>' : low ? '<em>À soigner</em>' : '');
+    el.lastElementChild.hidden = !n; el.lastElementChild.textContent = n > 1 ? `${n} joueurs ici` : '1 joueur ici';
+  }
   function guide(M) {
     const wrap = document.querySelector('.pm-mapwrap'); if (!wrap) return;
     let bar = wrap.querySelector('.pm-s4-obj'), arrow = wrap.querySelector('.pm-s4-arrow');
@@ -2018,7 +2098,7 @@
     }
     const key = [M.mapId, step && step.id, step && step.kind === 'capture' ? story().counts.capture || 0 : 0, _pmMapPlayer.r, _pmMapPlayer.c].join();
     if (key !== G_KEY) {
-      G_KEY = key; G_TGT = show ? guideTarget(M, step) : null;
+      G_KEY = key; G_TGT = G_CENTRE ? nearestCell(M, [5]) : show ? guideTarget(M, step) : null;
       const want = show && stepMap(step), away = want && want !== M.mapId && !DUNGEONS[M.mapId];
       const txt = show ? step.goal + stepProgress(step) + (away ? ` → ${REGION[want]}` : '') : '';
       const sp = bar.querySelector('span'); if (sp.textContent !== txt) sp.textContent = txt;
@@ -2028,6 +2108,7 @@
       if (panel && panel.dataset.step !== String(step ? step.id : '')) panel.outerHTML = storyPanel();
     }
     // flèche au bord de l'écran quand la cible n'est pas visible
+    chips(wrap);
     if (!G_TGT) { arrow.hidden = true; return; }
     const cv = _pmMapCanvas, kk = +cv.dataset.k || 1, T = PM_TILE, cam = window.PM_CAM || { ox: 0, oy: 0 };
     const fx = ((G_TGT[1] + 0.5 - _pmMapViewX) * T - cam.ox) / (cv.width / kk), fy = ((G_TGT[0] + 0.5 - _pmMapViewY) * T - cam.oy) / (cv.height / kk);
@@ -2349,10 +2430,26 @@
       }
     }
   }
+  // Objets au sol (moins nombreux depuis le 23 déc.) : par carte, un objet et trois petites bourses, une seule fois ;
+  // quatre buissons de baies qui soignent l'équipe et repoussent chaque jour (12 par jour au plus). Donjons : des baies seulement.
+  function berries() { const st = s4(), d = new Date().toLocaleDateString('fr-CA'); if (!st.berries || st.berries.day !== d) st.berries = { day: d, got: [] }; st.berries.got = st.berries.got || []; return st.berries; }
+  function hiddenKind(M, X, h) {
+    const i = X.life.hidden.indexOf(h), k = h.r + ',' + h.c;
+    if (DUNGEONS[M.mapId] || (i > 3 && i < 8)) { const B = berries(); return B.got.length < 12 && !B.got.includes(M.mapId + ':' + k) ? 'baie' : null; }
+    return i > 3 || found(M.mapId).has(k) ? null : i === 0 ? 'objet' : 'bourse';
+  }
   function checkHidden(M) {
     const X = MAPX[M.mapId]; if (!X || !X.life) return;
     const h = X.life.hidden.find((o) => o.r === _pmMapPlayer.r && o.c === _pmMapPlayer.c);
-    if (!h || found(M.mapId).has(h.r + ',' + h.c)) return;
+    const kind = h && hiddenKind(M, X, h); if (!kind) return;
+    if (kind === 'baie') {
+      const B = berries(), k = M.mapId + ':' + h.r + ',' + h.c;
+      B.got.push(k); sfx('item'); bumpChallenge('hidden', 1);
+      const hurt = pmGetTeam(pmGetPlayer()).some((i) => pmHpr(i) < 1);
+      window.pmS4Heal(0.35);
+      toast(hurt ? 'Des baies de pomelo ! Ton équipe récupère un tiers de sa vie.' : 'Des baies de pomelo ! Ton équipe se régale, elle est déjà en pleine forme.');
+      return;
+    }
     const st = s4(); st.found = st.found || {}; (st.found[M.mapId] = st.found[M.mapId] || []).push(h.r + ',' + h.c);
     sfx('item'); bumpChallenge('hidden', 1);
     const p = pmGetPlayer();
@@ -2363,7 +2460,7 @@
       pmSavePlayer(p);
       say('Objet trouvé', [`Tu fouilles l’herbe… et tu trouves ${it.emoji} <b>${it.name}</b> ! ${it.desc}`]);
     } else {
-      const amount = 80 + Math.floor(Math.random() * 5) * 30;
+      const amount = 20 + Math.floor(Math.random() * 5) * 10;
       pmSavePlayer(p);
       reward(amount, 'Objet trouvé');
       toast(`Tu trouves une bourse oubliée dans l’herbe : +${amount} Pomels`);
@@ -2390,13 +2487,66 @@
     if (facing !== 0) { ctx.fillRect(x + 6 + (facing === 2 ? -1 : facing === 3 ? 1 : 0), y + 4, 1, 1); ctx.fillRect(x + 9 + (facing === 2 ? -1 : facing === 3 ? 1 : 0), y + 4, 1, 1); }
     ctx.fillStyle = '#3A3A48'; ctx.fillRect(x + 5, y + 13, 2, 3); ctx.fillRect(x + 9, y + 13, 2, 3);
   }
+  function drawBerries(ctx, x, y) {
+    ctx.fillStyle = 'rgba(10,30,20,.28)'; ctx.beginPath(); ctx.ellipse(x + 8.6, y + 13.4, 5.6, 1.8, 0, 0, 7); ctx.fill();
+    [[5.4, 10.6], [10.8, 10.4], [8, 7.6], [8.2, 11.4]].forEach(([a, b]) => { ctx.fillStyle = '#2F7A44'; ctx.beginPath(); ctx.arc(x + a, y + b, 3.3, 0, 7); ctx.fill(); ctx.fillStyle = '#4FA85C'; ctx.beginPath(); ctx.arc(x + a - 0.7, y + b - 0.8, 2.2, 0, 7); ctx.fill(); });
+    [[5, 9.6], [8.6, 7], [11.4, 10], [8, 11.6]].forEach(([a, b]) => { ctx.fillStyle = '#C9334A'; ctx.beginPath(); ctx.arc(x + a, y + b, 1.6, 0, 7); ctx.fill(); ctx.fillStyle = '#FFB3BC'; ctx.beginPath(); ctx.arc(x + a - 0.5, y + b - 0.6, 0.55, 0, 7); ctx.fill(); });
+  }
+
+  /* ── Les autres joueurs sur la même carte (déc. 2026) ──
+     Chacun annonce sa case (window.PM_NET, posé par pages/pokepom.js). Rien n'est enregistré, et rien de tout cela n'influe sur la partie. */
+  const PEERS = new Map(), NET = { map: null, ch: null, last: '', at: 0, beat: 0 };
+  function netMsg(m) {
+    if (!m || typeof m.id !== 'string' || m.id === window.PM_NET.id) return;
+    if (m.bye) { PEERS.delete(m.id); return; }
+    const M = pmGetActiveMapData(), r = m.r | 0, c = m.c | 0, now = Date.now();
+    if (m.map !== NET.map || r < 0 || c < 0 || r >= M.H || c >= M.W) return;
+    let o = PEERS.get(m.id);
+    if (!o) { if (PEERS.size >= 40) return; o = { r, c, pr: r, pc: c, at: 0 }; PEERS.set(m.id, o); }
+    if (o.r !== r || o.c !== c) { const near = Math.abs(o.r - r) + Math.abs(o.c - c) <= 3; o.pr = near ? o.r : r; o.pc = near ? o.c : c; o.r = r; o.c = c; o.at = now; }
+    o.n = String(m.n || 'Joueur').slice(0, 20); o.f = [0, 1, 2, 3].includes(m.f) ? m.f : 1; o.busy = !!m.b; o.seen = now;
+    o.av = PM_AVATARS.find((a) => a.id === m.av) || PM_AVATARS[0];
+    if (m.hi) { NET.beat = 0; }
+  }
+  const netSend = (x) => { if (NET.ch) NET.ch.send(Object.assign({ id: window.PM_NET.id, n: window.PM_NET.name, map: NET.map, r: _pmMapPlayer.r, c: _pmMapPlayer.c, f: window.PM_FACE == null ? 1 : window.PM_FACE, av: _pmMapAvatar }, x)); };
+  function netLeave() { if (NET.ch) { try { netSend({ bye: 1 }); } catch (e) {} NET.ch.close(); } NET.ch = null; NET.map = null; PEERS.clear(); }
+  window.pmS4NetLeave = netLeave;
+  function netTick(M) {
+    if (!window.PM_NET || !_pmMapPlayer) return;
+    if (NET.map !== M.mapId) { netLeave(); NET.map = M.mapId; NET.ch = window.PM_NET.join(M.mapId, netMsg, () => netSend({ hi: 1 })); NET.last = ''; }
+    const now = Date.now(), key = _pmMapPlayer.r + ',' + _pmMapPlayer.c + ',' + window.PM_FACE + ',' + _pmMapAvatar;
+    if ((key !== NET.last && now - NET.at > 300) || now - NET.beat > 12000) { NET.last = key; NET.at = NET.beat = now; netSend(); }
+    for (const [id, o] of PEERS) if (now - o.seen > 40000) PEERS.delete(id);
+  }
+  function netBusy() { if (NET.ch && Date.now() - NET.at > 5000) { NET.at = Date.now(); netSend({ b: 1 }); } }
+  function drawPeers(ctx, T, cols, rows) {
+    if (!HDON(ctx)) return;
+    const now = Date.now();
+    for (const o of PEERS.values()) {
+      const k = Math.min(1, (now - o.at) / 320), mv = k < 1 && (o.pr !== o.r || o.pc !== o.c);
+      const x = (o.pc + (o.c - o.pc) * k - _pmMapViewX) * T, y = (o.pr + (o.r - o.pr) * k - _pmMapViewY) * T;
+      if (x < -T * 2 || y < -T || x > (cols + 1) * T || y > (rows + 1) * T) continue;
+      PMHD.later(y + 1.2, () => {
+        if (o.busy) ctx.globalAlpha = 0.6;
+        PMHD.person(ctx, x, y, { shirt: o.av.body, hair: o.av.hair, skin: o.av.skin, cap: '#9DB6FF', bag: '#F5CF4A', scarf: '#F6EBD3' }, o.f, mv ? 1 + ((o.r + o.c) % 2) : 0, 0);
+        ctx.globalAlpha = 1;
+        const txt = (o.busy ? '⚔ ' : '') + o.n;
+        ctx.font = '700 5.4px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const w = ctx.measureText(txt).width + 6;
+        ctx.fillStyle = 'rgba(13,23,18,.78)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x + 8 - w / 2, y - 17, w, 8, 4) : ctx.rect(x + 8 - w / 2, y - 17, w, 8); ctx.fill();
+        ctx.fillStyle = '#F4EFE6'; ctx.fillText(txt, x + 8, y - 12.7); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      });
+    }
+  }
   function drawLife(ctx, M, X, T, t, cols, rows) {
+    drawPeers(ctx, T, cols, rows);
     if (!X.life) return;
     stepWalkers(X, M, t);
     const won = beaten(M.mapId), got = found(M.mapId);
     // éclats discrets au-dessus des objets cachés
     for (const h of X.life.hidden) {
-      if (got.has(h.r + ',' + h.c)) continue;
+      const hk = hiddenKind(M, X, h); if (!hk) continue;
+      if (hk === 'baie') { const x = (h.c - _pmMapViewX) * T, y = (h.r - _pmMapViewY) * T; if (x > -T && y > -T && x < cols * T && y < rows * T && HDON(ctx)) drawBerries(ctx, x, y); continue; }
       if (Math.floor(t / 250 + h.r * 7 + h.c) % 22 !== 0) continue;
       const x = (h.c - _pmMapViewX) * T, y = (h.r - _pmMapViewY) * T;
       ctx.fillStyle = '#FFFFFF'; ctx.fillRect(x + 7, y + 3, 2, 6); ctx.fillRect(x + 5, y + 5, 6, 2);
@@ -2413,7 +2563,7 @@
       const x = (cc0 - _pmMapViewX) * T, y = (rr0 - _pmMapViewY) * T;
       if (x < -T || y < -T || x > cols * T || y > rows * T) continue;
       const drawTr = () => {
-      if (HDON(ctx)) PMHD.person(ctx, x, y, { shirt: tr.look[0], hair: tr.look[1] }, tr.dir, km < 1 ? 1 + ((tr.r + tr.c) % 2) : 0, 0);
+      if (HDON(ctx)) PMHD.person(ctx, x, y, { shirt: tr.look[0], hair: tr.look[1], g: whoIs(tr.name) }, tr.dir, km < 1 ? 1 + ((tr.r + tr.c) % 2) : 0, 0);
       else drawPerson(ctx, x, y, tr.look, tr.dir);
       if (!won.has(tr.id) && tr.alert && t - tr.alert < 1500) {
         const pop = Math.min(1, (t - tr.alert) / 140), bx = x + 8, by = y - 13 - pop * 3;
@@ -2482,6 +2632,29 @@
     if (SND.mode === mode) return;
     SND.mode = mode; SND.step = 0; SND.next = SND.ctx.currentTime + 0.08;
   }
+  // Sons des attaques : souffle filtré qui glisse d'une fréquence à l'autre, ou suite de notes
+  function sweep(t, dur, vol, f0, f1, q) {
+    const c = SND.ctx, b = c.createBuffer(1, Math.floor(c.sampleRate * dur), c.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = b; f.type = 'bandpass'; f.Q.value = q || 1; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + dur * 0.35); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(f); f.connect(g); g.connect(SND.master); s.start(t);
+  }
+  const notes = (t, list, gap, len, type, vol) => list.forEach((n, i) => tone(NOTE(n), t + i * gap, len, type, vol));
+  const FXS = {
+    fire: (t) => { sweep(t, 0.6, 0.4, 300, 900, 0.7); sweep(t + 0.2, 0.5, 0.25, 1200, 400, 1); },
+    water: (t) => { sweep(t, 0.6, 0.35, 500, 1800, 1.4); sweep(t + 0.25, 0.4, 0.25, 2200, 600, 1); },
+    wind: (t) => { sweep(t, 0.7, 0.32, 500, 2600, 2.2); },
+    elec: (t) => { for (let i = 0; i < 9; i++) tone(180 + Math.random() * 1500, t + i * 0.045, 0.05, 'sawtooth', 0.045); sweep(t, 0.45, 0.16, 3500, 5000, 1); },
+    dark: (t) => { tone(98, t, 0.6, 'sawtooth', 0.06); tone(92, t + 0.04, 0.6, 'sawtooth', 0.06); sweep(t, 0.6, 0.22, 700, 120, 1.5); },
+    light: (t) => notes(t, [84, 88, 91, 96, 100], 0.055, 0.3, 'sine', 0.07),
+    ice: (t) => { notes(t, [96, 103, 98, 108], 0.06, 0.16, 'triangle', 0.07); sweep(t + 0.15, 0.4, 0.14, 5000, 2500, 2); },
+    metal: (t) => { [523, 1310, 2093, 2790].forEach((f, i) => tone(f, t + 0.16, 0.4 - i * 0.06, 'square', 0.025)); sweep(t, 0.2, 0.2, 1500, 5000, 1.5); },
+    leaf: (t) => { sweep(t, 0.22, 0.3, 1400, 4200, 1.2); sweep(t + 0.24, 0.22, 0.3, 1600, 4600, 1.2); },
+    rock: (t) => { [0, 0.12, 0.25, 0.34].forEach((d) => { noise(t + 0.3 + d, 0.1, 0.18); tone(85, t + 0.3 + d, 0.1, 'square', 0.05); }); },
+    heal: (t) => notes(t, [72, 76, 79, 84, 88], 0.09, 0.28, 'sine', 0.07),
+    buff: (t) => notes(t, [60, 64, 67, 72, 76, 79], 0.06, 0.12, 'square', 0.04),
+    debuff: (t) => notes(t, [72, 69, 65, 62, 58], 0.08, 0.16, 'triangle', 0.08),
+    faint: (t) => { notes(t + 0.3, [60, 55, 50, 43], 0.09, 0.14, 'square', 0.05); },
+  };
   function sfx(kind) {
     if (!SND.on || !ensureAudio()) return;
     const t = SND.ctx.currentTime + 0.01;
@@ -2494,6 +2667,7 @@
       click: [[79, 0, 0.04]],
     }[kind];
     if (kind === 'hit') { noise(t, 0.12, 0.25); tone(110, t, 0.12, 'square', 0.06); return; }
+    if (FXS[kind]) return FXS[kind](t);
     (seq || []).forEach(([n, d, len]) => tone(NOTE(n), t + d, len, 'square', 0.07));
   }
   function musicForView() {
@@ -2513,17 +2687,6 @@
   const soundBtn = () => `<button class="pm-btn" data-s4-sound onclick="pmS4ToggleSound()">${SND.on ? '🔊 Son' : '🔇 Son'}</button>`;
   const _renderPage = pmRenderPage;
   pmRenderPage = function () { const r = _renderPage.apply(this, arguments); try { musicForView(); if (['wild'].includes(_pmView)) sfx('encounter'); } catch (e) {} return r; };
-  const _exec = pmExecuteMove;
-  pmExecuteMove = function (att, def, move) {
-    const before = def ? def.hp : 0;
-    const r = _exec.apply(this, arguments);
-    try {
-      sfx('hit');
-      const bs = _pmBattleState, dmg = Math.max(0, Math.round(before - (def ? def.hp : 0)));
-      if (bs && def) ANIM.push({ side: def === bs.opponentFighter ? 'opp' : 'player', dmg, type: move && move.type, big: def.maxHp && dmg > def.maxHp * 0.35 });
-    } catch (e) {}
-    return r;
-  };
 
 
   /* ── Chromatiques ── */
@@ -2560,10 +2723,12 @@
     if (cid.startsWith('pm-coll-')) return (p.collection || []).some((i) => i.pokepomId === id && i.shiny);
     return false;
   }
-  const _drawPP = drawPokePom;
+  window.pmIsShiny = isShinyCanvas;
+  const _drawPP = (cv, id) => { drawPokePom(cv, id); };
+  const _drawPix = drawPokePom;
   drawPokePom = function (canvas, id) {
     if (canvas && isShinyCanvas(canvas, id)) { const g = canvas.getContext('2d'); g.clearRect(0, 0, 64, 64); g.drawImage(shinyCanvas(id), 0, 0); return; }
-    return _drawPP(canvas, id);
+    return _drawPix(canvas, id);
   };
   function maybeShiny(inst) {
     if (inst && !PM_DEX[inst.pokepomId].legendary && Math.random() < (window.PM_S4_SHINY || SHINY_RATE)) {
@@ -2692,7 +2857,7 @@
   /* ── Pension et œufs ── */
   const PRE_EVO = Object.fromEntries(Object.entries(PM_EVOLUTIONS).map(([a, b]) => [b, a]));
   const baseForm = (id) => { let k = id, n = 0; while (PRE_EVO[k] && n++ < 4) k = PRE_EVO[k]; return k; };
-  const EGG_EVERY = 160, EGG_HATCH = 140;
+  const EGG_EVERY = 1200, EGG_HATCH = 2000, EGG_DAY = 3; // environ 3 min 30 de marche pour un œuf, 6 min pour l'éclosion (26 s et 23 s avant)
   function pension() { const st = s4(); st.pension = st.pension || { slots: [], steps: 0, eggs: [] }; return st.pension; }
   function pensionStep() {
     const P = pension(), p = pmGetPlayer();
@@ -2700,9 +2865,10 @@
     let changed = false;
     if (P.slots.length === 2) {
       P.steps++;
-      if (P.steps % EGG_EVERY === 0 && P.eggs.length < 3) {
+      const today = new Date().toLocaleDateString('fr-CA'); if (P.day !== today) { P.day = today; P.n = 0; }
+      if (P.steps % EGG_EVERY === 0 && P.eggs.length < 3 && (P.n || 0) < EGG_DAY) {
         const parents = P.slots.map((uid) => p.collection.find((i) => i.uid === uid)).filter((i) => !PM_DEX[i.pokepomId].legendary);
-        if (parents.length) { const par = parents[Math.floor(Math.random() * parents.length)]; P.eggs.push({ species: baseForm(par.pokepomId), steps: 0 }); toast('🥚 La pension a trouvé un œuf ! Marche pour le faire éclore.'); sfx('item'); }
+        if (parents.length) { const par = parents[Math.floor(Math.random() * parents.length)]; P.n = (P.n || 0) + 1; P.eggs.push({ species: baseForm(par.pokepomId), steps: 0 }); toast('🥚 La pension a trouvé un œuf ! Marche pour le faire éclore.'); sfx('item'); }
       }
       changed = true;
     }
@@ -2729,7 +2895,7 @@
     const ov = document.createElement('div'); ov.className = 'pm-s4-modal';
     ov.innerHTML = `<div class="pm-s4-box" style="width:min(640px,100%)">
       <div class="pm-s4-row"><div class="pm-s4-chap"><span>Pension</span><b>Deux PokePoms, un œuf de temps en temps</b></div><button class="pm-btn" data-close>Fermer</button></div>
-      <p class="pm-s4-note">Dépose deux PokePoms hors de ton équipe. Tous les ${EGG_EVERY} pas sur la carte, ils trouvent un œuf (trois au maximum). Chaque œuf éclot après ${EGG_HATCH} pas : il donne un PokePom de niveau 1, de la forme de base d’un des parents.</p>
+      <p class="pm-s4-note">Dépose deux PokePoms hors de ton équipe. Tous les ${EGG_EVERY} pas sur la carte, ils trouvent un œuf (${EGG_DAY} par jour, trois à la fois au maximum). Chaque œuf éclot après ${EGG_HATCH} pas : il donne un PokePom de niveau 1, de la forme de base d’un des parents.</p>
       <div class="pm-s4-pens">${slot(0)}${slot(1)}</div>
       <div class="pm-s4-bar" title="Prochain œuf"><i style="width:${P.slots.length === 2 ? Math.round(((P.steps % EGG_EVERY) / EGG_EVERY) * 100) : 0}%"></i></div>
       <div class="pm-s4-eggs">${P.eggs.length ? P.eggs.map((egg) => `<div class="pm-s4-egg"><span>🥚</span><div class="pm-s4-bar"><i style="width:${Math.round((egg.steps / EGG_HATCH) * 100)}%"></i></div><em>${EGG_HATCH - egg.steps} pas</em></div>`).join('') : '<p class="pm-s4-note">Pas d’œuf pour l’instant.</p>'}</div>
@@ -2901,27 +3067,6 @@
   };
 
 
-  /* ── Animations de combat ── */
-  const ANIM = [];
-  function playBattleAnims() {
-    const list = ANIM.splice(0, 2);
-    list.forEach((a, i) => setTimeout(() => {
-      const def = document.getElementById(a.side === 'opp' ? 'pm-battle-opp' : 'pm-battle-player');
-      const att = document.getElementById(a.side === 'opp' ? 'pm-battle-player' : 'pm-battle-opp');
-      if (att) { att.classList.remove('pm-s4-lunge', 'pm-s4-lunge-r'); void att.offsetWidth; att.classList.add(a.side === 'opp' ? 'pm-s4-lunge' : 'pm-s4-lunge-r'); }
-      if (!def) return;
-      setTimeout(() => {
-        def.classList.remove('pm-s4-hit'); void def.offsetWidth; if (a.dmg > 0) def.classList.add('pm-s4-hit');
-        const host = def.parentElement; if (!host) return;
-        host.style.position = 'relative';
-        const col = (PM_TYPE_COLOR && PM_TYPE_COLOR[a.type]) || '#F5CF4A';
-        const burst = document.createElement('i'); burst.className = 'pm-s4-burst'; burst.style.setProperty('--c', col); host.appendChild(burst);
-        if (a.dmg > 0) { const n = document.createElement('b'); n.className = 'pm-s4-dmg' + (a.big ? ' big' : ''); n.textContent = '-' + a.dmg; host.appendChild(n); setTimeout(() => n.remove(), 1100); }
-        setTimeout(() => burst.remove(), 600);
-      }, 160);
-    }, i * 480));
-  }
-
   /* ── Confort mobile : caméra en portrait, toucher pour avancer, barre d'outils défilante ── */
   const isPhone = () => window.matchMedia('(max-width: 700px)').matches;
   let holdTimer = null;
@@ -3008,6 +3153,9 @@
   function r3DrawLayer(ctx, canvas, M, T) {
     CUR_M = M;
     const X = MAPX[M.mapId];
+    { const P0 = _pmMapPlayer, shut = (r, c) => !M.grid[r] || [undefined, 2, 6, 8, 30].includes(M.grid[r][c]); // une sauvegarde dans un mur (maison déplacée) : on la remet à côté
+      if (X.houses && shut(P0.r, P0.c)) { let best = null; for (let r = 0; r < M.H; r++) for (let c = 0; c < M.W; c++) if ([0, 7].includes(M.grid[r][c]) && !X.deco[r][c]) { const d = Math.hypot(r - P0.r, c - P0.c); if (!best || d < best[0]) best = [d, r, c]; } if (best) { P0.r = best[1]; P0.c = best[2]; window.PM_TW = null; } } }
+    { const PPv = pmPlayerPos(); window.PM_SEE = [(PPv.c - _pmMapViewX) * T + 1, (PPv.r - _pmMapViewY) * T - 8, (PPv.c - _pmMapViewX) * T + 15, (PPv.r - _pmMapViewY) * T + 14]; }
     if (!X) { if (window.PMHD) PMHD.flush(ctx); return null; }
     applyCleared(M);
     const t = Date.now(), lights = [], smokes = [];
@@ -3067,6 +3215,10 @@
     const pulse = Math.abs(Math.sin(t / 450));
     const vis = (b) => b.r1 + 2 >= _pmMapViewY && b.r0 - 2 <= _pmMapViewY + rows && b.c1 >= _pmMapViewX && b.c0 <= _pmMapViewX + cols;
     [...X.houses, ...X.buildings].filter(vis).sort((a, b) => a.r0 - b.r0).forEach((b) => {
+      if (HDON(ctx)) for (let r = b.r0; r < b.r1; r++) for (let c = b.c0; c < b.c1; c++) {
+        const x = (c - _pmMapViewX) * T, y = (r - _pmMapViewY) * T, z = M.zones && M.zones[r] ? M.zones[r][c] : null, zd = z && M.zoneDefs ? M.zoneDefs[z] : null;
+        if (r3 || r === b.r1 - 1) groundUnder(ctx, M, x, y, r, c); else PMHD.floor(ctx, x, y, ZFLOOR[z] ? ZFLOOR[z][0] : (zd && zd.ground) || GBA.grass, r, c);
+      } // le bâtiment peint ne remplit pas tout son carré
       if (HDON(ctx)) PMHD.later((b.r1 - _pmMapViewY) * T - 1, () => drawFacade(ctx, b, T, t, pulse)); else drawFacade(ctx, b, T, t, pulse);
       if (isNight()) lights.push([(b.c0 - _pmMapViewX) * T + (b.c1 - b.c0) * T / 2, (b.r0 - _pmMapViewY) * T + 20, 26, 'rgba(255,224,138,']);
     });
@@ -3127,7 +3279,7 @@
         if (HDON(ctx)) {
           groundUnder(ctx, M, x, y, mr, mc);
           PMHD.later(y + 1, () => {
-            PMHD.person(ctx, x, y, { shirt: L.body, hair: L.hair, scarf: L.accent }, 1, 0, 0);
+            PMHD.person(ctx, x, y, { shirt: L.body, hair: L.hair, scarf: L.accent, g: whoIs(NPCS[id] && NPCS[id].name) }, 1, 0, 0);
             if (step && step.npc === id) questMark(ctx, x + 8, y - 13 - pulse * 2.5);
           });
           continue;
@@ -3154,6 +3306,7 @@
     if (window.PMHD && +canvas.dataset.k > 1) PMHD.grade(ctx, canvas.width / +canvas.dataset.k, canvas.height / +canvas.dataset.k, isNight());
     markVisited(M.mapId, here);
     guide(M);
+    netTick(M);
     if (SND.on && _pmView === 'home') musicForView();
     drawMinimap(M);
     // Étiquette de zone pour la Région 3
@@ -3231,7 +3384,7 @@
     return pmCreatePokePomInstance(pool[Math.floor(Math.random() * pool.length)] || 'goutapom', Math.max(24, Math.min(levelCap(p), avg + Math.floor(Math.random() * 3))));
   }
   function r4Data() {
-    if (!R4 && frozen('r4')) { const F = frozen('r4'), U = unpack(F); R4 = { grid: U.grid, zones: U.zones, deco: U.deco, lore: clone(F.lore), story: {} }; STORY_DICT.r4 = clone(F.story); MAPX.r4 = mapxFrom(F, U.deco); lateStory('r4', U.grid, U.zones, STORY_DICT.r4, U.deco); }
+    if (!R4 && frozen('r4')) { const F = frozen('r4'), U = unpack(F); R4 = { grid: U.grid, zones: U.zones, deco: U.deco, lore: clone(F.lore), story: {} }; STORY_DICT.r4 = clone(F.story); MAPX.r4 = mapxFrom(F, U.deco); openFronts(R4.grid, R4.zones, U.deco, MAPX.r4, R4.lore, STORY_DICT.r4); lateStory('r4', U.grid, U.zones, STORY_DICT.r4, U.deco); }
     if (!R4) seeded(4404, () => {
       R4 = buildR4();
       const W = R4_W, H = R4_H, g = R4.grid, z = R4.zones;
@@ -3407,9 +3560,27 @@
     ov.addEventListener('click', (e) => { if (e.target === ov || e.target.closest('[data-x]')) ov.remove(); });
     document.body.appendChild(ov);
   };
+  /* ── Santé : soin au Centre, réveil au Centre quand toute l'équipe est K.O. ── */
+  window.pmS4Heal = function (part) { // sans argument : tout le monde en pleine forme ; sinon on rend cette part à l'équipe
+    const p = pmGetPlayer(); if (!p) return;
+    (part ? pmGetTeam(p) : p.collection).forEach((i) => { const r = part ? pmHpr(i) + part : 1; if (r >= 1) delete i.hpr; else i.hpr = Math.round(r * 1000) / 1000; });
+    pmSavePlayer(p);
+  };
+  function wakeUp(player) {
+    const team = pmGetTeam(player);
+    if (!team.length || team.some((i) => pmHpr(i) > 0)) return;
+    window.pmS4Heal(); pmSaveNow();
+    if (_pmMapPlayer) {
+      if (window.PM_DG) { const B = window.PM_DG.back; window.PM_DG = null; if (B) { _pmCurrentMap = B.map; _pmMapPlayer = { r: B.r, c: B.c }; } }
+      try { const M = pmGetActiveMapData(), t = nearestCell(M, [5]); if (t) { _pmMapPlayer = { r: t[0] + 1, c: t[1] }; window.PM_TW = null; window.PM_FACE = 1; } } catch (e) {}
+    }
+    setTimeout(() => { if (_pmView === 'home') say('Centre PokePom', ['Te revoilà ! Toute ton équipe était K.O., on l’a soignée.', 'Pense à passer au Centre avant que ça tourne mal. Les baies que tu trouves dans la nature aident aussi.']); }, 500);
+  }
+
   const _renderHome = pmRenderHome;
   pmRenderHome = function (page, player) {
     story(player);
+    wakeUp(player);
     try { checkMapVersion(player); } catch (e) {}
     autoCheck();
     // Reprise : la S3 remet la carte en R1 si elle ne connaît pas la R3
@@ -3479,22 +3650,13 @@
     .pm-s4-tools .pm-btn:hover{background:rgba(245,207,74,.16)!important;border-color:rgba(245,207,74,.5)!important}
     .pm-s4-box .pm-btn{border-radius:999px!important}
     #pm-map-canvas{touch-action:none}
-    .pm-s4-lunge{animation:pmS4Lunge .32s ease-out}.pm-s4-lunge-r{animation:pmS4LungeR .32s ease-out}
-    .pm-s4-hit{animation:pmS4Hit .42s ease-out}
-    @keyframes pmS4Lunge{40%{transform:translate(14px,-6px)}}@keyframes pmS4LungeR{40%{transform:translate(-14px,6px)}}
-    @keyframes pmS4Hit{0%{filter:brightness(3) saturate(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}100%{filter:none;transform:none}}
-    .pm-s4-burst{position:absolute;left:50%;top:38%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:4px solid var(--c);pointer-events:none;animation:pmS4Burst .55s ease-out forwards}
-    @keyframes pmS4Burst{from{transform:scale(.3);opacity:1}to{transform:scale(3.2);opacity:0}}
-    .pm-s4-dmg{position:absolute;left:50%;top:22%;transform:translateX(-50%);font:800 22px/1 var(--display,'Bricolage Grotesque',sans-serif);color:#FFF;text-shadow:0 2px 0 #0D1712,0 0 12px rgba(0,0,0,.6);pointer-events:none;animation:pmS4Dmg 1.05s ease-out forwards}
-    .pm-s4-dmg.big{font-size:30px;color:#F5CF4A}
-    @keyframes pmS4Dmg{0%{opacity:0;transform:translate(-50%,8px) scale(.7)}15%{opacity:1;transform:translate(-50%,0) scale(1.15)}100%{opacity:0;transform:translate(-50%,-34px) scale(1)}}
     .pm-vs{position:fixed;inset:0;z-index:9500;display:flex;flex-direction:column;pointer-events:none;animation:pmVsFlash .3s steps(2) 2}
     .pm-vs i{flex:1;background:#14121c;transform:scaleX(0);transform-origin:left;animation:pmVsBar .42s cubic-bezier(.6,0,.4,1) .3s forwards}
     .pm-vs i:nth-child(even){transform-origin:right}
     .pm-vs i:nth-child(2){animation-delay:.36s}.pm-vs i:nth-child(3){animation-delay:.42s}.pm-vs i:nth-child(4){animation-delay:.48s}.pm-vs i:nth-child(5){animation-delay:.54s}.pm-vs i:nth-child(6){animation-delay:.6s}
     @keyframes pmVsFlash{0%{background:rgba(255,255,255,.85)}100%{background:transparent}}
     @keyframes pmVsBar{to{transform:scaleX(1)}}
-    @media (prefers-reduced-motion: reduce){.pm-vs,.pm-vs i{animation-duration:.01s!important}.pm-s4-lunge,.pm-s4-lunge-r,.pm-s4-hit,.pm-s4-burst,.pm-s4-dmg{animation:none!important}.pm-s4-burst{display:none}}
+    @media (prefers-reduced-motion: reduce){.pm-vs,.pm-vs i{animation-duration:.01s!important}}
     @media (max-width:700px){
       .pm-s4-tools{flex-wrap:nowrap!important;justify-content:flex-start!important;overflow-x:auto;scrollbar-width:none;margin:8px -16px;padding:0 16px}
       .pm-s4-tools::-webkit-scrollbar{display:none}

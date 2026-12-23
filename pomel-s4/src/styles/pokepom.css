@@ -141,6 +141,15 @@ html.pm-land.pm-lefty #pm-info-float { left: auto !important; right: calc(env(sa
 .pm-s4-arrow b { position: absolute; top: 20px; left: 0; transform: translateX(-50%); padding: 1px 7px; border-radius: 99px; background: #0D1712; color: #F5CF4A; font: 700 11px/1.5 var(--mono); }
 @media (max-width: 700px) { .pm-s4-obj { max-width: calc(70% - 24px); font-size: 12px; } }
 
+.pm-s4-chips { position: absolute; z-index: 3; left: 8px; display: flex; gap: 6px; align-items: center; }
+html.pm-fs .pm-s4-chips { left: calc(env(safe-area-inset-left, 0px) + 10px); }
+.pm-s4-team, .pm-s4-here { display: flex; align-items: center; gap: 4px; min-height: 26px; padding: 5px 10px; border-radius: 99px; border: 1px solid rgba(244, 239, 230, .22); background: rgba(13, 23, 18, .84); color: #F4EFE6; font: 600 12px/1.2 var(--font); }
+.pm-s4-team { cursor: pointer; }
+.pm-s4-team.low { border-color: #FF7C86; }
+.pm-s4-team i { width: 18px; height: 6px; border-radius: 3px; background: rgba(244, 239, 230, .2); overflow: hidden; }
+.pm-s4-team u { display: block; height: 100%; }
+.pm-s4-team em { font-style: normal; margin-left: 3px; color: #F5CF4A; }
+
 /* ── Plein écran PokePom (déc. 2026) ── */
 .pm-fsbtn svg { width: 16px; height: 16px; }
 .pm-fs-menu, .pm-only-fs { display: none !important; }
