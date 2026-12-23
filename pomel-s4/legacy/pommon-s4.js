@@ -1977,6 +1977,68 @@
     const k = Object.keys(dict).find((kk) => dict[kk] === step.npc);
     return k ? k.split(',').map(Number) : null;
   }
+  /* ── Guide d'histoire (déc. 2026) : objectif posé sur la carte, bulle « ! » et flèche vers la cible ── */
+  function questMark(ctx, cx, cy) {
+    ctx.save();
+    ctx.fillStyle = '#0D1712'; ctx.beginPath(); ctx.arc(cx, cy, 7.4, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx - 3.6, cy + 5.6); ctx.lineTo(cx + 3.6, cy + 5.6); ctx.lineTo(cx, cy + 11); ctx.fill();
+    ctx.fillStyle = '#F5CF4A'; ctx.beginPath(); ctx.arc(cx, cy, 6.2, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx - 2.2, cy + 5.4); ctx.lineTo(cx + 2.2, cy + 5.4); ctx.lineTo(cx, cy + 9); ctx.fill();
+    ctx.fillStyle = '#0D1712'; ctx.fillRect(cx - 1.1, cy - 4, 2.2, 5); ctx.fillRect(cx - 1.1, cy + 2.2, 2.2, 2.2);
+    ctx.restore();
+  }
+  const REGION = { r1: 'Région 1', r2: 'Terres de PomStud', r3: 'Grande Ceinture', r4: 'Archipel des Agrumes' };
+  const stepLocked = (step) => step.chapter.needs === 'r3' && !FEAT().r3;
+  const stepMap = (step) => (step.npc ? NPCS[step.npc].map : step.map || (step.region ? 'r' + step.region : step.kind === 'boss' || step.kind === 'epilogue' ? 'r3' : null));
+  function nearestCell(M, codes) {
+    let best = null, bd = 1e9;
+    for (let r = 0; r < M.H; r++) for (let c = 0; c < M.W; c++) if (codes.includes(M.grid[r][c])) { const d = Math.hypot(r - _pmMapPlayer.r, c - _pmMapPlayer.c); if (d < bd) { bd = d; best = [r, c]; } }
+    return best;
+  }
+  // Où aller maintenant : le personnage, l'arène, la tour, ou le passage vers la bonne région
+  function guideTarget(M, step) {
+    const want = stepMap(step), here = M.mapId;
+    if (DUNGEONS[here]) return nearestCell(M, [36]);
+    if (!want || want === here) return step.npc ? storyTarget(M) : step.kind === 'badges' ? nearestCell(M, [3]) : step.kind === 'boss' || step.kind === 'epilogue' ? nearestCell(M, [18]) : null;
+    if (here === 'r4') return nearestCell(M, [35]);
+    if (here === 'r1') return nearestCell(M, [10]);
+    if (here === 'r3') return nearestCell(M, [17]);
+    return nearestCell(M, want === 'r1' ? [11] : want === 'r4' ? [34] : [16]);
+  }
+  let G_KEY = '', G_TGT = null;
+  function guide(M) {
+    const wrap = document.querySelector('.pm-mapwrap'); if (!wrap) return;
+    let bar = wrap.querySelector('.pm-s4-obj'), arrow = wrap.querySelector('.pm-s4-arrow');
+    const step = currentStep(), show = !!step && !stepLocked(step);
+    if (!bar) {
+      G_KEY = '';
+      wrap.insertAdjacentHTML('beforeend', '<button type="button" class="pm-s4-obj" aria-label="Objectif : ouvrir le journal"><i aria-hidden="true">!</i><span></span></button><div class="pm-s4-arrow" aria-hidden="true"><i></i><b></b></div>');
+      bar = wrap.querySelector('.pm-s4-obj'); arrow = wrap.querySelector('.pm-s4-arrow');
+      bar.addEventListener('click', () => window.pmS4Journal());
+    }
+    const key = [M.mapId, step && step.id, step && step.kind === 'capture' ? story().counts.capture || 0 : 0, _pmMapPlayer.r, _pmMapPlayer.c].join();
+    if (key !== G_KEY) {
+      G_KEY = key; G_TGT = show ? guideTarget(M, step) : null;
+      const want = show && stepMap(step), away = want && want !== M.mapId && !DUNGEONS[M.mapId];
+      const txt = show ? step.goal + stepProgress(step) + (away ? ` → ${REGION[want]}` : '') : '';
+      const sp = bar.querySelector('span'); if (sp.textContent !== txt) sp.textContent = txt;
+      bar.hidden = !show;
+      // le panneau au-dessus de la carte suit aussi, sans attendre de recharger l'écran
+      const panel = document.querySelector('.pm-home > .pm-s4-story');
+      if (panel && panel.dataset.step !== String(step ? step.id : '')) panel.outerHTML = storyPanel();
+    }
+    // flèche au bord de l'écran quand la cible n'est pas visible
+    if (!G_TGT) { arrow.hidden = true; return; }
+    const cv = _pmMapCanvas, kk = +cv.dataset.k || 1, T = PM_TILE, cam = window.PM_CAM || { ox: 0, oy: 0 };
+    const fx = ((G_TGT[1] + 0.5 - _pmMapViewX) * T - cam.ox) / (cv.width / kk), fy = ((G_TGT[0] + 0.5 - _pmMapViewY) * T - cam.oy) / (cv.height / kk);
+    if (fx > 0.03 && fx < 0.97 && fy > 0.06 && fy < 0.97) { arrow.hidden = true; return; }
+    const W = wrap.clientWidth, H = wrap.clientHeight, dx = (fx - 0.5) * W, dy = (fy - 0.5) * H;
+    const k = Math.min((W / 2 - 34) / Math.max(1, Math.abs(dx)), (H / 2 - 34) / Math.max(1, Math.abs(dy)));
+    arrow.hidden = false;
+    arrow.style.transform = `translate(${Math.round(W / 2 + dx * k)}px,${Math.round(H / 2 + dy * k)}px)`;
+    arrow.firstElementChild.style.transform = `rotate(${Math.round(Math.atan2(dy, dx) * 57.3)}deg)`;
+    const n = String(Math.abs(G_TGT[0] - _pmMapPlayer.r) + Math.abs(G_TGT[1] - _pmMapPlayer.c)); if (arrow.lastElementChild.textContent !== n) arrow.lastElementChild.textContent = n;
+  }
   function drawMinimap(M) {
     const mm = document.getElementById('pm-s4-mini'); if (!mm) return;
     const img = miniImage(M, MINI_K);
@@ -2927,10 +2989,18 @@
       try { localStorage.setItem('pomel-gaucher', on ? '1' : '0'); } catch (e) {}
     });
   }
+  // Taille de la vue : en plein écran, elle prend les proportions de l'écran
+  function camSize() {
+    if (document.documentElement.classList.contains('pm-fs')) {
+      const a = window.innerWidth / Math.max(1, window.innerHeight);
+      return a >= 1 ? [Math.min(640, Math.round(256 * a)), 256] : [240, Math.min(528, Math.round(240 / a))];
+    }
+    return isPhone() ? [240, 304] : [384, 256];
+  }
   window.pmS4Fit = function () {
     const cv = document.getElementById('pm-map-canvas');
     if (!cv) return;
-    const KH = +cv.dataset.k || 1, [w, h] = isPhone() ? [240, 304] : [384, 256];
+    const KH = +cv.dataset.k || 1, [w, h] = camSize();
     if (cv.width !== w * KH || cv.height !== h * KH) { cv.width = w * KH; cv.height = h * KH; try { pmRenderMap(); } catch (e) {} }
   };
 
@@ -3058,7 +3128,7 @@
           groundUnder(ctx, M, x, y, mr, mc);
           PMHD.later(y + 1, () => {
             PMHD.person(ctx, x, y, { shirt: L.body, hair: L.hair, scarf: L.accent }, 1, 0, 0);
-            if (step && step.npc === id) { ctx.fillStyle = `rgba(245,207,74,${0.7 + pulse * 0.3})`; ctx.beginPath(); ctx.arc(x + 8, y - 5 - pulse * 2, 2.4, 0, 7); ctx.fill(); ctx.fillRect(x + 7.2, y - 2 - pulse * 2, 1.6, 2); }
+            if (step && step.npc === id) questMark(ctx, x + 8, y - 13 - pulse * 2.5);
           });
           continue;
         }
@@ -3071,7 +3141,7 @@
         ctx.fillStyle = '#1A1A22'; ctx.fillRect(x + 6, y + 4, 1, 1); ctx.fillRect(x + 9, y + 4, 1, 1);
         ctx.fillStyle = '#3A3A48'; ctx.fillRect(x + 5, y + 13, 2, 3); ctx.fillRect(x + 9, y + 13, 2, 3);
         if (step && step.npc === id) {
-          ctx.fillStyle = `rgba(245,207,74,${0.6 + pulse * 0.4})`; ctx.fillRect(x + 6, y - 9 - Math.round(pulse * 2), 4, 6); ctx.fillRect(x + 6, y - 2 - Math.round(pulse * 2), 4, 2);
+          questMark(ctx, x + 8, y - 11 - Math.round(pulse * 2));
         }
       }
     }
@@ -3083,6 +3153,7 @@
     if (here && CLIMATE[here]) weatherFx(ctx, canvas, weatherFor(here), Date.now());
     if (window.PMHD && +canvas.dataset.k > 1) PMHD.grade(ctx, canvas.width / +canvas.dataset.k, canvas.height / +canvas.dataset.k, isNight());
     markVisited(M.mapId, here);
+    guide(M);
     if (SND.on && _pmView === 'home') musicForView();
     drawMinimap(M);
     // Étiquette de zone pour la Région 3
@@ -3294,6 +3365,12 @@
   /* ─────────────────────────────────────────────────────────────────────────
      6. PANNEAU HISTOIRE + ÉVÉNEMENTS (au-dessus de la carte)
      ───────────────────────────────────────────────────────────────────────── */
+  function stepProgress(step) {
+    const p = pmGetPlayer();
+    if (step.kind === 'capture') return ` (${story().counts.capture || 0}/${step.count})`;
+    if (step.kind === 'badges') return ` (${step.map === 'r2' ? (p.badgesR2 || []).length : p.badges.length}/${step.count})`;
+    return '';
+  }
   function storyPanel() {
     const st = story();
     const step = currentStep();
@@ -3302,12 +3379,10 @@
     const chap = step ? step.chapter : CHAPTERS[CHAPTERS.length - 1];
     const locked = step && step.chapter.needs === 'r3' && !FEAT().r3;
     const chapTitle = locked ? '???' : chap.title, chapRegion = locked ? 'Région ?' : chap.region;
-    let progress = '';
-    if (step && step.kind === 'capture') progress = ` (${st.counts.capture || 0}/${step.count})`;
-    if (step && step.kind === 'badges') { const p = pmGetPlayer(); progress = ` (${step.map === 'r2' ? (p.badgesR2 || []).length : p.badges.length}/${step.count})`; }
+    const progress = step ? stepProgress(step) : '';
     const now = new Date();
     const live = FEAT().legendaires ? LEGENDS.filter((l) => l.when(now)) : [];
-    return `<div class="pm-card pm-s4-story">
+    return `<div class="pm-card pm-s4-story" data-step="${step ? step.id : ''}">
       <div class="pm-s4-row">
         <div class="pm-s4-chap"><span>Chapitre ${chap.id} · ${chapRegion}</span><b>${chapTitle}</b></div>
         <button class="btn-outline" onclick="pmS4Journal()">Journal</button>
@@ -3346,15 +3421,17 @@
     // Caméra plus proche : 30 × 20 cases au lieu de toute la carte d'un coup
     const cv = document.getElementById('pm-map-canvas');
     if (cv) {
-      const KH = window.PMHD ? PMHD.K : 1; cv.dataset.k = KH; if (KH > 1) cv.style.imageRendering = 'auto'; if (isPhone()) { cv.width = 240 * KH; cv.height = 304 * KH; } else { cv.width = 384 * KH; cv.height = 256 * KH; }
+      const KH = window.PMHD ? PMHD.K : 1; cv.dataset.k = KH; if (KH > 1) cv.style.imageRendering = 'auto'; const [vw, vh] = camSize(); cv.width = vw * KH; cv.height = vh * KH;
       bindTouchMove(cv);
       const wrap = cv.parentElement;
-      wrap.classList.add('pm-mapwrap');
+      wrap.classList.add('pm-mapwrap'); wrap.parentElement.classList.add('pm-home');
+      wrap.insertAdjacentHTML('beforeend', '<button type="button" class="pm-fs-menu" aria-label="Menu PokePom">☰ Menu</button>');
+      wrap.querySelector('.pm-fs-menu').addEventListener('click', () => wrap.parentElement.classList.toggle('pm-menu-on'));
       setupPad();
       wrap.insertAdjacentHTML('beforeend', '<canvas id="pm-s4-mini" class="pm-s4-mini" title="Ouvrir la carte"></canvas>');
       wrap.querySelector('#pm-s4-mini').addEventListener('click', () => window.pmS4WorldMap());
       const label = document.getElementById('pm-map-zone-label');
-      if (label) label.insertAdjacentHTML('beforebegin', `<div class="pm-s4-tools">${soundBtn()}<button class="pm-btn" onclick="pmS4Dex()">📖 PokéDex</button><button class="pm-btn" onclick="pmS4Challenges()">📋 Défis</button><button class="pm-btn" onclick="pmS4Raid()">⚔️ Raid</button><button class="pm-btn" onclick="pmS4Tower()">🏰 Tour</button><button class="pm-btn" onclick="pmS4Trades()">🔄 Échanges</button><button class="pm-btn" onclick="pmS4Pension()">🥚 Pension</button><button class="pm-btn" onclick="pmS4WorldMap()">🗺️ Carte</button><button class="pm-btn" data-gfx onclick="pmGfxToggle()">${window.PM_GFX_LITE ? '🖼️ Graphismes : légers' : '🖼️ Graphismes : détaillés'}</button></div>`);
+      if (label) label.insertAdjacentHTML('beforebegin', `<div class="pm-s4-tools">${soundBtn()}<button class="pm-btn pm-only-fs" onclick="pmGoTo('pvp')">⚔️ PvP</button><button class="pm-btn pm-only-fs" onclick="pmGoTo('info')">📖 Guide</button><button class="pm-btn" onclick="pmS4Dex()">📖 PokéDex</button><button class="pm-btn" onclick="pmS4Challenges()">📋 Défis</button><button class="pm-btn" onclick="pmS4Raid()">⚔️ Raid</button><button class="pm-btn" onclick="pmS4Tower()">🏰 Tour</button><button class="pm-btn" onclick="pmS4Trades()">🔄 Échanges</button><button class="pm-btn" onclick="pmS4Pension()">🥚 Pension</button><button class="pm-btn" onclick="pmS4WorldMap()">🗺️ Carte</button><button class="pm-btn" data-gfx onclick="pmGfxToggle()">${window.PM_GFX_LITE ? '🖼️ Graphismes : légers' : '🖼️ Graphismes : détaillés'}</button></div>`);
       pmRenderMap();
     }
   };
@@ -3449,7 +3526,7 @@
     if (!header) return;
     header.insertAdjacentHTML('afterend', `<div class="pm-card pm-s4-story">
       <div class="pm-s4-chap"><span>Saison 4</span><b>Quoi de neuf ?</b></div>
-      <div class="pm-s4-goal">• <b>L’affaire Grisaille</b> : une histoire en trois chapitres. Suis l’objectif affiché au-dessus de la carte, les personnages concernés ont un « ! » jaune.<br>
+      <div class="pm-s4-goal">• <b>L’affaire Grisaille</b> : une histoire en trois chapitres. Suis l’objectif affiché au-dessus de la carte, les personnages concernés ont une bulle « ! » jaune, et une flèche au bord de la carte montre où aller.<br>
       • <b>Arène des Terres de PomStud</b> : les 6 arènes de la Région 2 ont enfin leur porte, à gauche du Dojo.<br>
       ${FEAT().r3 ? '• <b>La Grande Ceinture</b> (Région 3) : 5 zones, 12 nouveaux PokePoms et 6 évolutions. Passage à l’est de la Région 2, après le chapitre 2.<br>• <b>Pomélor</b>, le PokePom mythique, attend au sommet de la Tour Grisaille.<br>' : '• <b>Et à l’est ?</b> On n’en dit pas plus. Pour l’instant.<br>'}
       ${FEAT().legendaires ? '• <b>Légendaires à horaires</b> : Yuzuvolt la nuit, Bergamaris le week-end, Kumquartz à la pause déjeuner.' : ''}</div>

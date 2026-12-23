@@ -5510,7 +5510,12 @@ function pmInjectUI() {
 }
 
 // Navigation vers PokePom (async pour pouvoir charger depuis Firebase)
+// Retour sur la carte (après un combat, un bâtiment…) : la page revient là où on l'avait laissée
+function pmKeepScroll() {
+  if (document.getElementById('pm-map-canvas')) window.PM_SCROLL = window.scrollY;
+}
 async function pmGoTo(view) {
+  pmKeepScroll();
   // Stopper la map si on quitte la home
   if (typeof pmStopMap === 'function') pmStopMap();
   // Nettoyer le handler sticky team si on quitte la page team
@@ -5543,7 +5548,8 @@ async function pmGoTo(view) {
     _pmPvpFriendly = false;
   }
   // (pvpList et pvpBattle conservent le flag courant)
-  window.scrollTo(0, 0);
+  const back = view === 'home' ? window.PM_SCROLL || 0 : 0;
+  if (!back) window.scrollTo(0, 0);
 
   // Détection de changement de compte (logout/login d'un autre user)
   if (_pmLoadedForCode && state && state.code && _pmLoadedForCode !== state.code) {
@@ -5561,6 +5567,8 @@ async function pmGoTo(view) {
   }
 
   pmRenderPage();
+  window.scrollTo({ top: back, behavior: 'instant' });
+  const host = document.getElementById('main-content'); if (host) host.scrollTop = 0; // plein écran : c'est ce bloc qui défile
 }
 
 // Rendu principal selon l'état
@@ -6972,6 +6980,7 @@ function pmStartMap() {
 }
 
 function pmStopMap() {
+  pmKeepScroll();
   document.removeEventListener('keydown', pmMapKeyDown);
   if (_pmMapLoop) { cancelAnimationFrame(_pmMapLoop); _pmMapLoop = null; }
 }

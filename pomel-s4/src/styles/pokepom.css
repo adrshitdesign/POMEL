@@ -129,3 +129,34 @@ html.pm-land .pm-map-dpad-btn { width: 56px !important; height: 56px !important;
 /* paysage : le bouton Infos monte en haut, côté opposé à la croix */
 html.pm-land #pm-info-float { top: calc(env(safe-area-inset-top, 0px) + 10px) !important; bottom: auto !important; left: calc(env(safe-area-inset-left, 0px) + 12px) !important; right: auto !important; width: 42px !important; height: 42px !important; }
 html.pm-land.pm-lefty #pm-info-float { left: auto !important; right: calc(env(safe-area-inset-right, 0px) + 12px) !important; }
+
+/* ── Objectif sur la carte : bandeau, flèche (déc. 2026) ── */
+.pm-mapwrap [hidden] { display: none !important; }
+.pm-s4-obj { position: absolute; z-index: 3; top: 8px; left: 8px; max-width: min(430px, calc(78% - 24px)); display: flex; align-items: flex-start; gap: 8px; padding: 7px 12px 7px 7px; border-radius: 14px; border: 1px solid rgba(245, 207, 74, .5); background: rgba(13, 23, 18, .84); color: #F4EFE6; font: 600 13px/1.35 var(--font); text-align: left; cursor: pointer; }
+.pm-s4-obj i { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: #F5CF4A; color: #0D1712; font: 800 14px/1 var(--font); }
+.pm-s4-obj span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.pm-s4-arrow { position: absolute; z-index: 2; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+.pm-s4-arrow i { position: absolute; left: -19px; top: -19px; width: 38px; height: 38px; border-radius: 50%; background: #F5CF4A; border: 3px solid #0D1712; box-shadow: 0 4px 14px rgba(0, 0, 0, .45); }
+.pm-s4-arrow i::after { content: ''; position: absolute; inset: 8px 7px 8px 10px; background: #0D1712; clip-path: polygon(0 0, 100% 50%, 0 100%, 28% 50%); }
+.pm-s4-arrow b { position: absolute; top: 20px; left: 0; transform: translateX(-50%); padding: 1px 7px; border-radius: 99px; background: #0D1712; color: #F5CF4A; font: 700 11px/1.5 var(--mono); }
+@media (max-width: 700px) { .pm-s4-obj { max-width: calc(70% - 24px); font-size: 12px; } }
+
+/* ── Plein écran PokePom (déc. 2026) ── */
+.pm-fsbtn svg { width: 16px; height: 16px; }
+.pm-fs-menu, .pm-only-fs { display: none !important; }
+html.pm-fs, html.pm-fs body { overflow: hidden; overscroll-behavior: none; }
+html.pm-fs :is(.topbar, .subnav, .bottomnav, .demo-strip, .groupnav-wrap) { display: none !important; }
+html.pm-fs #main-content { position: fixed; inset: 0; z-index: 60; overflow: auto; background: var(--bg, #0D1712); padding: calc(env(safe-area-inset-top, 0px) + 60px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 20px) max(16px, env(safe-area-inset-left, 0px)); }
+html.pm-fs .pm-fsbtn { position: fixed; z-index: 61; top: calc(env(safe-area-inset-top, 0px) + 10px); right: calc(env(safe-area-inset-right, 0px) + 10px); background: rgba(13, 23, 18, .84); color: #F4EFE6; border-color: rgba(244, 239, 230, .3); }
+html.pm-fs #pm-info-float { display: none !important; }
+html.pm-fs .pm-home > :not(.pm-mapwrap):not(.pm-map-dpad):not(.pm-s4-tools) { display: none !important; }
+html.pm-fs .pm-mapwrap { position: fixed !important; inset: 0 !important; width: auto !important; max-width: none !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+html.pm-fs #page-pokepom #pm-map-canvas { width: 100% !important; height: 100% !important; border-radius: 0; }
+html.pm-fs .pm-s4-obj { top: calc(env(safe-area-inset-top, 0px) + 10px); left: calc(env(safe-area-inset-left, 0px) + 10px); max-width: min(460px, calc(100vw - 150px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))); }
+html.pm-fs .pm-s4-mini { top: calc(env(safe-area-inset-top, 0px) + 98px); right: calc(env(safe-area-inset-right, 0px) + 10px); width: min(24vw, 160px); }
+html.pm-fs .pm-fs-menu { display: block !important; position: absolute; z-index: 3; top: calc(env(safe-area-inset-top, 0px) + 54px); right: calc(env(safe-area-inset-right, 0px) + 10px); padding: 8px 14px; border-radius: 99px; border: 1px solid rgba(244, 239, 230, .3); background: rgba(13, 23, 18, .84); color: #F4EFE6; font: 600 13px/1.2 var(--font); cursor: pointer; }
+html.pm-fs .pm-s4-tools { display: none !important; }
+html.pm-fs .pm-only-fs { display: inline-flex !important; }
+html.pm-fs .pm-home.pm-menu-on > .pm-s4-tools { display: flex !important; flex-wrap: wrap !important; justify-content: flex-end !important; position: fixed; z-index: 72; top: calc(env(safe-area-inset-top, 0px) + 98px); right: calc(env(safe-area-inset-right, 0px) + 10px); width: min(340px, calc(100vw - 20px)); max-height: calc(100dvh - 110px); overflow: auto; margin: 0; padding: 12px; border-radius: 18px; border: 1px solid rgba(244, 239, 230, .2); background: rgba(13, 23, 18, .95); }
+html.pm-fs:not(.pm-land) .pm-map-dpad { position: fixed !important; z-index: 70; right: calc(env(safe-area-inset-right, 0px) + 14px) !important; left: auto !important; bottom: calc(env(safe-area-inset-bottom, 0px) + 22px) !important; margin: 0 !important; }
+html.pm-fs.pm-lefty:not(.pm-land) .pm-map-dpad { right: auto !important; left: calc(env(safe-area-inset-left, 0px) + 14px) !important; }

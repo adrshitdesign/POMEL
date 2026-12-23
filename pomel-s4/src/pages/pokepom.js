@@ -90,10 +90,11 @@ export default {
   async mount(el) {
     el.innerHTML = `<div class="page" style="gap:20px">
       <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">PokePom · Aventure</span><h1 class="h2">Attrape-les, <b>entraîne-les.</b></h1></div>
-      <span class="tag">${icon('lock')}Sauvegarde sur ton compte</span></div>
+      <div class="row" style="gap:10px"><span class="tag">${icon('lock')}Sauvegarde sur ton compte</span><button type="button" class="btn btn-ghost btn-sm pm-fsbtn" data-pmfs>${icon('expand')}<span>Plein écran</span></button></div></div>
       <div id="main-content" class="pokepom-host legacy-vars"></div>
     </div>`;
     installCompat();
+    window.PM_SCROLL = 0;
     window.PM_FEATURES = { r3: isOpen('pokepom_r3'), legendaires: isOpen('legendaires') };
     if (import.meta.env.VITE_TEST_ALL === '1' && !import.meta.env.VITE_SUPABASE_URL) window.PM_TEST_ALL = true; // version de test : régions et passages ouverts
     const stopSkin = startPokepomSkin();
@@ -107,6 +108,28 @@ export default {
       const wrap = document.querySelector('.pm-mapwrap');
       if (wrap) setTimeout(() => wrap.scrollIntoView({ block: LAND.matches ? 'center' : 'start' }), 80);
     };
+    // Plein écran : le jeu couvre toute la page (marche aussi sur iPhone), et on demande le vrai plein écran quand il existe.
+    // Sur <html> et pas sur le jeu : ses fenêtres et ses dialogues sont posés dans <body>.
+    const fsBtn = el.querySelector('[data-pmfs]'), fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+    const refit = () => { if (html.classList.contains('pm-fs')) window.pmS4Fit?.(); };
+    const setFs = (on) => {
+      if (on === html.classList.contains('pm-fs')) return;
+      html.classList.toggle('pm-fs', on);
+      fsBtn.innerHTML = `${icon(on ? 'shrink' : 'expand')}<span>${on ? 'Quitter' : 'Plein écran'}</span>`;
+      fsBtn.setAttribute('aria-label', on ? 'Quitter le plein écran' : 'Plein écran');
+      if (on) {
+        const ask = html.requestFullscreen || html.webkitRequestFullscreen;
+        if (!ask && !matchMedia('(display-mode: standalone)').matches && !sessionStorage.getItem('pomel-fs-tip')) { try { sessionStorage.setItem('pomel-fs-tip', '1'); } catch {} toast('Pour un vrai plein écran sur iPhone : <b>Partager → Sur l’écran d’accueil</b>, puis ouvre Pomel depuis l’icône.', { ico: 'info' }); }
+        try { ask?.call(html, { navigationUI: 'hide' })?.catch?.(() => {}); } catch {}
+      } else if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document)?.catch?.(() => {}); } catch {} }
+      window.pmS4Fit?.();
+      setTimeout(() => window.pmS4Fit?.(), 350);
+    };
+    const onFsChange = () => { if (!fsEl()) setFs(false); };
+    fsBtn.addEventListener('click', () => { setFs(!html.classList.contains('pm-fs')); fsBtn.blur(); });
+    window.addEventListener('resize', refit);
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
     LAND.addEventListener('change', onLand);
     html.classList.toggle('pm-land', LAND.matches);
     const off = (await import('../lib/ui.js')).bus.on('me', (m) => { if (window.state) window.state.balance = m.balance; });
@@ -124,7 +147,9 @@ export default {
       el.querySelector('#main-content').innerHTML = `<div class="empty">${icon('info')}<span>PokePom n’a pas pu se charger.</span></div>`;
     }
     return () => {
-      off(); stopSkin();
+      off(); stopSkin(); setFs(false);
+      window.removeEventListener('resize', refit);
+      document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange);
       LAND.removeEventListener('change', onLand); html.classList.remove('pm-land', 'pm-lefty');
       try { window.pmStopMap?.(); window.pmSaveNow?.(); } catch {}
       document.getElementById('page-pokepom')?.remove();

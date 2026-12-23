@@ -1,6 +1,6 @@
 // Composant « pomelo roulette » : 3D si possible, sinon tranche SVG.
 import { ROULETTE_PRIZES } from '../data/catalog.js';
-import { store, act } from './store.js';
+import { store, act, holdMe } from './store.js';
 import { icon } from './icons.js';
 import { nf } from './fmt.js';
 import { toastGain, zestBurst, toast } from './ui.js';
@@ -19,7 +19,7 @@ export function mountFruit(host, { onSpun, size = 440 } = {}) {
   const canvas = host.querySelector('canvas');
   const cap = host.querySelector('[data-cap]');
   host.querySelector('.fruit-pointer').style.transform = 'translateX(-50%) rotate(-90deg)';
-  let p3 = null, disposed = false, spinning = false;
+  let p3 = null, disposed = false, spinning = false, release = null;
 
   const caption = () => {
     const me = store.me;
@@ -47,17 +47,22 @@ export function mountFruit(host, { onSpun, size = 440 } = {}) {
   async function doSpin() {
     if (spinning) return;
     spinning = true; caption();
+    release = holdMe(); // le solde ne bouge qu'une fois le fruit arrêté
+    const seen = btn.getBoundingClientRect();
+    if (seen.top < 0 || seen.bottom > innerHeight) btn.scrollIntoView({ block: 'center', behavior: 'smooth' }); // lancé avec le bouton : on montre le fruit
     try {
       const r = await act('roulette_spin', {}, { refresh: false });
-      if (p3) { p3.setOpen(1); await p3.spinTo(r.index); }
+      if (p3) { p3.setOpen(1); await Promise.race([p3.spinTo(r.index), new Promise((res) => setTimeout(res, 7000))]); } // hors écran, l'animation est en pause : on n'attend pas sans fin
       else await new Promise((res) => setTimeout(res, 1200));
+      if (disposed) return;
+      release();
       showResult(r.amount);
       toastGain(r.amount, 'Roulette du jour');
       const b = btn.getBoundingClientRect(); zestBurst(b.left + b.width / 2, b.top + b.height * 0.45, 46);
       if (p3) p3.burst();
       (await import('./store.js')).refreshMe();
       onSpun?.(r);
-    } catch { /* message déjà affiché */ }
+    } catch { /* message déjà affiché */ } finally { release(); }
     spinning = false; caption();
   }
   function showResult(amount) {
@@ -82,7 +87,7 @@ export function mountFruit(host, { onSpun, size = 440 } = {}) {
   });
   btn.addEventListener('click', () => { if (!p3 && store.me?.can_spin) doSpin(); });
 
-  return { spin: doSpin, caption, dispose() { disposed = true; p3?.dispose(); } };
+  return { spin: doSpin, caption, dispose() { disposed = true; release?.(); p3?.dispose(); } };
 }
 
 // Bocal de pièces : nombre de pièces ~ log du solde

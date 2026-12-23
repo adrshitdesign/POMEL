@@ -703,7 +703,7 @@ const ENGINE = {
         if (on && A) {
           let dh = B[2] - A[2]; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
           const gx = A[0] + (B[0] - A[0]) * k, gz = A[1] + (B[1] - A[1]) * k;
-          ghostMesh.position.set(gx, 0, gz); ghostMesh.rotation.y = A[2] + dh * k;
+          ghostMesh.position.set(gx, 0, gz); ghostMesh.rotation.set(0, A[2] + dh * k, 0); // les 3 axes : la copie d'une voiture tournée de plus de 90° arrive avec x et z à 180° (fantôme en miroir)
           // tout près de toi il s'efface presque au lieu de clignoter
           const d = Math.hypot(gx - st.x, gz - st.z), mat = ghostMesh.userData.mat;
           if (mat) mat.opacity = 0.28 * Math.min(1, Math.max(0.15, (d - 1.5) / 4));
