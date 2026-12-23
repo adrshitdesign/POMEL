@@ -84,7 +84,7 @@ const script = (file) => new Promise((resolve, reject) => {
 // Le jeu de la S3, puis l'extension S4 (Région 3, histoire, légendaires)
 function loadScript() {
   if (loaded) return loaded;
-  loaded = script('pommon.js').then(() => script('pommon-hd.js')).then(() => script('pommon-maps.js')).then(() => script('pommon-s4.js')).then(() => script('pommon-int.js')).then(() => script('pommon-mon.js')).then(() => script('pommon-fx.js'));
+  loaded = script('pommon.js').then(() => script('pommon-hd.js')).then(() => script('pommon-maps.js')).then(() => script('pommon-s4.js')).then(() => script('pommon-int.js')).then(() => script('pommon-team.js')).then(() => script('pommon-mon.js')).then(() => script('pommon-fx.js'));
   return loaded;
 }
 

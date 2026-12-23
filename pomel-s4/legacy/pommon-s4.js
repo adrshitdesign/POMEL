@@ -2718,6 +2718,7 @@
     const m = cid.match(/^pm-(?:team|teambar|pick|gympick)-(.+)$/);
     if (m && /^pm-(team|teambar)-/.test(cid)) return byUid(m[1]);
     const bs = _pmBattleState;
+    if (canvas.dataset.uid) return byUid(canvas.dataset.uid);
     if (cid === 'pm-battle-player') return !!(bs && bs.playerFighter && bs.playerFighter.instance && bs.playerFighter.instance.shiny);
     if (cid === 'pm-battle-opp') return !!(bs && bs.opponentFighter && bs.opponentFighter.instance && bs.opponentFighter.instance.shiny);
     if (cid.startsWith('pm-coll-')) return (p.collection || []).some((i) => i.pokepomId === id && i.shiny);

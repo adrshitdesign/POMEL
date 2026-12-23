@@ -60,7 +60,7 @@ export function startPokepomFit() {
     bar.querySelector('[data-p="-1"]').disabled = cur === 0; bar.querySelector('[data-p="1"]').disabled = cur === pages.length - 1;
   }
   // Bouton de sortie de l'écran, repris dans la barre : il n'est visible que sur la première page
-  const exitOf = (h) => h.id === 'main-content' ? h.querySelector('.pm-int-out, .pm-header button') : [...h.querySelectorAll('button')].find((b) => /^\s*(Fermer|✕|×)/.test(b.textContent));
+  const exitOf = (h) => h.id === 'main-content' ? h.querySelector('[data-exit], .pm-int-out, .pm-header button') : [...h.querySelectorAll('button')].find((b) => /^\s*(Fermer|✕|×)/.test(b.textContent));
 
   function fit() {
     raf = 0; if (busy) return; busy = true;

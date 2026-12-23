@@ -263,32 +263,24 @@
       const av = PM_AVATARS.find((a) => a.id === b.dataset.av), cv = b.querySelector('canvas'), g = cv.getContext('2d');
       g.setTransform(K, 0, 0, K, 0, 0); g.clearRect(0, 0, 40, 48);
       PMHD.person(g, 12, 22, { shirt: av.body, hair: av.hair, skin: av.skin, cap: '#F5CF4A', bag: '#1F3F8F', scarf: '#F6EBD3' }, 1, 0, 0);
-      b.addEventListener('click', () => { _pmMapAvatar = av.id; window._pmShowCentreMenu(); });
+      b.addEventListener('click', () => { _pmMapAvatar = av.id; window._pmShowCentreMenu('Ça te va très bien !'); });
     });
   }
-  window._pmShowCentreMenu = function () {
+  window._pmShowCentreMenu = function (line, heal) {
     const page = document.getElementById('page-pokepom'); if (!page) return;
     const p = pmGetPlayer(); if (!p) return;
-    const st = {};
-    const items = [
-      { id: 'heal', ico: '✚', label: 'Soigner l’équipe', sub: 'Remet tes PokePoms en pleine forme' },
-      { id: 'team', ico: '⇄', label: 'Gérer l’équipe', sub: `${(p.team || []).length} PokePom${(p.team || []).length > 1 ? 's' : ''} dans l’équipe` },
-      { id: 'dex', ico: '▤', label: 'PomeDex', sub: `${p.collection.length} / ${PM_DEX_IDS.length} capturés` },
-      { id: 'info', ico: '?', label: 'Infos et guide', sub: 'Types, arènes, astuces' },
-      { id: 'out', ico: '↩', label: 'Sortir', sub: 'Retour à la carte' },
-    ];
-    page.innerHTML = `<div class="pm-wrap pm-in">${headerHtml('centre')}${menuHtml(items)}${avatarStrip()}</div>`;
+    const st = heal ? { heal } : {};
+    page.innerHTML = `<div class="pm-wrap pm-in">${headerHtml('centre')}${pmCentreHtml(p)}</div>`; // écran dans pommon-team.js
     const root = page.querySelector('.pm-wrap');
-    bindHeader(root, 'centre', null, st);
+    root.querySelector('.pm-ctr-more').insertAdjacentHTML('beforeend', avatarStrip());
+    bindHeader(root, 'centre', line, st);
     drawAvatars(root);
-    bindMenu(root, items, (it) => {
-      if (it.say) return say(root, it.say);
-      if (it.id === 'heal') { st.heal = Date.now(); window.pmS4Heal(); pmSaveNow(); say(root, 'Un instant… Voilà ! Tes PokePoms sont en pleine forme. Reviens quand tu veux !'); return; }
-      if (it.id === 'team') return pmGoTo('team');
-      if (it.id === 'dex') return pmGoTo('collection');
-      if (it.id === 'info') return pmGoTo('info');
-      if (it.id === 'out') return pmGoTo('home');
+    pmBindCentre(root, (id) => {
+      if (id === 'heal') { window.pmS4Heal(); pmSaveNow(); window._pmShowCentreMenu('Un instant… Voilà ! Tes PokePoms sont en pleine forme. Reviens quand tu veux !', Date.now()); return; }
+      pmGoTo({ team: 'team', dex: 'collection', info: 'info' }[id]);
     });
+    const key = (e) => { if (!root.isConnected) { document.removeEventListener('keydown', key); return; } if (e.key === 'Escape' && !document.querySelector('.pm-s4-modal')) pmGoTo('home'); };
+    document.addEventListener('keydown', key);
   };
 
   /* ── Arènes, Boutique, Dojo, Ligue : la pièce au-dessus du contenu existant ── */
