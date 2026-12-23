@@ -6,7 +6,7 @@ import { bus, toastGain, zestBurst, confirmBox } from '../lib/ui.js';
 import { store, act, refreshMe } from '../lib/store.js';
 import { avatarHtml } from '../lib/people.js';
 import { api, MODE } from '../api/index.js';
-import { loadFeatures, lockedFeatureForRoute, isOpen, isAdmin, isPrelaunch, routeAllowed, seesAll, previewAsPlayer, setPreviewAsPlayer } from '../lib/features.js';
+import { features, loadFeatures, lockedFeatureForRoute, isOpen, isAdmin, isPrelaunch, routeAllowed, seesAll, previewAsPlayer, setPreviewAsPlayer } from '../lib/features.js';
 import { FEATURE_BY_ROUTE } from '../data/roadmap.js';
 import { bellHtml, bellActions, refreshInbox, setupPwa } from '../lib/inbox.js';
 import { prefs, setPref, THEME_LABEL } from '../lib/prefs.js';
@@ -22,7 +22,7 @@ export function renderShell(root) {
   <header class="topbar">
     <a class="topbar-logo" href="#/accueil" aria-label="Pomel — accueil">${logo(24)}</a>
     <nav class="univers" aria-label="Univers">
-      ${UNIVERS.map((u) => `<a class="univers-tab" data-u="${u.id}" href="#/${u.home}">${u.label}<span class="nbadge" data-nb="${u.id}"></span></a>`).join('')}
+      ${UNIVERS.map((u) => `<a class="univers-tab${u.optional ? ' hidden' : ''}" data-u="${u.id}" href="#/${u.home}">${u.label}<span class="nbadge" data-nb="${u.id}"></span></a>`).join('')}
     </nav>
     <div class="topbar-right">
       <a class="chip wallet" href="#/banque" title="Banque">${icon('coin')}<b class="tnum" data-balance>—</b><span class="label">Pomels</span></a>
@@ -53,7 +53,7 @@ export function renderShell(root) {
   <main id="view" tabindex="-1"></main>
   <button class="preview-pill hidden" data-action="previewOff">${icon('user')}Aperçu joueur · <b>revenir en admin</b></button>
   <nav class="bottomnav" aria-label="Univers">
-    ${UNIVERS.map((u) => `<a class="bn-tab" data-u="${u.id}" href="#/${u.home}">${icon(u.icon)}<span>${u.label}</span><span class="nbadge" data-nb="${u.id}"></span></a>`).join('')}
+    ${UNIVERS.map((u) => `<a class="bn-tab${u.optional ? ' hidden' : ''}" data-u="${u.id}" href="#/${u.home}">${icon(u.icon)}<span>${u.label}</span><span class="nbadge" data-nb="${u.id}"></span></a>`).join('')}
   </nav>`;
 
   const prefLabels = () => {
@@ -214,7 +214,8 @@ function renderSubnav(name) {
   updateBadges();
 }
 // Page visible dans les menus : autorisée et sortie (les admins voient aussi la page « Bientôt » où ils sont)
-const pageShown = (k, name) => routeAllowed(k) && (!lockedFeatureForRoute(k) || (seesAll() && k === name));
+// Si l'état des ouvertures n'a pas pu être chargé, une page liée à une nouveauté reste cachée des menus
+const pageShown = (k, name) => routeAllowed(k) && ((seesAll() && k === name) || (!lockedFeatureForRoute(k) && (features.loaded || !FEATURE_BY_ROUTE[k])));
 // L'onglet d'un groupe mène à la dernière page visitée de ce groupe (retenue sur l'appareil)
 const lastInGroup = () => { try { return JSON.parse(localStorage.getItem('pomel-nav-last') || '{}'); } catch { return {}; } };
 function groupTarget(g, members) { const l = lastInGroup()[g]; return members.includes(l) ? l : members[0]; }
@@ -231,10 +232,12 @@ function groupNav(name) {
   if (members.length < 2) return '';
   return `<nav class="groupnav" aria-label="${esc(GROUPS[g].label)}"><span class="groupnav-label">${icon(GROUPS[g].icon)}${esc(GROUPS[g].label)}</span>${members.map((m) => `<a class="pill ${m === k0 ? 'on' : ''}" href="#/${m}" ${m === k0 ? 'aria-current="page"' : ''}>${icon(ROUTES[m].icon)}${esc(ROUTES[m].label)}</a>`).join('')}</nav>`;
 }
-// Univers facultatifs (Groupes) : visibles dès qu'une de leurs pages est sortie ; ils mènent à la première sortie
+// Univers facultatifs (Groupes) : visibles dès qu'une de leurs pages est sortie, y compris pour les admins (sauf quand
+// ils sont sur une de ces pages, ouverte par son adresse) ; ils mènent à la première sortie
 function univers() {
+  const { name } = parseHash();
   for (const u of UNIVERS.filter((x) => x.optional)) {
-    const open = Object.entries(ROUTES).filter(([k, x]) => x.u === u.id && !x.hidden && routeAllowed(k) && (!lockedFeatureForRoute(k) || seesAll())).map(([k]) => k);
+    const open = Object.entries(ROUTES).filter(([k, x]) => x.u === u.id && !x.hidden && pageShown(k, name)).map(([k]) => k);
     document.querySelectorAll(`[data-u="${u.id}"]`).forEach((a) => { a.classList.toggle('hidden', !open.length); if (open.length) a.setAttribute('href', '#/' + (open.includes(u.home) ? u.home : open[0])); });
   }
   document.querySelector('.bottomnav')?.style.setProperty('--n', String(document.querySelectorAll('.bottomnav .bn-tab:not(.hidden)').length));
