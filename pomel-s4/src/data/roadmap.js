@@ -10,7 +10,7 @@
 
 // Types de gains qui ne comptent pas pour l'objectif collectif
 // (argent qui change juste de poche, ou cadeaux de bienvenue)
-export const COLLECTIVE_EXCLUDED = ['transfer', 'welcome', 'veteran', 'marche', 'hotel'];
+export const COLLECTIVE_EXCLUDED = ['transfer', 'welcome', 'veteran', 'noel', 'marche', 'hotel'];
 
 export const FEATURES = [
   { id: 'battlepass', hint: 'Cent marches. Une par jour, pas plus.', name: 'Battle Pass', icon: 'star', day: 3, goal: 330000, routes: ['battle-pass'],

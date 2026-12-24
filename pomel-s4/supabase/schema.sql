@@ -589,7 +589,7 @@ insert into features (id, name, day, goal, ord, after) values
   ('verger', 'Le Verger', 26, 2850000, 11, null),
   ('pokepom_r3', 'PokePom : la Grande Ceinture', 27, 3000000, 12, 'pokepom'),
   ('legendaires', 'PokePom : les légendaires', 28, 3100000, 13, 'pokepom_r3');
-insert into meta (key, value) values ('collective_excluded', '["transfer","welcome","veteran","marche","hotel"]'::jsonb) on conflict (key) do update set value = excluded.value;
+insert into meta (key, value) values ('collective_excluded', '["transfer","welcome","veteran","noel","marche","hotel"]'::jsonb) on conflict (key) do update set value = excluded.value;
 -- Jour J : fixé au premier passage du script (un admin peut le changer ensuite)
 insert into meta (key, value) values ('launch_at', to_jsonb(now())) on conflict (key) do nothing;
 insert into incidents (idx, kind, label, text) values
@@ -673,13 +673,34 @@ create or replace function _pub(p profiles) returns jsonb language sql stable as
 $$;
 create or replace function _pubid(u uuid) returns jsonb language sql stable as $$ select _pub(p) from profiles p where p.id = u $$;
 
+-- Cadeau de Noël 2026 : il tombe le 25 à minuit ('soon' avant), une fois par joueur inscrit avant, à ouvrir jusqu'au 5 janvier inclus.
+-- meta 'noel_at' peut changer l'heure (tests).
+-- Type 'noel' : ne compte pas dans l'objectif collectif (COLLECTIVE_EXCLUDED, roadmap.js), sinon tout s'ouvrirait d'un coup.
+create or replace function _noel_state(p profiles) returns text language sql stable as $$
+  select case when _day() > date '2027-01-05' or p.created_at >= timestamptz '2026-12-25 00:00 Europe/Paris' then null
+    when now() < coalesce((select (value #>> '{}')::timestamptz from meta where key = 'noel_at'), timestamptz '2026-12-25 00:00 Europe/Paris') then 'soon'
+    when p.stats ? 'noel26' then 'opened' else 'ready' end
+$$;
+create or replace function noel_claim() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); p profiles; s text; b bigint;
+begin
+  select * into p from profiles where id = u for update;
+  s := _noel_state(p);
+  if s is null then perform _err('Le cadeau de Noël n’est plus disponible.'); end if;
+  if s = 'soon' then perform _err('Patience : le cadeau tombe à minuit.'); end if;
+  if s = 'opened' then perform _err('Tu as déjà ouvert ton cadeau de Noël.'); end if;
+  update profiles set stats = coalesce(stats, '{}'::jsonb) || '{"noel26": 1}'::jsonb where id = u;
+  b := _credit(u, 25000, 'noel', 'Cadeau de Noël 2026');
+  return jsonb_build_object('amount', 25000, 'balance', b);
+end $$;
+
 create or replace function _me_view(u uuid) returns jsonb language sql stable as $$
   select _pub(p) || jsonb_build_object(
     'owned', p.owned, 'custom_titles', p.custom_titles,
     'streak', jsonb_build_object('days', _streak_days(p), 'last', p.streak -> 'last', 'claimed_today', (p.streak ->> 'last') = _day()::text),
     'can_spin', (p.last_spin is distinct from _day()) and _roulette_open(), 'spun_today', p.last_spin = _day(), 'gift_today', p.last_gift = _day(),
     'bp', p.bp, 'is_admin', p.is_admin, 's3', case when p.s3 is null then null else jsonb_build_object('pseudo', p.s3 ->> 'pseudo', 'wrapped', jsonb_build_object('avatar', p.s3 -> 'wrapped' -> 'avatar')) end, 'total_spent', p.total_spent,
-    'pfc_today', p.pfc_last = _day(), 'mission_today', p.mission_day = _day(), 'hotel_today', p.hotel_day = _day(), 'stats', p.stats)
+    'pfc_today', p.pfc_last = _day(), 'mission_today', p.mission_day = _day(), 'hotel_today', p.hotel_day = _day(), 'stats', p.stats, 'noel', _noel_state(p))
   from profiles p where p.id = u
 $$;
 
@@ -2906,7 +2927,7 @@ begin
     'spend', coalesce((select jsonb_object_agg(type, v) from (select type, sum(-amount) v from tx where amount < 0 and at >= since group by type) t), '{}'),
     'weeks', coalesce((select jsonb_agg(jsonb_build_object('week', w, 'active', a, 'median', m, 'p10', p10, 'p90', p90) order by w) from (
       select w, count(*) a, round(percentile_cont(0.5) within group (order by g)) m, round(percentile_cont(0.1) within group (order by g)) p10, round(percentile_cont(0.9) within group (order by g)) p90 from (
-        select user_id, to_char((at at time zone 'Europe/Paris')::date, 'IYYY-"S"IW') w, sum(amount) filter (where amount > 0 and type not in ('welcome', 'veteran', 'admin')) g
+        select user_id, to_char((at at time zone 'Europe/Paris')::date, 'IYYY-"S"IW') w, sum(amount) filter (where amount > 0 and type not in ('welcome', 'veteran', 'noel', 'admin')) g
         from tx where at >= since group by 1, 2) x where g > 0 group by w) t), '[]'));
 end $$;
 -- Export des transactions (CSV côté navigateur) : date, joueur, type, libellé, montant

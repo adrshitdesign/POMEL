@@ -12,6 +12,10 @@
 // Fichier sans Three.js : le garage s'en sert aussi pour le 0 à 100.
 export const G = 9.81;
 const RHO = 1.2, CRR = 0.013, EFF = 0.88, LS = 0.1, SIGMA = 0.35, KP = 16;
+// Relance de dérive : vitesse de charge, poussée (m/s²), durée (s) d'une réserve pleine, adhérence en plus pendant la dérive.
+// Réglé avec un pilote auto : ~1 s de mieux au tour sur les circuits rapides, 3 à 4 s dans les épingles ; zigzaguer en ligne
+// droite perd toujours du temps (vrai jusqu'à grip 0.12 / push 4, faux à 0.2 / 6 : revérifier avant de monter).
+const DRIFT = { charge: 2.2, push: 4, last: 0.9, grip: 0.12 };
 const TAU = 2 * Math.PI / 60; // tr/min → rad/s
 
 // Fiches techniques (masse, empattement, voie, hauteur du centre de gravité, part du poids sur l'avant…)
@@ -53,7 +57,7 @@ export function vehicle(c) {
 }
 
 export function resetDrive(st) {
-  Object.assign(st, { gi: 0, erpm: 0, shiftT: 0, shiftCd: 0, boost: 0, limT: 0, aF: 0, aR: 0, fyD: 0, axF: 0, ayF: 0, rollV: 0, pitchV: 0, spin: 0, slip: 0, thr: 0, load: 0, shifted: 0, handT: 0, sd: 0 });
+  Object.assign(st, { gi: 0, erpm: 0, shiftT: 0, shiftCd: 0, boost: 0, limT: 0, aF: 0, aR: 0, fyD: 0, axF: 0, ayF: 0, rollV: 0, pitchV: 0, spin: 0, slip: 0, thr: 0, load: 0, shifted: 0, handT: 0, sd: 0, dq: 0, dqOn: 0 });
 }
 
 const engineTorque = (V, w, thr, boost, cut) => {
@@ -74,7 +78,7 @@ export function driveStep(st, inp, V, dt, env) {
   const c = V.c, racing = env.racing;
   const fx = Math.sin(st.head), fz = Math.cos(st.head), rx = fz, rz = -fx;
   let u = st.vx * fx + st.vz * fz, v = st.vx * rx + st.vz * rz, r = st.yaw;
-  const speed = Math.abs(u), mu = V.mu0 * (env.curb ? 0.94 : 1);
+  const speed = Math.abs(u), mu = V.mu0 * (env.curb ? 0.94 : 1) * (1 + DRIFT.grip * Math.min(1, (st.dq || 0) * 3));
   const L = V.L, la = V.la, lb = V.lb, m = V.m;
 
   // ── Direction : limitée à ce que l'avant peut tenir (aide au clavier), plus vive à basse vitesse ──
@@ -183,6 +187,17 @@ export function driveStep(st, inp, V, dt, env) {
   if (inp.hand && racing) {
     const vy = v - lb * r, sp = Math.hypot(u, vy);
     if (sp > 0.5) { const F = (mu * 0.8 * FzR) / Math.sqrt(c.hand); FxR = (-F * u) / sp; FyR = (-F * vy) / sp; }
+  }
+
+  // ── Relance de dérive ── une vraie glisse au frein à main (8 à 45°) charge une réserve ; frein à main lâché et gaz
+  // remis, elle pousse la voiture. En ligne droite rien ne se charge ; trop d'angle, les freins ou un mur la vident.
+  const ab = Math.abs(beta), sliding = racing && u > 9 && (inp.hand || st.handT > 0) && ab > 0.14;
+  if (sliding && ab < 0.8) st.dq = Math.min(1, (st.dq || 0) + dt * DRIFT.charge * Math.min(1, (ab - 0.14) / 0.12));
+  else if (ab >= 0.8 || inp.brake) st.dq = Math.max(0, (st.dq || 0) - dt * 3);
+  st.dqOn = 0;
+  if (!inp.hand && racing && st.dq > 0) {
+    if (gasV > 0 && u > 0) { st.dqOn = Math.min(1, st.dq * 4) * gasV; FxR += m * DRIFT.push * st.dqOn * (u / (Math.hypot(u, v) || 1)); }
+    st.dq = Math.max(0, st.dq - dt / DRIFT.last);
   }
 
   // ── Équations du mouvement ──

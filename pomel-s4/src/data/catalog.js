@@ -14,6 +14,7 @@ export const ROULETTE_PRIZES = [
 export const ROULETTE_OPEN = { h: 9, m: 15 };
 export const STREAK_REWARDS = [1000, 1000, 1000, 1000, 2500];
 export const GIFT_MAX = 1000;
+export const NOEL_GIFT = 25000; // cadeau de Noël 2026 (même montant dans noel_claim, 02_functions.sql)
 
 // Couleurs de pseudo (classes CSS .name-*)
 export const NAME_STYLES = {

@@ -9,7 +9,7 @@ import { pickPlayer } from '../lib/picker.js';
 import { STREAK_REWARDS } from '../data/catalog.js';
 
 const TYPE_LABEL = { roulette: 'Roulette', streak: 'Série', gift: 'Cadeau', transfer: 'Virement', shop: 'Boutique', bet: 'Paris', quete: 'Quêtes', mission: 'Missions', hotel: 'Hôtel', marche: 'Marché Noir',
-  snake: 'Serpent', rer: 'RER Runner', flappy: 'Flappy', tetris: 'Tetris', g2048: '2048', weekly: 'Classement hebdo', battlepass: 'Battle Pass', pfc: 'PFC', jardin: 'Verger', pokepom: 'PokePom', carriere: 'Carrière', group: 'Groupe', welcome: 'Bienvenue', veteran: 'Vétéran', proverbe: 'Proverbe' };
+  snake: 'Serpent', rer: 'RER Runner', flappy: 'Flappy', tetris: 'Tetris', g2048: '2048', weekly: 'Classement hebdo', battlepass: 'Battle Pass', pfc: 'PFC', jardin: 'Verger', pokepom: 'PokePom', carriere: 'Carrière', group: 'Groupe', welcome: 'Bienvenue', veteran: 'Vétéran', noel: 'Noël', proverbe: 'Proverbe' };
 
 export default {
   async mount(el, { arg }) {

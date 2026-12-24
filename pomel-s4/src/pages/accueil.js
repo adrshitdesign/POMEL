@@ -2,7 +2,7 @@ import { icon } from '../lib/icons.js';
 import { esc } from '../lib/dom.js';
 import { nf, countdown } from '../lib/fmt.js';
 import { bus } from '../lib/ui.js';
-import { store } from '../lib/store.js';
+import { store, refreshMe } from '../lib/store.js';
 import { api } from '../api/index.js';
 import { mountFruit, jarHtml, jarUpdate } from '../lib/fruit.js';
 import { netMapSvg, lineLegend } from '../lib/netmap.js';
@@ -16,12 +16,37 @@ import { seasonTrack } from './saison.js';
 import { earnStatus } from '../lib/earn.js';
 import { lockArt } from './bientot.js';
 
+// Cadeau de Noël 2026 : compte à rebours jusqu'au 25 à minuit, puis il s'ouvre tout seul une fois par visite tant
+// qu'il n'est pas pris. Ensuite reste un bouton pour relire le mot (jusqu'au 5 janvier).
+let noelShown = false;
+function noelGift(el) {
+  if (!store.me?.noel) return () => {};
+  const at = (import.meta.env.DEV && +localStorage.getItem('noel-at')) || Date.parse('2026-12-25T00:00:00+01:00');
+  const b = document.createElement('button'); b.type = 'button'; let gone = false, next = 0, was = null;
+  const go = () => import('../lib/noel.js').then((m) => { if (!gone) m.openNoel(store.me); }).catch(() => {});
+  const p2 = (n) => String(n).padStart(2, '0');
+  const draw = () => {
+    const s = store.me?.noel; if (!s) { b.remove(); return; }
+    b.className = `noel-pill${s === 'soon' ? ' soon' : ''}`;
+    if (s === 'soon') { const t = Math.max(0, Math.ceil((at - Date.now()) / 1000)); b.innerHTML = `${icon('gift')}<span>Un cadeau tombe dans ${p2(Math.floor(t / 3600))}:${p2(Math.floor(t / 60) % 60)}:${p2(t % 60)}</span>`; } else if (s !== was) b.innerHTML = `${icon('gift')}${s === 'ready' ? 'Ton cadeau de Noël' : 'Le mot de Noël'}`;
+    was = s;
+    if (s === 'ready' && !noelShown) { noelShown = true; setTimeout(go, 600); }
+  };
+  b.onclick = () => { if (store.me.noel !== 'soon') go(); };
+  import('../styles/noel.css').then(() => { if (!gone) document.body.appendChild(b); });
+  // à minuit, c'est le serveur qui décide : on lui redemande jusqu'à ce que le cadeau soit là
+  const tick = setInterval(() => { if (store.me?.noel !== 'soon') return; draw(); if (Date.now() >= at && Date.now() > next) { next = Date.now() + 4000 + Math.random() * 3000; refreshMe(); } }, 1000);
+  const off = bus.on('me', draw); draw();
+  return () => { gone = true; clearInterval(tick); b.remove(); off?.(); };
+}
+
 export default {
   async mount(el) {
     // Avant l'ouverture officielle : page d'attente
     if (isPrelaunch()) return (await import('./avant.js')).default.mount(el);
     const me = store.me;
     const all = seesAll();
+    const noelOff = noelGift(el);
     el.innerHTML = `
     <div class="page">
       <section class="hero">
@@ -170,7 +195,7 @@ export default {
       bal = m.balance; fruit.caption();
     });
 
-    return () => { clearInterval(timer); clearInterval(mineTimer); fruit.dispose(); offFeed(); offMe(); offFeat(); offMeToday(); };
+    return () => { clearInterval(timer); clearInterval(mineTimer); fruit.dispose(); offFeed(); offMe(); offFeat(); offMeToday(); noelOff(); };
   },
 };
 

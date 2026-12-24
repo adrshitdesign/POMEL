@@ -4,7 +4,7 @@
 // Supabase (supabase/schema.sql). Sert au mode démo et aux tests.
 // ═══════════════════════════════════════════════════════════
 import {
-  SHOP_BY_ID, GROUP_SHOP_BY_ID, ROULETTE_PRIZES, STREAK_REWARDS, GIFT_MAX, GAMES, gameReward, WEEKLY_PRIZES, WEEKLY_CONSOLATION,
+  SHOP_BY_ID, GROUP_SHOP_BY_ID, ROULETTE_PRIZES, STREAK_REWARDS, GIFT_MAX, NOEL_GIFT, GAMES, gameReward, WEEKLY_PRIZES, WEEKLY_CONSOLATION,
   BP_GAMES, bpThreshold, BP_REWARD, BP_REROLL_COST, PFC_WINS, PFC_REWARD, QUETE_MAX, MISSION_MAX, BET_ODDS, S3_LINK_REWARD, s3TitlesFor, SHOP, shopExpired, bpThemeFor, scoreText, scoreLabel, GAME_ROUTE } from '../data/catalog.js';
 import { STATIONS, EDGES, TEAMS, TEAM_IDS, ACTIONS_PER_DAY, MAX_STRENGTH, INCIDENTS, adjacency, LINES } from '../data/network.js';
 import { FEATURES, FEATURE_BY_ID, COLLECTIVE_EXCLUDED } from '../data/roadmap.js';
@@ -138,12 +138,15 @@ const listeners = new Set();
 export function onRealtime(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function emit(channel, payload) { setTimeout(() => listeners.forEach((fn) => fn(channel, payload)), 0); }
 
+// Cadeau de Noël 2026 : il tombe le 25 à minuit ('soon' avant), une fois par joueur inscrit avant, à ouvrir jusqu'au 5 janvier inclus
+const noelAt = () => (import.meta.env?.DEV && +globalThis.localStorage?.getItem('noel-at')) || Date.parse('2026-12-25T00:00:00+01:00'); // clé locale : tests
+const noelState = (u) => (Date.now() >= Date.parse('2027-01-06T00:00:00+01:00') || Date.parse(u.created_at) >= Date.parse('2026-12-25T00:00:00+01:00') ? null : Date.now() < noelAt() ? 'soon' : u.stats.noel26 ? 'opened' : 'ready');
 function meView(u) {
   const today = dayKey();
   return {
     ...pub(u), is_admin: !!u.is_admin, owned: u.owned, custom_titles: u.custom_titles, streak: { days: streakDays(u), last: u.streak.last, claimed_today: u.streak.last === today },
     can_spin: u.last_spin !== today && rouletteOpenNow(), spun_today: u.last_spin === today, gift_today: u.last_gift === today,
-    bp: u.bp, s3: u.s3, total_spent: u.total_spent, pfc_today: u.pfc_last === today, mission_today: u.mission_day === today,
+    bp: u.bp, s3: u.s3, total_spent: u.total_spent, pfc_today: u.pfc_last === today, mission_today: u.mission_day === today, noel: noelState(u),
     hotel_today: u.hotel_day === today, stats: u.stats,
   };
 }
@@ -348,7 +351,7 @@ const H = {
       const d = (D[dk(t.at)] = D[dk(t.at)] || { day: dk(t.at), created: 0, spent: 0, u: new Set() });
       if (t.amount > 0) { d.created += t.amount; src[t.type] = (src[t.type] || 0) + t.amount; } else { d.spent -= t.amount; spend[t.type] = (spend[t.type] || 0) - t.amount; }
       d.u.add(t.user_id);
-      if (t.amount > 0 && !['welcome', 'veteran', 'admin'].includes(t.type)) { const w = weekKey(new Date(t.at)); (W[w] = W[w] || {})[t.user_id] = (W[w][t.user_id] || 0) + t.amount; }
+      if (t.amount > 0 && !['welcome', 'veteran', 'noel', 'admin'].includes(t.type)) { const w = weekKey(new Date(t.at)); (W[w] = W[w] || {})[t.user_id] = (W[w][t.user_id] || 0) + t.amount; }
     });
     const pct = (a, q) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y), i = (s.length - 1) * q, lo = Math.floor(i); return Math.round(s[lo] + (s[Math.ceil(i)] - s[lo]) * (i - lo)); };
     return { days: Object.values(D).sort((a, b) => a.day.localeCompare(b.day)).map((d) => ({ day: d.day, created: d.created, spent: d.spent, players: d.u.size })), sources: src, spend,
@@ -537,6 +540,13 @@ const H = {
     u.streak = { days: cur + 1, last: d };
     credit(u, reward, 'streak', `Série quotidienne — jour ${cur + 1}/5`);
     return { day: cur + 1, reward, balance: u.balance };
+  },
+  noel_claim: (ctx) => {
+    const u = ctx.me, s = noelState(u);
+    ensure(s, 'Le cadeau de Noël n’est plus disponible.'); ensure(s !== 'soon', 'Patience : le cadeau tombe à minuit.'); ensure(s === 'ready', 'Tu as déjà ouvert ton cadeau de Noël.');
+    u.stats.noel26 = 1;
+    credit(u, NOEL_GIFT, 'noel', 'Cadeau de Noël 2026');
+    return { amount: NOEL_GIFT, balance: u.balance };
   },
   gift_send: (ctx, { to }) => {
     const u = ctx.me, d = dayKey(), r = userById(to);

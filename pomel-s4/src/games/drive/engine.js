@@ -41,7 +41,7 @@ const ENGINE = {
     const t = trackOfWeek(), d = nextChange().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
     return `Circuit de la semaine : <b>${t.name}</b> (${AMBIANCES[t.amb].name.toLowerCase()}). ${t.text} Un tour, bats ton fantôme. Nouveau circuit ${d}.`;
   },
-  controls: '↑ ACCÉLÉRER · ↓ FREINER · ← → DIRIGER · ESPACE FREIN À MAIN · R REPLACER · ENTRÉE RECOMMENCER · C CAMÉRA · M SON · P PAUSE · MANETTE : START POUR LANCER OU RECOMMENCER',
+  controls: '↑ ACCÉLÉRER · ↓ FREINER · ← → DIRIGER · ESPACE FREIN À MAIN (GLISSE PUIS RÉACCÉLÈRE : RELANCE) · R REPLACER · ENTRÉE RECOMMENCER · C CAMÉRA · M SON · P PAUSE · MANETTE : START POUR LANCER OU RECOMMENCER',
   rewardText: 'Plus ton chrono est bas, plus tu gagnes (environ 3,6 Pomels par seconde gagnée sur 2 minutes).',
   fmt: (score) => scoreText('drive', score),
   overTitle: () => (lastResult ? `<b>${fmt(lastResult.time)}</b>${lastResult.best ? ' · record perso' : lastResult.delta != null ? ` · ${fmtD(lastResult.delta)}` : ''}` : 'Course <b>abandonnée</b>'),
@@ -113,6 +113,7 @@ const ENGINE = {
       .dh-speedo .rpm { fill: none; stroke: #F5CF4A; stroke-width: 7; stroke-linecap: round; transition: stroke .15s; }
       .dh-speedo .rpm.red { stroke: #ff5a6a; }
       .dh-spd { position: absolute; left: 0; right: 0; top: 58px; text-align: center; font: 800 46px/1 var(--font, sans-serif); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+      .dh-speedo.boost .dh-spd { color: #4fe08a; } .dh-speedo.boost .rpm { stroke: #4fe08a; }
       .dh-kmh { position: absolute; left: 0; right: 0; top: 108px; text-align: center; font-size: 10px; letter-spacing: .18em; color: #A3B4A8; }
       .dh-gear { position: absolute; left: 50%; top: 128px; transform: translateX(-50%); width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font: 800 16px var(--font, sans-serif); background: rgba(255, 255, 255, .1); }
       .dh .dh-map { position: absolute; left: 12px; bottom: 12px; width: 132px; height: 132px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .12); background: rgba(7, 10, 12, .6); }
@@ -458,7 +459,7 @@ const ENGINE = {
           const keep = 1 - Math.min(0.92, 0.02 + 3.2 * a ** 1.4);  // frôler ≈ -5 %, en biais ≈ -25 à -60 %, de face ≈ -90 %
           const vt2 = vt * keep, vn2 = -vn * 0.25;
           st.vx = tx * vt2 + n.x * vn2 * s2; st.vz = tz * vt2 + n.z * vn2 * s2;
-          st.yaw *= 0.6;
+          st.yaw *= 0.6; if (vn > 1.5) st.dq = 0; // toucher le mur annule la relance de dérive
           if (vn > 4) { st.shake = Math.min(1, vn / 12); thump(vn); st.stun = Math.max(st.stun || 0, Math.min(1.2, 0.4 + vn / 12)); if (import.meta.env.DEV) { st.dbgHits = (st.dbgHits || 0) + 1; (st.dbgLog = st.dbgLog || []).push([+st.t.toFixed(1), st.idx, +vn.toFixed(1), +a.toFixed(2), +keep.toFixed(2), Math.round(Math.hypot(vt, vn) * 3.6)]); } }
         }
         // frottement contre le muret : étincelles côté contact
@@ -720,6 +721,7 @@ const ENGINE = {
         if (st.phase === 'race') { const bar = H$[`s${st.sec.length}`]; if (bar && !bar.className) bar.className = 'cur'; }
         if (st.phase === 'race' && st.t > 1.2 && H$.center.textContent) { H$.center.textContent = ''; H$.center.className = 'dh-center'; }
         H$.speed.textContent = Math.round(Math.abs(st.vl) * 3.6);
+        { const on = (st.dqOn || 0) > 0.15; if (on !== st.dqHud) { st.dqHud = on; H$.speedo.classList.toggle('boost', on); if (on && !st.dqTold) { st.dqTold = true; flash('RELANCE DE DÉRIVE', 1.1, 'good'); } } }
         H$.gear.textContent = st.gear;
         // écart en direct avec le fantôme, au même point du circuit
         if ((deltaT += dt) > 0.1) {

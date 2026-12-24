@@ -140,6 +140,23 @@ await as('Adr', 'features_state').then((r) => ok(r.features.every((f) => !f.open
 await run(`update meta set value = to_jsonb(now() - interval '400 days') where key = 'launch_at'`);
 const s = await as('Adr', 'streak_claim'); ok(s?.reward === 1000, 'série');
 await as('Adr', 'streak_claim', {}, 'déjà validée');
+{ // cadeau de Noël 2026 (les tests peuvent tourner après les fêtes : on ne vérifie le gain que pendant la période)
+  await run(`update profiles set created_at = '2026-12-20' where id = '${ids.Adr}'`);
+  await run(`insert into meta (key, value) values ('noel_at', to_jsonb(now() + interval '1 hour')) on conflict (key) do update set value = excluded.value`);
+  if ((await as('Adr', 'me'))?.noel) { ok((await as('Adr', 'me')).noel === 'soon', 'Noël : pas avant minuit'); await as('Adr', 'noel_claim', {}, 'tombe à minuit'); }
+  await run(`update meta set value = to_jsonb(now() - interval '1 hour') where key = 'noel_at'`);
+  const st = (await as('Adr', 'me'))?.noel;
+  if (st) {
+    const c0 = (await as('Adr', 'features_state')).collective, g = await as('Adr', 'noel_claim');
+    ok(st === 'ready' && g?.amount === 25000 && (await as('Adr', 'me')).noel === 'opened', 'Noël : 25 000 Pomels');
+    await as('Adr', 'noel_claim', {}, 'déjà ouvert');
+    ok((await as('Adr', 'features_state')).collective === c0, 'Noël : hors objectif collectif');
+    await run(`update profiles set created_at = '2026-12-26' where id = '${ids.Moka}'`);
+    await as('Moka', 'noel_claim', {}, 'plus disponible');
+    // on remet le solde comme avant : la suite des tests compte dessus
+    await run(`update profiles set balance = balance - 25000, total_earned = total_earned - 25000 where id = '${ids.Adr}'`); await run(`delete from tx where type = 'noel'`);
+  }
+}
 const sp = await as('Adr', 'roulette_spin');
 if (sp) ok(sp.amount > 0, 'roulette'); // peut échouer avant 9h15
 await as('Adr', 'gift_send', { to: ids.Zeste }).then((r) => ok(r?.amount >= 1, 'cadeau'));

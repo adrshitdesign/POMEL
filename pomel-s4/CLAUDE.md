@@ -255,11 +255,14 @@ Pas de variables `vars.*` sur GitHub : l'URL et la clé sont écrites directemen
 - Plein écran immersif (`immersive: true`) : le jeu prend tout l'écran sans colonnes autour (bouton ⤢ de l'image, ou téléphone tourné à l'horizontale). Vrai plein écran du navigateur quand il existe ; sur iPhone (Safari ne sait pas), le jeu couvre la page et un message conseille d'ajouter Pomel à l'écran d'accueil.
 - Au doigt : joystick qui se place sous le pouce gauche (droit en gaucher), gauche/droite dosable pour tourner, vers le bas pour freiner ; accélération automatique ; FREIN et FAM sous l'autre pouce, compteur au-dessus.
 - Aides de conduite (physics.js) : contre-braquage assisté (les roues suivent la glisse, plafonné à 20°, amorti par la rotation ; on sort d'une dérive en accélérant). L'aide à la stabilité vise le braquage du pilote seul (`st.sd`), jamais le contre-braquage assisté, sinon la voiture repart dans l'autre sens en fin de dérive, cercle d'adhérence adouci et antipatinage qui laisse au moins 60 % de la motricité en virage.
+- Relance de dérive (`DRIFT`, physics.js) : une vraie glisse au frein à main (8 à 45°) charge `st.dq` ; frein à main lâché et gaz remis, elle pousse la voiture et donne un peu d'adhérence. Toucher le mur, freiner ou partir en tête-à-queue la vide. Compteur vert pendant l'effet. Ne pas monter `grip`/`push` sans vérifier que zigzaguer en ligne droite reste perdant.
 - Recommencer tout de suite : bouton ↻ du HUD, Entrée (ou Retour arrière), Start ou Select sur la manette. Sur l'écran de départ, Start ou A lance la course (`padMenu()`). Le moteur appelle `api.restart()`, la page relance une partie neuve.
 - Fantôme : sur l'écran de départ, « Mon record » (gardé sur l'appareil) ou « N°1 » (de la semaine en course libre, du jour au défi ; flèches de la manette pour changer). Après un score accepté, le jeu envoie le tracé du tour (`drive_ghost_save`) : le serveur ne le garde que s'il colle au meilleur chrono de la semaine (une image par 0,1 s). `drive_ghost_top` renvoie le n°1 et son tracé (`p_game` : drive ou drivedefi ; colonne `week` = semaine, ou 'D' + date pour le défi) ; le fantôme prend la voiture du tour enregistré.
 - `fx.js` : fumée des pneus, étincelles contre le muret, feux arrière. Manette gérée dans `engine.js` (`gamepad()`). En local, `__drive.devCam = [x, y, z, visée x, y, z]` fixe la caméra pour les captures.
 
 ## Économie (repères)
+
+- **Cadeau de Noël 2026** : 25 000 Pomels, une fois, à partir du 25 décembre à minuit (`me.noel` = 'soon' avant, compte à rebours sur l'accueil), pour les inscrits avant le 25, jusqu'au 5 janvier inclus (`noel_claim`, `_noel_state`, `me.noel` ; écran `src/lib/noel.js`, ouvert depuis l'accueil). Type `noel` hors objectif collectif. À retirer ensuite.
 
 - Roulette : une fois par jour à partir de 9 h 15, environ 2 100 en moyenne (de 50 à 5 000).
 - Série : 1 000 par jour, 2 500 le 5e jour.
