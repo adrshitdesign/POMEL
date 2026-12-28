@@ -33,7 +33,8 @@ export function buildTrack(ctrl, lapM) {
 
 // ── Textures de la route (canvas, rien à télécharger) ──
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-function asphalt(renderer, wet) {
+// cover : 'neige' (chaussée blanche, traces de roues dégagées) ou 'sable' (sable poussé sur les bords)
+function asphalt(renderer, wet, cover = null) {
   const S = 1024, big = tileNoise(128, 4, 4, 21), mid = tileNoise(256, 16, 3, 22);
   const col = canvas(S, S), g = col.getContext('2d'), img = g.createImageData(S, S);
   const rough = canvas(S / 2, S / 2), rg = rough.getContext('2d'), rimg = rg.createImageData(S / 2, S / 2);
@@ -44,6 +45,11 @@ function asphalt(renderer, wet) {
     if (Math.random() < 0.012) v += 0.18 * Math.random(); // gravillons clairs
     const k = (y * S + x) * 4, c = Math.max(0, Math.min(1, v)) * 255;
     img.data[k] = c * 0.96; img.data[k + 1] = c * 0.97; img.data[k + 2] = c; img.data[k + 3] = 255;
+    if (cover) { // neige tassée sauf dans les traces de roues ; sable poussé par le vent sur les bords
+      const e = Math.abs(u - 0.5) * 2, q = cover === 'neige' ? 0.92 - wear(u) * 0.62 + (b - 0.5) * 0.9 : (e - 0.7) * 2.6 + (b - 0.5) * 2.2 + (m - 0.5) * 0.6;
+      const f = Math.max(0, Math.min(cover === 'neige' ? 0.94 : 0.85, q)), l = 0.94 + (m - 0.5) * 0.14 + (Math.random() - 0.5) * 0.05, C = cover === 'neige' ? [214, 223, 234] : [205, 164, 112];
+      for (let i = 0; i < 3; i++) img.data[k + i] += (C[i] * l - img.data[k + i]) * f;
+    }
   }
   for (let y = 0; y < S / 2; y++) for (let x = 0; x < S / 2; x++) {
     const u = (x * 2) / S, b = big[((y >> 2) & 127) * 128 + ((x >> 2) & 127)];
@@ -56,8 +62,8 @@ function asphalt(renderer, wet) {
   g.strokeStyle = 'rgba(10,10,12,.55)'; g.lineWidth = 1.5;
   for (let i = 0; i < 14; i++) { let x = Math.random() * S, y = Math.random() * S; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 8; k++) { x += (Math.random() - 0.5) * 60; y += Math.random() * 40; g.lineTo(x, y); } g.stroke(); }
   for (let i = 0; i < 3; i++) { g.fillStyle = `rgba(20,20,22,${0.18 + Math.random() * 0.12})`; g.fillRect(Math.random() * S * 0.8, Math.random() * S * 0.8, 60 + Math.random() * 140, 80 + Math.random() * 200); }
-  // marquages (un peu usés) : lignes de rive pleines, axe en pointillés
-  const paint = (x, w, y0, y1) => { for (let y = y0; y < y1; y += 2) { g.fillStyle = `rgba(236,232,222,${0.72 + Math.random() * 0.2})`; g.fillRect(x, y, w, 2); rg.fillStyle = 'rgb(130,130,130)'; rg.fillRect(x / 2, y / 2, w / 2, 1); } };
+  // marquages (un peu usés ; presque effacés sous la neige) : lignes de rive pleines, axe en pointillés
+  const paint = (x, w, y0, y1) => { for (let y = y0; y < y1; y += 2) { g.fillStyle = `rgba(236,232,222,${(0.72 + Math.random() * 0.2) * (cover === 'neige' ? 0.25 : 1)})`; g.fillRect(x, y, w, 2); rg.fillStyle = 'rgb(130,130,130)'; rg.fillRect(x / 2, y / 2, w / 2, 1); } };
   paint(S * 0.035, S * 0.016, 0, S); paint(S * 0.949, S * 0.016, 0, S); paint(S * 0.494, S * 0.012, 0, S * 0.42);
   const mk = (c, srgb) => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t; };
   // grain du bitume : quelques centimètres (la texture fait 13 m de large, d'où la répétition)
@@ -68,11 +74,11 @@ const tex = (renderer, w, h, draw, repeat = true) => { const c = canvas(w, h); d
 const speckle = (g, w, h, base, amp, n, cols = ['255,255,255', '0,0,0']) => { g.fillStyle = base; g.fillRect(0, 0, w, h); for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${cols[(Math.random() * cols.length) | 0]},${Math.random() * amp})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2); } };
 
 // Couleur du sol vue dans les reflets (environnement)
-const GROUND = { verger: 0x3c4a28, foret: 0x2a3322, corniche: 0x6a6450, port: 0x3a3a3c, ville: 0x3a3a3c };
-const FOG = { couchant: 0.00072, matin: 0.0008, heureBleue: 0.00095, nuit: 0.00115, brume: 0.0028 };
+const GROUND = { verger: 0x3c4a28, vignes: 0x46482a, neige: 0xb9c4d0, desert: 0xb98d58, foret: 0x2a3322, corniche: 0x6a6450, port: 0x3a3a3c, ville: 0x3a3a3c };
+const FOG = { couchant: 0.00072, matin: 0.0008, heureBleue: 0.00095, nuit: 0.00115, brume: 0.0028, zenith: 0.0006 };
 
 export function buildWorld(renderer, scene, track, amb = AMBIANCES.couchant, theme = 'ville', ambId = 'couchant') {
-  const city = theme === 'ville' || theme === 'port', green = theme === 'verger' || theme === 'foret';
+  const city = theme === 'ville' || theme === 'port', green = ['verger', 'foret', 'vignes', 'neige'].includes(theme);
   const { P, T, NR, DIST } = track;
   // Soleil, ciel, nuages, lumière d'environnement, brouillard qui fond l'horizon
   const sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(amb.elev), THREE.MathUtils.degToRad(amb.azim));
@@ -88,8 +94,8 @@ export function buildWorld(renderer, scene, track, amb = AMBIANCES.couchant, the
   scene.add(sunLight, sunLight.target, new THREE.HemisphereLight(amb.hemiSky, amb.hemiGround, amb.hemiI));
 
   // ── Route ──
-  const wet = !!amb.night;
-  const road = asphalt(renderer, wet);
+  const wet = !!amb.night || !!track.wet;
+  const road = asphalt(renderer, wet, { neige: 'neige', desert: 'sable' }[theme]);
   const ribbon = (a, b, y, mat, vScale, shadow = true) => {
     const pos = [], uv = [], idx = [];
     for (let i = 0; i <= N; i++) {
@@ -210,9 +216,11 @@ export function buildWorld(renderer, scene, track, amb = AMBIANCES.couchant, the
     for (let r = 0; r < 4; r++) { g.fillStyle = '#5a5e5a'; g.fillRect(0, r * h / 4 + h / 4 - 5, w, 5); for (let i = 0; i < 40; i++) { g.fillStyle = cols[(Math.random() * cols.length) | 0]; const x = i * w / 40 + Math.random() * 2, y = r * h / 4 + 6; g.fillRect(x, y + 8, 5, 12); g.fillStyle = '#e8c9a8'; g.beginPath(); g.arc(x + 2.5, y + 5, 3, 0, 7); g.fill(); } }
   });
   crowd.repeat.set(4, 1);
-  const stand = new THREE.Mesh(new THREE.BoxGeometry(60, 9, 12), [metal, metal, new THREE.MeshStandardMaterial({ color: 0x3a3d42 }), metal, metal, metal]);
+  // gradins en pente : un coin (et non une boîte pleine, qui cachait le public)
+  const wedge = new THREE.Shape([new THREE.Vector2(-4.45, 0), new THREE.Vector2(4.45, 9), new THREE.Vector2(6, 9), new THREE.Vector2(6, 0)]);
+  const stand = new THREE.Mesh(new THREE.ExtrudeGeometry(wedge, { depth: 60, bevelEnabled: false }).rotateY(Math.PI / 2).translate(-30, -4.5, 0), new THREE.MeshStandardMaterial({ color: 0x6d7276, roughness: 0.7, metalness: 0.2 }));
   const face = new THREE.Mesh(new THREE.PlaneGeometry(60, 12.7), new THREE.MeshStandardMaterial({ map: crowd, roughness: 0.9 }));
-  face.rotation.x = -0.79; face.position.set(0, 4.5, -0.1);
+  face.rotation.x = -0.79; face.position.set(0, 4.55, 0.06);
   const standG = new THREE.Group(); standG.add(stand, face);
   stand.position.y = 4.5; stand.castShadow = true;
   // tribune du côté extérieur de la ligne droite de départ (celui qui ne touche pas un autre bout du circuit)

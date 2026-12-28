@@ -15,7 +15,8 @@ import { createDriveAudio } from './audio.js';
 import { smokeFx, sparkFx, tailLights } from './fx.js';
 import { createPost } from './post.js';
 import { floraDispose } from './flora.js';
-import { trackOfWeek, nextChange, AMBIANCES, defiOfDay, TRACKS } from './tracks.js';
+import { trackOfWeek, nextChange, AMBIANCES, defiOfDay, ALL_TRACKS, trackById, medalOf, medalTimes, MEDAL_NAMES } from './tracks.js';
+import { targetsHtml } from './circuits.js';
 let raceHudExtra = null;
 
 // Une course = un seul tour, coupé en 3 secteurs chronométrés (temps intermédiaires comparés au fantôme)
@@ -44,7 +45,7 @@ const ENGINE = {
   controls: '↑ ACCÉLÉRER · ↓ FREINER · ← → DIRIGER · ESPACE FREIN À MAIN (GLISSE PUIS RÉACCÉLÈRE : RELANCE) · R REPLACER · ENTRÉE RECOMMENCER · C CAMÉRA · M SON · P PAUSE · MANETTE : START POUR LANCER OU RECOMMENCER',
   rewardText: 'Plus ton chrono est bas, plus tu gagnes (environ 3,6 Pomels par seconde gagnée sur 2 minutes).',
   fmt: (score) => scoreText('drive', score),
-  overTitle: () => (lastResult ? `<b>${fmt(lastResult.time)}</b>${lastResult.best ? ' · record perso' : lastResult.delta != null ? ` · ${fmtD(lastResult.delta)}` : ''}` : 'Course <b>abandonnée</b>'),
+  overTitle: () => (lastResult ? `<b>${fmt(lastResult.time)}</b>${lastResult.best ? ' · record perso' : lastResult.delta != null ? ` · ${fmtD(lastResult.delta)}` : ''}${lastResult.medal ? ` · ${MEDAL_NAMES[lastResult.medal].toLowerCase()}` : ''}` : 'Course <b>abandonnée</b>'),
   garage: (host, ctx) => import('./garage.js').then((m) => m.mountGarage(host, ctx)),
 
   create(canvas, api) {
@@ -60,14 +61,15 @@ const ENGINE = {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(60, W / H, 0.1, 6000);
     const D = api.defi ? defiOfDay() : null;
-    const TRK = D ? D.track : trackOfWeek(), amb = AMBIANCES[TRK.amb];
+    const TRK = D ? D.track : api.libre || trackOfWeek(), amb = AMBIANCES[TRK.amb];
     GHOST_KEY = D ? `pomel-drive-defi-${D.key}-v4` : ghostKey(TRK.id);
     // les fantômes des défis passés ne servent plus
     if (D) try { Object.keys(localStorage).filter((k) => k.startsWith('pomel-drive-defi-') && k !== GHOST_KEY).forEach((k) => localStorage.removeItem(k)); } catch {}
     const track = buildTrack(TRK.ctrl, TRK.len);
+    track.wet = !!TRK.wet;
     const { P, T, NR } = track;
     // Signature de la forme du circuit : un fantôme enregistré sur un tracé qui a changé depuis est jeté
-    const SIG = `${N}:${Math.round(track.length)}:${Math.round(P[0].x)}:${Math.round(P[0].z)}:${Math.round(P[(N / 3) | 0].x)}:${Math.round(P[(N / 2) | 0].z)}`;
+    const SIG = `${N}:${Math.round(track.length)}:${Math.round(P[0].x)}:${Math.round(P[0].z)}:${Math.round(P[(N / 3) | 0].x)}:${Math.round(P[(N / 2) | 0].z)}${TRK.grip ? `:g${TRK.grip}` : ''}`;
     const GDT = 0.05; // fantôme enregistré 20 fois par seconde (10 avant déc. 2026)
     const okGhost = (g) => {
       if (!g || !Array.isArray(g.f) || !g.f.length) return null;
@@ -133,6 +135,8 @@ const ENGINE = {
       .dh-fin.show { display: grid; animation: dhFade .4s ease both; }
       .dh-fin b { font: 800 clamp(30px, 6vw, 68px)/1 var(--font, sans-serif); letter-spacing: -.02em; font-style: italic; }
       .dh-fin .t { font: 700 clamp(22px, 3.4vw, 38px) var(--font, sans-serif); font-variant-numeric: tabular-nums; margin-top: 10px; }
+      .dh-fin .m { display: none; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; font: 700 15px var(--font, sans-serif); }
+      .dh-fin .m.on { display: flex; } .dh-fin .m small { font: 500 12px var(--mono, monospace); opacity: .75; }
       .dh-fin .s { font-size: 12px; letter-spacing: .16em; margin-top: 10px; }
       .dh-fin .s.good { color: #4fe08a; } .dh-fin .s.bad { color: #ff8a96; } .dh-fin .s.rec { color: #F5CF4A; }
       .dh-fs { position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .12); background: rgba(8, 10, 14, .62); color: #F4EFE6; pointer-events: auto; cursor: pointer; font-size: 16px; }
@@ -188,10 +192,10 @@ const ENGINE = {
     frame.appendChild(hud);
     // Essais en local uniquement (jamais en ligne) : choisir n'importe quel circuit
     raceHudExtra = null;
-    if (import.meta.env.DEV && !api.defi) {
+    if (import.meta.env.DEV && !api.defi && !api.libre) {
       const pick = document.createElement('select');
       pick.style.cssText = 'position:absolute;top:12px;left:50%;transform:translateX(-50%);pointer-events:auto;z-index:2;padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(8,10,14,.8);color:#F4EFE6;font:600 12px var(--mono, monospace)';
-      pick.innerHTML = TRACKS.map((t) => `<option value="${t.id}"${t.id === TRK.id ? ' selected' : ''}>Essai · ${t.name}</option>`).join('');
+      pick.innerHTML = ALL_TRACKS.map((t) => `<option value="${t.id}"${t.id === TRK.id ? ' selected' : ''}>Essai · ${t.name}</option>`).join('');
       pick.addEventListener('change', () => { globalThis.__driveTrack = pick.value; const h = location.hash; location.hash = '#/jouer'; setTimeout(() => (location.hash = h), 50); });
       pick.addEventListener('keydown', (e) => e.stopPropagation());
       hud.appendChild(pick);
@@ -347,7 +351,9 @@ const ENGINE = {
       const pid = garage ? garage.paint : setup.paint?.[cfg.id];
       const item = pid && (garage || owned.includes(pid)) ? SHOP.find((i) => i.id === pid) : null; // peinture achetée (sinon d'origine)
       const sig = `${cfg.id}|${item?.id || ''}`;
-      carStatsCur = carStats(cfg.id === setup.car ? setup : { car: cfg.id, tune: ZERO }); VP = vehicle(carStatsCur);
+      carStatsCur = carStats(cfg.id === setup.car ? setup : { car: cfg.id, tune: ZERO });
+      if (TRK.grip) carStatsCur = { ...carStatsCur, grip: carStatsCur.grip * TRK.grip }; // chaussée enneigée ou humide
+      VP = vehicle(carStatsCur);
       if (!force && car?.sig === sig) return;
       const token = ++carToken;
       const next = await loadCar(loader, cfg, BASE + cfg.file);
@@ -416,7 +422,7 @@ const ENGINE = {
       const start = hit(9), back = hit(8), a = hit(0);
       if (garage) return;
       const lr = hit(14) || hit(15);
-      if (st.phase === 'idle' || (st.phase === 'done' && (st.doneT || 0) > 1)) { if (lr) setGhostMode(gMode === 'top' ? 'me' : 'top'); if (start || a) { padOn = true; api.restart?.(); } }
+      if (st.phase === 'idle' || (st.phase === 'done' && (st.doneT || 0) > 1)) { if (lr) cycleGhost(); if (start || a) { padOn = true; api.restart?.(); } }
       else if (start || back) restart();
     }
     const input = () => {
@@ -520,11 +526,14 @@ const ENGINE = {
       const time = st.t, prev = readGhost(), vs = st.ghost?.top ? st.ghost : null; // record perso (sur cet appareil) ; vs : fantôme du n°1
       const best = !prev || time < prev.time;
       if (best) { try { localStorage.setItem(GHOST_KEY, JSON.stringify({ time, car: car?.id, sec: st.sec, f: st.frames, dt: GDT, sig: SIG })); } catch {} }
-      lastResult = { time, best: best && !!prev, first: !prev, delta: prev ? time - prev.time : null, sec: st.sec.slice(), ghostSec: prev?.sec || null, ghostTime: prev?.time ?? null };
+      lastResult = { time, best: best && !!prev, first: !prev, delta: prev ? time - prev.time : null, sec: st.sec.slice(), ghostSec: prev?.sec || null, ghostTime: prev?.time ?? null, medal: medalOf(TRK.id, time) };
       // arrivée : ralenti, caméra qui tourne autour de la voiture, bandeau avec le temps
       const sub = !prev ? ['', 'PREMIER CHRONO · TON FANTÔME T’ATTEND'] : best ? ['rec', `NOUVEAU RECORD · ${fmtD(time - prev.time)}`] : ['bad', `RECORD ${fmt(prev.time)} · ${fmtD(time - prev.time)}`];
-      if (vs && !vs.me) sub[1] += ` · ${TOPW.toUpperCase()} ${fmtD(time - vs.time)}`;
-      H$.fin.innerHTML = `<div><b>ARRIVÉE</b><div class="t">${fmt(time)}</div><div class="s ${sub[0]}">${sub[1]}</div></div>`; H$.fin.className = 'dh-fin show';
+      if (vs && !vs.me) sub[1] += ` · ${esc(vs.name.toUpperCase())} ${fmtD(time - vs.time)}`;
+      // médaille du tour, et ce qu'il manque pour la suivante
+      const md = lastResult.medal, next = medalTimes(TRK.id).filter(([, t]) => time > t).pop();
+      const mdHtml = `<div class="m on">${md ? `<i class="medal ${md}"></i>${MEDAL_NAMES[md]}` : ''}${next ? `<small>${MEDAL_NAMES[next[0]].replace('Médaille ', '').replace('de ', '').replace('d’', '')} à ${fmtD(next[1] - time)} s</small>` : ''}</div>`;
+      H$.fin.innerHTML = `<div><b>ARRIVÉE</b><div class="t">${fmt(time)}</div><div class="s ${sub[0]}">${sub[1]}</div>${mdHtml}</div>`; H$.fin.className = 'dh-fin show';
       flash('', 0.01); H$.delta.style.display = 'none'; H$.center.className = 'dh-center'; H$.center.textContent = '';
       H$.s2.className = !prev ? 'on' : time < prev.time ? 'good' : 'bad';
       beep(880, 0.16); setTimeout(() => beep(1320, 0.4), 160);
@@ -533,22 +542,41 @@ const ENGINE = {
       api.score(score);
       const rid = st.rid; setTimeout(() => { if (!disposed && st.rid === rid) { H$.fin.className = 'dh-fin'; api.over(score); } }, 2700);
     }
-    // ── Fantôme : mon record (sur cet appareil) ou celui du n°1 (serveur) : de la semaine en course libre, du jour au défi ──
-    const GGAME = D ? 'drivedefi' : 'drive', TOPW = D ? 'N°1 du jour' : 'N°1';
+    // ── Fantôme : mon record (sur cet appareil), le n°1, le joueur juste devant moi, ou n'importe quel joueur ──
+    // (classement de la semaine en course libre, du jour au défi, du circuit à l'entraînement)
+    const GGAME = D ? 'drivedefi' : api.libre ? 'libre' : 'drive', TOPW = D ? 'N°1 du jour' : 'N°1';
     const GMODE = D ? 'pomel-drive-defi-ghost-mode' : 'pomel-drive-ghost-mode';
-    let gMode = (() => { try { return localStorage.getItem(GMODE) === 'top' ? 'top' : 'me'; } catch { return 'me'; } })();
-    let topInfo = null, extraEl = null, lastRun = null, ghostTok = 0;
-    const ghostModels = new Map();
+    let gMode = (() => { try { const m = localStorage.getItem(GMODE); return ['me', 'top', 'next'].includes(m) || /^p:/.test(m) ? m : 'me'; } catch { return 'me'; } })();
+    let gList = null, extraEl = null, lastRun = null, ghostTok = 0;
+    const ghostModels = new Map(), ghostRuns = new Map(); // tracés déjà reçus : « joueur:score »
+    const runKey = (g) => `${g.id}:${g.score}`;
+    // le joueur visé par un mode ; rien s'il n'a pas de tracé
+    function target(m = gMode) {
+      const L = gList || [], my = L.findIndex((g) => g.id === api.meId?.());
+      if (m === 'top') return L[0]?.has ? L[0] : null;
+      if (m === 'next') { for (let i = (my < 0 ? L.length : my) - 1; i >= 0; i--) if (L[i].has) return L[i]; return null; }
+      return m.startsWith('p:') ? L.find((g) => g.id === m.slice(2) && g.has) || null : null;
+    }
     async function loadTop() {
       if (!api.call) return;
-      try { topInfo = await api.call('drive_ghost_top', { track: TRK.id, game: GGAME }); } catch { topInfo = null; }
-      if (!disposed) renderExtra();
+      try { gList = await api.call('drive_ghost_list', { track: TRK.id, game: GGAME }) || []; } catch { gList = null; }
+      if (!disposed) { renderExtra(); fetchGhost(); }
+    }
+    // le tracé n'est demandé que pour le fantôme choisi ; s'il arrive avant le départ, il prend sa place
+    async function fetchGhost() {
+      const g = target();
+      if (!g || ghostRuns.has(runKey(g))) return;
+      const run = await api.call('drive_ghost_of', { user: g.id, track: TRK.id, game: GGAME }).catch(() => null);
+      if (!run?.f?.length || disposed) return;
+      ghostRuns.set(`${g.id}:${run.score}`, run);
+      if (['intro', 'count'].includes(st.phase) && target() === g) { st.ghost = pickGhost(); recText(); buildGhostMesh(); }
     }
     function pickGhost() {
-      const g = topInfo?.ghost;
-      if (gMode === 'top' && g?.f?.length && Math.hypot(g.f[0][0] - P[4].x, g.f[0][1] - P[4].z) < 8) return { time: (TIME_BASE - g.score) / 100, car: g.car, f: g.f, sec: null, top: true, name: topInfo.leader.pseudo, me: topInfo.leader.id === api.meId?.() };
+      const g = target(), run = g && ghostRuns.get(runKey(g));
+      if (run && Math.hypot(run.f[0][0] - P[4].x, run.f[0][1] - P[4].z) < 8) return { time: (TIME_BASE - run.score) / 100, car: run.car, f: run.f, sec: null, top: true, name: g.pseudo, me: g.id === api.meId?.() };
       return readGhost();
     }
+    const recText = () => { H$.rec.textContent = st.ghost?.top ? `FANTÔME ${st.ghost.me ? 'TOI' : st.ghost.name.toUpperCase()} ${fmt(st.ghost.time)}` : st.ghost ? `RECORD ${fmt(st.ghost.time)}` : 'PREMIER ESSAI'; };
     // fantôme translucide, avec la voiture du tour enregistré
     async function buildGhostMesh() {
       const tok = ++ghostTok;
@@ -564,16 +592,21 @@ const ENGINE = {
       ghostMesh = ghostOf(src); ghostMesh.visible = false; scene.add(ghostMesh);
     }
     function setGhostMode(m) {
-      if (m === 'top' && !topInfo?.ghost) return;
+      if (m !== 'me' && !target(m)) return;
       gMode = m; try { localStorage.setItem(GMODE, m); } catch {}
-      renderExtra();
+      renderExtra(); fetchGhost();
     }
+    // manette : flèches gauche / droite pour passer d'un fantôme à l'autre
+    function cycleGhost() { const M = ['me', 'top', 'next'].filter((m) => m === 'me' || target(m)); setGhostMode(M[(M.indexOf(gMode) + 1) % M.length]); }
     function renderExtra() {
       if (!extraEl) return;
-      const mine = readGhost(), L = topInfo?.leader, G = topInfo?.ghost, meTop = L && L.id === api.meId?.();
-      const topLbl = !L ? `${TOPW} : personne encore` : !G ? `${TOPW} ${esc(L.pseudo)} : pas encore de fantôme` : `${TOPW} · ${meTop ? 'toi' : esc(L.pseudo)} · ${fmt((TIME_BASE - G.score) / 100)}`;
-      const on = gMode === 'top' && G ? 'top' : 'me';
-      extraEl.innerHTML = `<span class="mono xsmall faint">FANTÔME</span><div class="pills"><button class="pill ${on === 'me' ? 'on' : ''}" data-g="me">Mon record${mine ? ` · ${fmt(mine.time)}` : ''}</button><button class="pill ${on === 'top' ? 'on' : ''}" data-g="top"${G ? '' : ' disabled'}>${topLbl}</button></div>`;
+      const mine = readGhost(), L = gList || [], me = api.meId?.(), top = target('top'), next = target('next'), on = target() ? gMode : 'me';
+      const lbl = (g) => `${g.id === me ? 'toi' : esc(g.pseudo)} · ${fmt((TIME_BASE - g.score) / 100)}`;
+      const topLbl = !L.length ? `${TOPW} : personne encore` : !top ? `${TOPW} ${esc(L[0].pseudo)} : pas encore de fantôme` : `${TOPW} · ${lbl(top)}`;
+      const others = L.filter((g) => g.has && g.id !== me);
+      extraEl.innerHTML = `<span class="mono xsmall faint">FANTÔME</span><div class="pills"><button class="pill ${on === 'me' ? 'on' : ''}" data-g="me">Mon record${mine ? ` · ${fmt(mine.time)}` : ''}</button><button class="pill ${on === 'top' ? 'on' : ''}" data-g="top" ${top ? '' : 'disabled style="opacity:.5"'}>${topLbl}</button>${next && next !== top ? `<button class="pill ${on === 'next' ? 'on' : ''}" data-g="next">Juste devant · ${lbl(next)}</button>` : ''}</div>
+        ${others.length > 1 ? `<select class="input ghost-pick" data-gsel aria-label="Choisir le fantôme d’un joueur"><option value="">Autre joueur…</option>${others.map((g) => `<option value="p:${esc(g.id)}" ${on === `p:${g.id}` ? 'selected' : ''}>${lbl(g)}</option>`).join('')}</select>` : ''}
+        <span class="drive-goals">${targetsHtml(TRK.id)}</span>`;
     }
 
     // Pilote automatique (tests) : vise un point plus loin et module sa vitesse selon le virage
@@ -761,7 +794,7 @@ const ENGINE = {
       Object.assign(st, { phase: 'intro', introT: INTRO, count: 3.5, lastN: 0, cps: new Set(), sec: [], t: 0, prevF: 0, prog: 0, frames: [], frameT: 0, wrongT: 0, doneT: 0, stun: 0, stuckT: 0 });
       H$.title.innerHTML = `<b>${TRK.name}</b><span>${AMBIANCES[TRK.amb].name.toUpperCase()} · ${(track.length / 1000).toFixed(2).replace('.', ',')} KM · 1 TOUR</span><small>${touch.on ? 'TOUCHE L’IMAGE' : 'UNE TOUCHE'} POUR PASSER</small>`;
       H$.title.className = 'dh-title show'; H$.fin.className = 'dh-fin'; H$.center.className = 'dh-center'; H$.center.textContent = '';
-      H$.rec.textContent = st.ghost?.top ? `${TOPW.toUpperCase()} ${st.ghost.me ? 'TOI' : st.ghost.name.toUpperCase()} ${fmt(st.ghost.time)}` : st.ghost ? `RECORD ${fmt(st.ghost.time)}` : 'PREMIER ESSAI';
+      recText();
       for (let k = 0; k < 3; k++) H$[`s${k}`].className = '';
       if (garage) { garage = null; podium.visible = false; keyLight.intensity = 0; $h('fs').style.display = ''; viewOffset(); setupCar(false); }
       place(4); lastResult = null; skid.count = skidK = 0; showRaceHud(true); showTouch(); updateCamera(0, true);
@@ -776,16 +809,29 @@ const ENGINE = {
         if (!el) return;
         extraEl = el;
         el.addEventListener('click', (e) => { const b = e.target.closest('[data-g]'); if (b && !b.disabled) setGhostMode(b.dataset.g); });
+        el.addEventListener('change', (e) => { if (e.target.matches('[data-gsel]')) setGhostMode(e.target.value || 'me'); });
+        el.addEventListener('keydown', (e) => e.stopPropagation()); // Entrée dans la liste ne lance pas la course
         renderExtra(); loadTop();
       },
-      // score accepté par le serveur : si c'est le meilleur tour de la semaine, on envoie son tracé (fantôme du n°1)
+      // envoi du chrono : avec le circuit et la voiture, pour les records par circuit
+      async submit(act, { score, token, trace }) {
+        const car = lastRun?.car || CARS[0].id;
+        try { return await act('drive_submit', { mode: GGAME, track: TRK.id, car, score, token, trace }, { quiet: true }); }
+        catch (e) { // base pas encore à jour : la course compte quand même pour la semaine ou le défi
+          if (api.libre || !/could not find the function|schema cache/i.test(e?.message || '')) throw e;
+          return act('score_submit', { game: GGAME, score, token, trace });
+        }
+      },
+      // score accepté : on envoie le tracé s'il est le meilleur de la période (fantômes) ou un record du circuit
       afterScore(r, score) {
         if (!api.call || !lastRun || lastRun.score !== score) return;
         const run = lastRun; lastRun = null;
+        const frames = run.frames.filter((_, i) => i % 2); // 20 images/s ici, 10 au serveur
+        const jobs = [];
+        if (r?.track_record) jobs.push(api.call('drive_record_ghost', { track: run.track, score, frames }));
         // course libre : meilleur tour de la semaine (le serveur le dit) ; défi : record du jour sur cet appareil
-        if (D ? !run.best : r?.week_best !== score) { loadTop(); return; }
-        const { best: _b, ...send } = run;
-        api.call('drive_ghost_save', { ...send, frames: run.frames.filter((_, i) => i % 2), game: GGAME }) /* 20 images/s ici, 10 au serveur */.then(loadTop, () => {});
+        if (D ? run.best : !api.libre && r?.week_best === score) jobs.push(api.call('drive_ghost_save', { track: run.track, car: run.car, score, frames, game: GGAME }));
+        Promise.allSettled(jobs).then(loadTop);
       },
       // garage : sel = { car, paint } montre cette voiture sur le podium ; null referme la salle d'exposition
       showroom(sel) {
@@ -837,5 +883,15 @@ const DEFI = {
   garage: null,
   create: (canvas, api) => ENGINE.create(canvas, { ...api, defi: true }),
 };
-ENGINE.variant = (game) => (game === 'drivedefi' ? DEFI : ENGINE);
+// Entraînement (#/pomel-drive-libre/<circuit>) : n'importe quel circuit, dans les deux sens. Ni Pomels ni classement
+// de la semaine, mais le tour compte pour le record du circuit et les médailles.
+const libre = (t) => ({
+  ...ENGINE,
+  title: 'Drive · <b>entraînement</b>', kicker: `Entraînement · ${t.name}`, track: t,
+  intro: `<b>${t.name}</b> (${AMBIANCES[t.amb].name.toLowerCase()}). ${t.text}`,
+  rewardText: 'Entraînement : pas de Pomels et rien pour la semaine, mais tes records de circuit et tes médailles comptent.',
+  create: (canvas, api) => ENGINE.create(canvas, { ...api, libre: t }),
+});
+Object.defineProperty(ENGINE, 'track', { get: () => trackOfWeek() });
+ENGINE.variant = (game, mode, arg) => (mode === 'libre' ? libre(trackById(arg) || trackOfWeek()) : game === 'drivedefi' ? { ...DEFI, track: defiOfDay().track } : ENGINE);
 export default ENGINE;

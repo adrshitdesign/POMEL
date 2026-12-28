@@ -15,6 +15,7 @@ export const ROUTES = {
   'jeu-2048': { u: 'jouer', label: '2048', icon: 'grid2048', load: () => import('./pages/game.js'), params: { game: 'g2048' } },
   'pomel-drive': { u: 'jouer', label: 'Pomel Drive', icon: 'car', load: () => import('./pages/game.js'), params: { game: 'drive' } },
   'pomel-drive-defi': { u: 'jouer', label: 'Drive · défi', icon: 'car', hidden: true, parent: 'pomel-drive', load: () => import('./pages/game.js'), params: { game: 'drivedefi' } },
+  'pomel-drive-libre': { u: 'jouer', label: 'Drive · entraînement', icon: 'car', hidden: true, parent: 'pomel-drive', load: () => import('./pages/game.js'), params: { game: 'drive', mode: 'libre' } },
   verger: { u: 'jouer', label: 'Verger', icon: 'sprout', load: () => import('./pages/verger.js') },
 
 

@@ -215,6 +215,13 @@ const SPECIES = {
   // peuplier ~ 17 m
   // (houppier : la masse de feuillage étirée en colonne, plus quelques cartes pour le volume)
   poplar: (uv, lod) => { const b = new Builder(), C = V(0, 10, 0); b.trunk(0.24, 0.1, 9, uv.bark, 5); cross3(b, V(0, 9.4, 0), 3.6, 14, uv.leaf, C, 0.5, lod ? 2 : 3); if (!lod) for (let k = 0; k < 6; k++) b.cardE(inEllipsoid(0.9, 5).add(C), 1.8, 2.6, R(0, Math.PI), R(-0.25, 0.25), uv.leaf, C); return b.geometry(); },
+  // rang de vigne : un tronçon de 4 m le long de l'axe x, piquet et ceps (à aligner avec r)
+  vine: (uv, lod) => {
+    const b = new Builder(), C = V(0, 0.5, 0), X = V(1, 0, 0);
+    for (const k of lod ? [0] : [-1, 1]) b.card(V(0, 1.02, k * 0.13), X, V(0, 1, k * 0.16).normalize(), 4.5, 1.15, uv.leaf, C, 0.6);
+    if (!lod) { for (let k = 0; k < 4; k++) b.cardE(V(-1.5 + k + R(-0.2, 0.2), R(0.95, 1.25), R(-0.1, 0.1)), 1.05, 0.85, R(0.9, 2.2), R(-0.4, 0.4), uv.leaf, C); b.trunk(0.045, 0.04, 1.6, uv.bark, 4); }
+    return b.geometry();
+  },
   // buisson ~ 1,4 m
   bush: (uv) => { const b = new Builder(), C = V(0, 0.7, 0); for (let k = 0; k < 7; k++) b.cardE(inEllipsoid(0.9, 0.5).add(C), 1.4, 1.2, R(0, Math.PI), R(-0.4, 0.4), uv.leaf, C); return b.geometry(); },
   grass: (uv) => { const b = new Builder(); cross3(b, V(0, 0.3, 0), 1.0, 0.64, uv.grass, V(0, -0.6, 0), 0.4); return b.geometry(); },

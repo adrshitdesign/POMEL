@@ -2,6 +2,7 @@
 // port de nuit. Tout est procédural (rien à télécharger) : relief (terrain.js), végétation à cartes (flora.js),
 // bâtiments texturés au canvas, mer animée. Tirages à graine fixe : le décor est le même pour tout le monde.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildTerrain, distField, makeNoise, normalTexture } from './terrain.js';
 import { plant, rockGeometry } from './flora.js';
 
@@ -160,15 +161,17 @@ function sea(ctx, y, color, { size = 12000 } = {}) {
 }
 
 // ══ Campagne : vergers de pomelos, champs, haies, fermes ══
-function verger(ctx) {
+// (vines : la même campagne en version vignoble — Clos des Vignes — rangs de vigne, cyprès, fermes)
+function verger(ctx, vines = false) {
   const { scene, renderer, rng, ok, occ, track } = ctx;
   // Parcellaire : grille de parcelles de ~70 m, légèrement tournée
   const ang = rng() * Math.PI, ca = Math.cos(ang), sa = Math.sin(ang), S = 70, E = ctx.maxR + 460;
-  const parcels = [];
+  const parcels = [], VROW = 3.4; // écart entre deux rangs de vigne (m)
   for (let i = -E / S; i < E / S; i++) for (let j = -E / S; j < E / S; j++) {
     const u = (i + 0.5) * S, v = (j + 0.5) * S, x = ctx.cx + u * ca - v * sa, z = ctx.cz + u * sa + v * ca, d = ctx.df.get(x, z);
     if (Math.hypot(x - ctx.cx, z - ctx.cz) > E) continue;
-    const r = rng(), type = d < ctx.clear + 10 ? 'meadow' : r < (d < 360 ? 0.42 : 0.12) ? 'orchard' : r < 0.56 ? 'wheat' : r < 0.66 ? 'plow' : r < 0.76 ? 'lavender' : r < 0.82 ? 'farm' : 'meadow';
+    const r = rng(); let type = d < ctx.clear + 10 ? 'meadow' : r < (d < 360 ? 0.42 : 0.12) ? 'orchard' : r < 0.56 ? 'wheat' : r < 0.66 ? 'plow' : r < 0.76 ? 'lavender' : r < 0.82 ? 'farm' : 'meadow';
+    if (vines) { const v = rng(); type = d < ctx.clear + 4 ? 'meadow' : v < 0.74 ? 'vine' : v < 0.8 ? 'plow' : v < 0.88 ? 'farm' : 'meadow'; }
     parcels.push({ x, z, type, d, hedge: rng() < 0.45, sx: S - 3, sz: S - 3 });
   }
   const T = buildTerrain({
@@ -184,6 +187,7 @@ function verger(ctx) {
         else if (p.type === 'plow') { g.fillStyle = '#6e5235'; g.fillRect(-w / 2, -h / 2, w, h); rows('#4f3a25', 1.4, 0.6, 0.8); }
         else if (p.type === 'lavender') { g.fillStyle = '#58663a'; g.fillRect(-w / 2, -h / 2, w, h); rows('#7a64ad', 2.2, 1.2); }
         else if (p.type === 'orchard') { g.fillStyle = '#5f7a34'; g.fillRect(-w / 2, -h / 2, w, h); rows('rgba(70,55,30,.5)', 7, 1.6); }
+        else if (p.type === 'vine') { g.fillStyle = '#8a7450'; g.fillRect(-w / 2, -h / 2, w, h); rows('#4f6428', VROW, 1.5); }
         else if (p.type === 'farm') { g.fillStyle = '#7a7a5a'; g.globalAlpha = 0.5; g.fillRect(-w * 0.3, -h * 0.3, w * 0.6, h * 0.6); g.globalAlpha = 1; }
         g.strokeStyle = 'rgba(120,100,70,.55)'; g.lineWidth = 2.2 * ppm; g.strokeRect(-w / 2 - 1.5 * ppm, -h / 2 - 1.5 * ppm, w + 3 * ppm, h + 3 * ppm); // chemins de terre
         g.restore();
@@ -194,13 +198,19 @@ function verger(ctx) {
   });
   ctx.h = T.height;
   // Arbres : vergers en rangs, haies de feuillus et peupliers en bordure de parcelles
-  const pom = [], pomFar = [], hedge = [], poplar = [], houses = [], barns = [], hay = [];
+  const vine = [], vineFar = [], pom = [], pomFar = [], hedge = [], poplar = [], houses = [], barns = [], hay = [];
   for (const p of parcels) {
     const at = (u, v) => [p.x + u * ca - v * sa, p.z + u * sa + v * ca];
     if (p.type === 'orchard') for (let u = -p.sx / 2 + 3; u < p.sx / 2 - 2; u += 6.5) for (let v = -p.sz / 2 + 3; v < p.sz / 2 - 2; v += 7) {
       const [x, z] = at(u + (rng() - 0.5) * 0.8, v + (rng() - 0.5) * 0.8), d = ctx.df.get(x, z) - ctx.clear;
       if (d < 3) continue;
       (d < 130 ? pom : pomFar).push({ x, z, y: T.height(x, z) - 0.05, s: 0.85 + rng() * 0.35, r: rng() * 6 });
+    }
+    // rangs de vigne : tronçons de 4 m ; au-delà de 170 m, les rangs peints au sol suffisent
+    if (p.type === 'vine' && p.d < 210) for (let v = -p.sz / 2 + VROW / 2; v < p.sz / 2 - 1; v += VROW) for (let u = -p.sx / 2 + 3; u < p.sx / 2 - 3; u += 4) {
+      const [x, z] = at(u, v), d = ctx.df.get(x, z) - ctx.clear;
+      if (d < 1.5 || d > 170) continue;
+      (d < 55 ? vine : vineFar).push({ x, z, y: T.height(x, z) - 0.05, s: 0.95 + rng() * 0.12, r: -ang, c: tmpC.setHSL(0.17 + rng() * 0.05, 0.35, 0.86 + rng() * 0.12).getHex() });
     }
     if (p.hedge) for (let u = -p.sx / 2; u < p.sx / 2; u += rng() < 0.5 ? 5 : 9) {
       const [x, z] = at(u, -p.sz / 2 - 1.5);
@@ -214,10 +224,12 @@ function verger(ctx) {
       for (let k = 0; k < 6; k++) { const [hx, hz] = at(-16 + (k % 3) * 3.2, 14 + Math.floor(k / 3) * 3.2); hay.push({ x: hx, z: hz, y: T.height(hx, hz) + 0.75, r: rng() * 6 }); }
     }
   }
+  plant(scene, renderer, 'vine', vine);
+  plant(scene, renderer, 'vine', vineFar, { lod: 1, shadow: false });
   plant(scene, renderer, 'pomelo', pom);
   plant(scene, renderer, 'pomelo', pomFar, { lod: 1, shadow: false });
   plant(scene, renderer, 'broadleaf', hedge);
-  plant(scene, renderer, 'poplar', poplar);
+  plant(scene, renderer, vines ? 'cypress' : 'poplar', poplar);
   // herbes hautes et fleurs sauvages au bord de la route ; bosquets sur les collines au loin
   roadside(ctx, T, { grass: 9000, flower: 2200 });
   const far = [];
@@ -232,7 +244,7 @@ function verger(ctx) {
 }
 
 // Herbes hautes et fleurs le long de la piste (là où le terrain borde la route)
-function roadside(ctx, T, { grass = 8000, flower = 1500, rock = 0, reach = 32 } = {}) {
+function roadside(ctx, T, { grass = 8000, flower = 1500, rock = 0, rockColor = 0x8a877f, reach = 32 } = {}) {
   const { track, rng } = ctx, out = { grass: [], flower: [], rock: [] };
   const L = track.P.length;
   const put = (list, n, near) => {
@@ -246,7 +258,7 @@ function roadside(ctx, T, { grass = 8000, flower = 1500, rock = 0, reach = 32 } 
   put(out.grass, grass, true); put(out.flower, flower, true);
   plant(ctx.scene, ctx.renderer, 'grass', out.grass, { shadow: false, tile: 120 });
   plant(ctx.scene, ctx.renderer, 'flower', out.flower, { shadow: false, tile: 120 });
-  if (rock) { put(out.rock, rock, false); rocks(ctx, out.rock.map((r) => ({ ...r, s: 0.4 + rng() * 1.4 })), 0x8a877f); }
+  if (rock) { put(out.rock, rock, false); rocks(ctx, out.rock.map((r) => ({ ...r, s: 0.4 + rng() * 1.4 })), rockColor); }
 }
 function rocks(ctx, list, color, shadow = true) {
   const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.92, vertexColors: true, normalMap: normalTexture(128, 8, 3, 55), normalScale: new THREE.Vector2(1.2, 1.2) });
@@ -255,13 +267,19 @@ function rocks(ctx, list, color, shadow = true) {
 }
 
 // ══ Forêt de montagne : sapins serrés, feuillus d'automne, rochers, sommets ══
-function foret(ctx) {
+// (winter : la même forêt sous la neige — Station des Cimes)
+function foret(ctx, winter = false) {
   const { scene, renderer, rng, track } = ctx;
   const snowy = ctx.ambId === 'couchant'; // le col : sommets enneigés au soleil couchant
   const T = buildTerrain({
-    ...ctx.terrainBase, heightAmp: 34, hillScale: 170, mountains: snowy ? 420 : 300, farColor: 0x34452f, rock: 0x77746c, snow: snowy ? 230 : 0,
+    ...ctx.terrainBase, heightAmp: 34, hillScale: 170, mountains: winter ? 520 : snowy ? 420 : 300, farColor: winter ? 0xdfe6ee : 0x34452f, rock: winter ? 0x8b929c : 0x77746c, snow: snowy ? 230 : 0,
     macroDraw: (g, toPx, ppm, { noise }) => {
       const MS = g.canvas.width;
+      if (winter) {
+        paintBase(g, MS, noise, ['#c3cfdd', '#d3dce7', '#e2e8ef', '#eef2f6', '#f7f9fb'], 1.3);
+        speckles(g, MS, 30000, ['rgba(150,170,200,.14)', 'rgba(255,255,255,.3)'], [1, 5]);
+        return paintShoulder(g, toPx, ppm, track, '#e9eef4', 10.2);
+      }
       paintBase(g, MS, noise, ['#2b3820', '#34422a', '#3d4a2c', '#4a5233', '#5b5a3a'], 1.3);
       speckles(g, MS, 60000, ['rgba(120,85,40,.12)', 'rgba(15,20,10,.14)', 'rgba(160,140,90,.08)'], [1, 4]);
       for (let i = 0; i < 70; i++) { const [x, y] = [Math.random() * MS, Math.random() * MS]; g.fillStyle = `rgba(${rng() < 0.5 ? '110,120,70' : '120,115,100'},${0.25 + rng() * 0.3})`; g.beginPath(); g.ellipse(x, y, 20 + rng() * 60, 15 + rng() * 40, rng() * 3, 0, 7); g.fill(); } // clairières, pierriers
@@ -269,6 +287,8 @@ function foret(ctx) {
     },
   });
   ctx.h = T.height;
+  // sapins givrés : la teinte éclaircit le feuillage au-delà de 1 (l'atlas est sombre)
+  const frost = () => { const k = 1.9 + rng() * 0.9; return new THREE.Color(k * 1.75, k * 1.15, k * 1.7); };
   const near = [], mid = [], autumn = [], bush = [], stones = [];
   const E = ctx.maxR + 260;
   for (let x = ctx.cx - E; x < ctx.cx + E; x += 5.2) for (let z = ctx.cz - E; z < ctx.cz + E; z += 5.2) {
@@ -278,20 +298,21 @@ function foret(ctx) {
     if (dens < 0.38 || (d > 45 && rng() < 0.5) || (d > 120 && rng() < 0.55)) continue;
     const y = T.height(tx, tz) - 0.2, r = rng();
     if (r < 0.04) { stones.push({ x: tx, z: tz, y: y + 0.2, s: 0.6 + rng() * 1.8, r: rng() * 6 }); continue; }
-    if (d < 10 && r < 0.3) { bush.push({ x: tx, z: tz, y, s: 0.8 + rng() * 0.6 }); continue; }
-    const it = { x: tx, z: tz, y, s: 0.7 + rng() * 0.6, r: rng() * 6 };
-    if (rng() < (snowy ? 0.08 : 0.15)) autumn.push({ ...it, s: it.s * 0.9 });
+    if (d < 10 && r < 0.3) { if (!winter) bush.push({ x: tx, z: tz, y, s: 0.8 + rng() * 0.6 }); continue; }
+    if (winter && ctx.occ && !ctx.occ.free(tx, tz, 2)) continue;
+    const it = { x: tx, z: tz, y, s: 0.7 + rng() * 0.6, r: rng() * 6, ...(winter ? { c: frost() } : {}) };
+    if (rng() < (winter ? 0 : snowy ? 0.08 : 0.15)) autumn.push({ ...it, s: it.s * 0.9 });
     else (d < 45 ? near : mid).push(it);
   }
   plant(scene, renderer, 'fir', near);
   plant(scene, renderer, 'fir', mid, { lod: 1, shadow: false });
   plant(scene, renderer, 'autumn', autumn);
   plant(scene, renderer, 'bush', bush);
-  rocks(ctx, stones, 0x7d7a72);
-  roadside(ctx, T, { grass: 6000, flower: 600, rock: 220 });
+  rocks(ctx, stones, winter ? 0xc4ccd6 : 0x7d7a72);
+  if (winter) roadside(ctx, T, { grass: 0, flower: 0, rock: 160, rockColor: 0xd2dae4 }); else roadside(ctx, T, { grass: 6000, flower: 600, rock: 220 });
   // forêt lointaine sur les pentes (silhouettes légères)
   const far = [];
-  for (let i = 0; i < 5200; i++) { const a = rng() * Math.PI * 2, r = E + rng() * 1100, x = ctx.cx + Math.cos(a) * r, z = ctx.cz + Math.sin(a) * r, y = T.height(x, z); if (y < (snowy ? 200 : 260) && T.noise.fbm(x / 120, z / 120) > 0.42) far.push({ x, z, y: y - 0.5, s: 0.9 + rng() * 0.7 }); }
+  for (let i = 0; i < 5200; i++) { const a = rng() * Math.PI * 2, r = E + rng() * 1100, x = ctx.cx + Math.cos(a) * r, z = ctx.cz + Math.sin(a) * r, y = T.height(x, z); if (y < (snowy ? 200 : 260) && T.noise.fbm(x / 120, z / 120) > 0.42) far.push({ x, z, y: y - 0.5, s: 0.9 + rng() * 0.7, ...(winter ? { c: frost() } : {}) }); }
   plant(scene, renderer, 'fir', far, { lod: 1, shadow: false, tile: 500 });
   return null;
 }
@@ -373,7 +394,7 @@ function corniche(ctx) {
 function port(ctx) {
   const { scene, rng, ok, occ, renderer, amb } = ctx, E = 95, B = ctx.B;
   const x0 = B.minX - E, x1 = B.maxX + E, z0 = B.minZ - E, z1 = B.maxZ + E, W = x1 - x0, D = z1 - z0;
-  const wet = !!amb.night;
+  const wet = !!amb.night || !!ctx.track.wet;
   const conc = canvasTex(renderer, 512, 512, (g, w, h) => {
     noise(g, w, h, '#5f5e5a', 0.14, 40000);
     for (let i = 0; i < 18; i++) { g.fillStyle = `rgba(10,10,10,${0.08 + Math.random() * 0.14})`; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 10 + Math.random() * 40, 6 + Math.random() * 26, Math.random() * 3, 0, 7); g.fill(); } // taches d'huile
@@ -462,7 +483,158 @@ function port(ctx) {
   return update;
 }
 
-const THEMES = { verger, port, corniche, foret };
+// ══ Station de ski : la forêt sous la neige, chalets, télésiège, neige qui tombe ══
+function neige(ctx) {
+  const { scene, renderer, rng, occ, ok } = ctx;
+  // emplacements réservés avant la forêt : chalets près de la piste, ligne du télésiège vers le large
+  const chalets = [];
+  for (let i = 0; i < 900 && chalets.length < 16; i++) {
+    const p = ctx.track.P[(rng() * ctx.track.P.length) | 0], a = rng() * Math.PI * 2, r = 32 + rng() * 60, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
+    if (!ok(x, z, 11) || !occ.free(x, z, 13)) continue;
+    occ.add(x, z, 13); chalets.push({ x, z, r: rng() * 6, c: tmpC.setHSL(0.07, 0.25, 0.75 + rng() * 0.25).getHex() });
+  }
+  const la = ctx.landDir, pyl = [];
+  for (let k = 0; k < 16; k++) { const r = ctx.maxR + 40 + k * 55, x = ctx.cx + Math.cos(la) * r, z = ctx.cz + Math.sin(la) * r; if (ok(x, z, 6)) { pyl.push({ x, z }); occ.add(x, z, 9); } }
+  foret(ctx, true);
+  chalets.forEach((c) => (c.y = groundAt(ctx, c.x, c.z, 6))); pyl.forEach((p) => (p.y = ctx.h(p.x, p.z)));
+  const B = buildingTextures(renderer);
+  instanced(scene, houseGeo(11, 9, 5.2, 3.6), [new THREE.MeshStandardMaterial({ map: B.wood, roughness: 0.85 }), new THREE.MeshStandardMaterial({ color: 0xf2f5f9, roughness: 0.75 })], chalets);
+  // fenêtres allumées : un bandeau chaud sur les deux façades
+  instanced(scene, mergeGeometries([-1, 1].flatMap((s) => [-3, 0, 3].map((x) => new THREE.BoxGeometry(1.3, 1.2, 0.08).translate(x, 2.1, s * 4.53)))), new THREE.MeshStandardMaterial({ color: 0x3a2a18, emissive: 0xffc878, emissiveIntensity: 1.5, roughness: 0.4 }), chalets, false);
+  // télésiège : pylônes, câbles tendus d'un pylône à l'autre, nacelles
+  const steel = new THREE.MeshStandardMaterial({ color: 0x59636e, roughness: 0.5, metalness: 0.6 }), rot = -la, H = 15;
+  instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.28, 0.45, H + 4, 10).translate(0, H / 2 - 2, 0), new THREE.BoxGeometry(0.5, 0.45, 6.4).translate(0, H, 0)]), steel, pyl.map((p) => ({ ...p, r: rot })));
+  const cable = [], cabins = [];
+  for (let k = 1; k < pyl.length; k++) {
+    const a = pyl[k - 1], b = pyl[k], dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = Math.hypot(dx, dy, dz);
+    for (const s of [-3, 3]) {
+      const ox = -Math.sin(la) * s, oz = Math.cos(la) * s, g = new THREE.CylinderGeometry(0.045, 0.045, L, 5);
+      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, dy, dz).normalize())); g.translate((a.x + b.x) / 2 + ox, (a.y + b.y) / 2 + H, (a.z + b.z) / 2 + oz); cable.push(g);
+      for (const f of [0.25, 0.75]) cabins.push({ x: a.x + dx * f + ox, y: a.y + dy * f + H - 3.4, z: a.z + dz * f + oz, r: rot, c: [0xF5CF4A, 0xFF7C86, 0x86D19A][(rng() * 3) | 0] });
+    }
+  }
+  if (cable.length) scene.add(new THREE.Mesh(mergeGeometries(cable), new THREE.MeshBasicMaterial({ color: 0x2b3036 })));
+  instanced(scene, new THREE.BoxGeometry(1.9, 1.7, 1.5), new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.2 }), cabins, false);
+  instanced(scene, new THREE.BoxGeometry(0.1, 2.6, 0.1).translate(0, 2.1, 0), steel, cabins.map(({ c: _c, ...o }) => o), false);
+  return snowfall(ctx);
+}
+// Neige qui tombe : une boîte de flocons qui suit la caméra (tout le mouvement se fait sur la carte graphique)
+function snowfall(ctx) {
+  const n = matchMedia('(pointer: coarse)').matches ? 1100 : 2600, S = 46, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n * 3; i++) pos[i] = ctx.rng() * S;
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const u = { time: { value: 0 }, size: { value: 0 } };
+  const mat = new THREE.ShaderMaterial({
+    uniforms: u, transparent: true, depthWrite: false,
+    vertexShader: `uniform float time, size; varying float vA; void main() {
+      float S = ${S.toFixed(1)}; vec3 p = position + vec3(sin(time * 0.6 + position.y) * 0.8, -time * (1.6 + fract(position.x * 7.3) * 1.1), cos(time * 0.5 + position.x) * 0.8);
+      p = mod(p - cameraPosition, S) - S * 0.5 + cameraPosition;
+      vec4 mv = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+      float d = -mv.z; gl_PointSize = clamp(size * (0.05 + fract(position.z * 3.7) * 0.05) / max(d, 0.5), 1.0, 9.0);
+      vA = smoothstep(S * 0.5, S * 0.3, d) * smoothstep(0.8, 3.0, d); }`,
+    fragmentShader: 'varying float vA; void main() { float r = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vec3(0.95, 0.97, 1.0), smoothstep(0.5, 0.15, r) * vA * 0.8); }',
+  });
+  const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; pts.renderOrder = 3;
+  const v = new THREE.Vector2(); pts.onBeforeRender = (r) => { u.size.value = r.getDrawingBufferSize(v).y; };
+  ctx.scene.add(pts);
+  return (dt) => { u.time.value += dt; };
+}
+
+// ══ Désert : dunes, buttes rouges, cactus, oasis, village d'adobe ══
+function cactusGeo() {
+  const arm = (r, h) => mergeGeometries([new THREE.CylinderGeometry(r, r * 1.05, h, 7, 1, true).translate(0, h / 2, 0), new THREE.SphereGeometry(r, 7, 2, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, h, 0)]);
+  const side = (s, y, h) => mergeGeometries([new THREE.CylinderGeometry(0.17, 0.17, 0.95, 6, 1, true).rotateZ(Math.PI / 2).translate(s * 0.55, y, 0), arm(0.18, h).translate(s * 0.98, y - 0.05, 0)]);
+  return mergeGeometries([arm(0.3, 4.4), side(1, 1.9, 1.5), side(-1, 2.4, 1.1)]);
+}
+function palmGeo() { // [tronc, palmes]
+  const trunk = new THREE.CylinderGeometry(0.16, 0.27, 7.5, 7).translate(0, 3.6, 0), leaves = [];
+  for (let k = 0; k < 11; k++) {
+    const g = new THREE.PlaneGeometry(3.6, 0.75, 6, 2).translate(1.8, 0, 0), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), w = Math.sin(Math.min(1, x / 3.6 + 0.12) * Math.PI) ** 0.6, y = p.getY(i) * w; p.setXYZ(i, x, 0.75 * x - 0.36 * x * x * (k % 2 ? 1 : 0.72) - Math.abs(y) * 0.55, y); }
+    g.computeVertexNormals(); leaves.push(g.rotateY((k / 11) * Math.PI * 2 + (k % 2) * 0.2).translate(0, 7.25, 0));
+  }
+  return [trunk, mergeGeometries(leaves)];
+}
+function desert(ctx) {
+  const { scene, renderer, rng, ok, occ, track } = ctx, E = ctx.maxR + 420;
+  const T = buildTerrain({
+    ...ctx.terrainBase, heightAmp: 30, hillScale: 135, mountains: 260, farColor: 0xc79a62, rock: 0xb87a4a,
+    macroDraw: (g, toPx, ppm, { noise }) => {
+      const MS = g.canvas.width;
+      paintBase(g, MS, noise, ['#b98a55', '#c89a62', '#d6ab72', '#e0ba84', '#e8c896'], 0.9);
+      // rides du vent : traits clairs et sombres, tous dans la même direction
+      for (let i = 0; i < 2600; i++) { const x = Math.random() * MS, y = Math.random() * MS, l = (6 + Math.random() * 18) * ppm; g.strokeStyle = Math.random() < 0.5 ? 'rgba(255,236,196,.16)' : 'rgba(120,76,38,.13)'; g.lineWidth = (0.5 + Math.random() * 0.8) * ppm; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l * 0.5, y + l * 0.12, x + l, y - l * 0.05); g.stroke(); }
+      speckles(g, MS, 40000, ['rgba(255,240,205,.12)', 'rgba(110,70,36,.12)'], [1, 3]);
+      paintShoulder(g, toPx, ppm, track, '#cfa671', 10.5);
+    },
+  });
+  ctx.h = T.height;
+  // oasis : le point le plus éloigné de la piste, à l'intérieur du circuit si possible
+  let o = null;
+  for (let i = 0; i < 1500; i++) { const a = rng() * 6.283, r = Math.sqrt(rng()) * ctx.maxR, x = ctx.cx + Math.cos(a) * r, z = ctx.cz + Math.sin(a) * r, d = ctx.df.get(x, z); if (d < 120 && (!o || d > o.d)) o = { x, z, d }; }
+  const palms = [];
+  if (o && o.d > ctx.clear + 20) {
+    const R = Math.min(20, o.d - ctx.clear - 12), y = groundAt(ctx, o.x, o.z, R * 0.7);
+    occ.add(o.x, o.z, R + 3);
+    let top = -1e9; for (let a = 0; a < 6.28; a += 0.4) top = Math.max(top, T.height(o.x + Math.cos(a) * R * 0.75, o.z + Math.sin(a) * R * 0.75));
+    top = Math.max(top, y) + 0.06; // l'eau couvre le creux : bassin bordé de pierres
+    const water = new THREE.Mesh(new THREE.CircleGeometry(R * 0.75, 40).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0x1c6f73, roughness: 0.05, normalMap: normalTexture(128, 10, 2, 41), normalScale: new THREE.Vector2(0.12, 0.12), envMapIntensity: 1.2 }));
+    water.position.set(o.x, top, o.z); water.receiveShadow = true; scene.add(water);
+    const ring = []; for (let a = 0; a < 6.28; a += 0.16) ring.push({ x: o.x + Math.cos(a) * R * 0.77, z: o.z + Math.sin(a) * R * 0.77, y: top - 0.25, s: 0.7 + rng() * 0.8, r: rng() * 6 });
+    rocks(ctx, ring, 0xc99c6a);
+    for (let k = 0; k < 34; k++) { const a = rng() * 6.283, r = R * (0.92 + rng() * 0.75), x = o.x + Math.cos(a) * r, z = o.z + Math.sin(a) * r; if (ok(x, z, 1)) palms.push({ x, z, y: T.height(x, z) - 0.2, s: 0.75 + rng() * 0.55, r: rng() * 6 }); }
+  }
+  // village d'adobe : cubes à toit plat, groupés
+  const cubes = [], doors = [];
+  for (let v = 0; v < 5; v++) {
+    let c = null; for (let i = 0; i < 200 && !c; i++) { const p = track.P[(rng() * track.P.length) | 0], a = rng() * 6.283, x = p.x + Math.cos(a) * 58, z = p.z + Math.sin(a) * 58; if (ok(x, z, 20) && occ.free(x, z, 22)) c = { x, z }; }
+    if (!c) continue;
+    const ro = rng() * 3;
+    for (let k = 0; k < 8; k++) {
+      const x = c.x + (rng() - 0.5) * 34, z = c.z + (rng() - 0.5) * 34, sx = 6 + rng() * 5, sz = 5 + rng() * 5, h = 3.2 + rng() * 3.6;
+      if (!ok(x, z, 7) || !occ.free(x, z, 5.5)) continue;
+      occ.add(x, z, 5.5); const y = groundAt(ctx, x, z, 5);
+      cubes.push({ x, z, y: y - 0.4, sx, sz, sy: h, r: ro, c: tmpC.setHSL(0.075 + rng() * 0.02, 0.42, 0.62 + rng() * 0.14).getHex() });
+      doors.push({ x: x + Math.sin(ro) * sz / 2, z: z + Math.cos(ro) * sz / 2, y, r: ro });
+      if (rng() < 0.4) palms.push({ x: x + sx * 0.9, z: z + sz * 0.9, y: T.height(x + sx * 0.9, z + sz * 0.9) - 0.2, s: 0.7 + rng() * 0.4, r: rng() * 6 });
+    }
+  }
+  const adobe = canvasTex(renderer, 256, 256, (g, w, h) => { noise(g, w, h, '#f0e4d2', 0.12, 9000, ['255,250,235', '120,80,50']); g.fillStyle = '#4a2f1c'; for (const x of [0.2, 0.62]) g.fillRect(w * x, h * 0.3, w * 0.13, h * 0.17); g.fillStyle = 'rgba(90,55,30,.8)'; for (let k = 0; k < 7; k++) g.fillRect(w * (0.05 + k * 0.14), h * 0.09, w * 0.03, h * 0.035); });
+  const flat = new THREE.MeshStandardMaterial({ color: 0xf0e0c8, roughness: 0.95 }), side = new THREE.MeshStandardMaterial({ map: adobe, roughness: 0.95 });
+  instanced(scene, new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), [side, side, flat, flat, side, side], cubes);
+  instanced(scene, new THREE.BoxGeometry(1.2, 2.1, 0.16).translate(0, 1, 0), new THREE.MeshStandardMaterial({ color: 0x2f6f78, roughness: 0.7 }), doors, false);
+  const [tg, lg] = palmGeo();
+  instanced(scene, tg, new THREE.MeshStandardMaterial({ color: 0x8a6a48, roughness: 0.95 }), palms);
+  instanced(scene, lg, new THREE.MeshStandardMaterial({ color: 0x55762f, roughness: 0.8, side: THREE.DoubleSide }), palms);
+  // cactus, buissons secs, pierres
+  const cactus = [], dry = [], stones = [];
+  for (let i = 0; i < 5200; i++) {
+    const a = rng() * 6.283, r = Math.sqrt(rng()) * E, x = ctx.cx + Math.cos(a) * r, z = ctx.cz + Math.sin(a) * r, t = rng(), rad = t < 0.16 ? 1.6 : 1;
+    if (!ok(x, z, rad) || !occ.free(x, z, rad)) continue;
+    occ.add(x, z, rad); const y = T.height(x, z) - 0.1;
+    if (t < 0.16) cactus.push({ x, z, y, s: 0.7 + rng() * 0.7, r: rng() * 6, c: tmpC.setHSL(0.2 + rng() * 0.05, 0.42, 0.2 + rng() * 0.08).getHex() });
+    else if (ctx.df.get(x, z) > 190) continue; // au loin, ni buissons ni cailloux : on ne les verrait pas
+    else if (t < 0.6) dry.push({ x, z, y, s: 0.45 + rng() * 0.5, c: new THREE.Color(3.4 + rng() * 0.8, 1.5, 1.1) });
+    else stones.push({ x, z, y, s: 0.4 + rng() ** 3 * 2.8, r: rng() * 6 });
+  }
+  instanced(scene, cactusGeo(), new THREE.MeshStandardMaterial({ roughness: 0.85 }), cactus);
+  plant(scene, renderer, 'bush', dry);
+  rocks(ctx, stones, 0xc08a5c);
+  // buttes rouges à l'horizon (strates horizontales)
+  const strata = canvasTex(renderer, 64, 512, (g, w, h) => { let y = 0; while (y < h) { const k = 6 + Math.random() * 34; g.fillStyle = ['#a9583a', '#c27247', '#b86440', '#d49262', '#934a32', '#cc8354'][(Math.random() * 6) | 0]; g.fillRect(0, y, w, k + 1); y += k; } for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(60,25,12,${Math.random() * 0.2})`; g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 4 + Math.random() * 22); } });
+  const mg = new THREE.CylinderGeometry(0.78, 1.05, 1, 40, 8, false); {
+    const p = mg.attributes.position;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), k = 1 + 0.13 * Math.sin(a * 3 + 1) + 0.08 * Math.sin(a * 7 + 2) + 0.04 * Math.sin(a * 13); p.setXYZ(i, x * k, y + 0.5, z * k); }
+    mg.computeVertexNormals();
+  }
+  const mesas = [];
+  for (let i = 0; i < 26; i++) { const a = (i / 26) * 6.283 + rng() * 0.2, r = ctx.maxR + 520 + rng() * 1100, x = ctx.cx + Math.cos(a) * r, z = ctx.cz + Math.sin(a) * r, w = 45 + rng() * 120; mesas.push({ x, z, y: Math.min(T.height(x, z), 30) - 14, sx: w, sz: w * (0.6 + rng() * 0.6), sy: 70 + rng() * 120, r: rng() * 6 }); }
+  instanced(scene, mg, new THREE.MeshStandardMaterial({ map: strata, roughness: 0.95 }), mesas, false);
+  return null;
+}
+const vignes = (ctx) => verger(ctx, true);
+
+const THEMES = { verger, vignes, port, corniche, foret, neige, desert };
 export function buildTheme(name, base) {
   const { track } = base, { P } = track;
   const cx = track.center.x, cz = track.center.z;

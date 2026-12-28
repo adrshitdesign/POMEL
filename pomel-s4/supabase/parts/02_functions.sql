@@ -2363,6 +2363,7 @@ begin
   if not exists (select 1 from profiles where id = p_user) then perform _err('Joueur introuvable.'); end if;
   if p_game is not null and not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
   update profiles set scores = case when p_game is null then '{}' else scores - p_game end where id = p_user;
+  if p_game is null or p_game in ('drive', 'drivedefi') then delete from drive_records where user_id = p_user; delete from drive_ghosts where user_id = p_user; end if;
   delete from event_scores s using events e where s.event_id = e.id and s.user_id = p_user and not e.settled and (p_game is null or e.game = p_game);
   insert into admin_log (admin_id, target_id, action, detail) values (a, p_user, 'scores effacés', coalesce((select name from games where id = p_game), 'tous les jeux'));
   perform _notify(p_user, 'admin', case when p_game is null then 'L’équipe a effacé tes scores de jeux.' else 'L’équipe a effacé ton score à ' || (select name from games where id = p_game) || '.' end, '#/classements');
@@ -2465,6 +2466,89 @@ begin
   return jsonb_build_object('leader', jsonb_build_object('id', top.id, 'pseudo', top.pseudo, 'score', v),
     'ghost', case when gh.user_id is null then null else jsonb_build_object('car', gh.car, 'score', gh.score, 'f', gh.frames) end);
 end $$;
+
+-- ── Pomel Drive : records par circuit, entraînement et choix du fantôme (janvier 2027) ──
+-- p_mode : 'drive' (semaine), 'drivedefi' (défi du jour), 'libre' (entraînement : ni Pomels ni classement de la semaine).
+-- Dans les trois cas, le tour compte pour le record du circuit. Mêmes contrôles que score_submit (jeton, durée, maximum).
+create or replace function drive_submit(p_mode text, p_track text, p_car text, p_score bigint, p_token uuid default null, p_trace jsonb default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); r jsonb; bad text; old bigint; mx bigint;
+begin
+  if coalesce(p_mode, '') not in ('drive', 'drivedefi', 'libre') then perform _err('Mode inconnu.'); end if;
+  if not exists (select 1 from drive_tracks where id = p_track) or coalesce(p_car, '') !~ '^[a-z]{2,16}$' then perform _err('Circuit inconnu.'); end if;
+  p_score := greatest(0, least(coalesce(p_score, 0), 10000000));
+  if p_mode = 'libre' then
+    perform _live();
+    if _game_closed('drive') then return jsonb_build_object('error', 'Ce jeu est fermé temporairement : la partie n’est pas comptée.'); end if;
+    perform set_config('pomel.trace', case when p_trace is not null and jsonb_typeof(p_trace) = 'object' and length(p_trace::text) <= 8000 then p_trace::text else '' end, true);
+    select max_score into mx from games where id = 'drive';
+    if p_score > mx then
+      perform _flag(u, 'drive', p_score, null, 'au-delà du maximum');
+      return jsonb_build_object('error', 'Score refusé : impossible sur ce circuit. L’équipe est prévenue.', 'cheat', true);
+    end if;
+    bad := _session_check(u, 'drive', p_token, p_score, 30);
+    if bad is not null then return jsonb_build_object('error', bad || ' L’équipe est prévenue.', 'cheat', true); end if;
+    r := jsonb_build_object('reward', 0);
+  else
+    r := score_submit(p_mode, p_score, p_token, p_trace);
+    if r ? 'error' then return r; end if;
+  end if;
+  if p_score = 0 then return r; end if;
+  select score into old from drive_records where track = p_track and user_id = u;
+  insert into drive_records (track, user_id, score, car) values (p_track, u, p_score, p_car)
+  on conflict (track, user_id) do update set score = excluded.score, car = excluded.car, frames = null, at = now() where excluded.score > drive_records.score;
+  return r || jsonb_build_object('track_record', old is null or p_score > old, 'track_best', greatest(coalesce(old, 0), p_score),
+    'track_rank', (select 1 + count(*) from drive_records d join profiles p on p.id = d.user_id where d.track = p_track and not p.banned and d.user_id <> u and d.score > greatest(coalesce(old, 0), p_score)));
+end $$;
+-- Tracé du record (une position toutes les 0,1 s) : gardé seulement s'il colle au chrono déjà validé
+create or replace function drive_record_ghost(p_track text, p_score bigint, p_frames jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); n int; tb bigint;
+begin
+  if jsonb_typeof(p_frames) is distinct from 'array' or length(p_frames::text) > 90000 then return jsonb_build_object('saved', false); end if;
+  select time_base into tb from games where id = 'drive';
+  n := jsonb_array_length(p_frames);
+  if n < 300 or abs(n - floor((tb - p_score) / 10.0)) > 3 or jsonb_typeof(p_frames -> 0) <> 'array' or jsonb_array_length(p_frames -> 0) <> 4 then return jsonb_build_object('saved', false); end if;
+  update drive_records set frames = p_frames where track = p_track and user_id = u and score = p_score and frames is null;
+  return jsonb_build_object('saved', found);
+end $$;
+-- Classement d'un circuit
+create or replace function drive_lb(p_track text) returns jsonb language sql security definer set search_path = public as $$
+  select coalesce(jsonb_agg(_pub(p) || jsonb_build_object('score', d.score, 'car', d.car) order by d.score desc, d.at), '[]')
+  from (select * from drive_records where track = p_track and user_id in (select id from profiles where not banned) order by score desc, at limit 30) d
+  join profiles p on p.id = d.user_id where auth.uid() is not null
+$$;
+-- Tous les circuits d'un coup : mon record et le n°1 (écran de choix de l'entraînement)
+create or replace function drive_records_all() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  return coalesce((select jsonb_object_agg(t.track, jsonb_build_object('me', (select score from drive_records where track = t.track and user_id = u), 'top', t.score, 'pseudo', t.pseudo))
+    from (select distinct on (d.track) d.track, d.score, p.pseudo from drive_records d join profiles p on p.id = d.user_id where not p.banned order by d.track, d.score desc, d.at) t), '{}');
+end $$;
+-- Fantômes au choix : la liste (sans les tracés), puis le tracé d'un joueur
+create or replace function _drive_ghosts(p_track text, p_game text) returns table (user_id uuid, score bigint, car text, frames jsonb, at timestamptz) language sql stable security definer set search_path = public as $$
+  select d.user_id, d.score, d.car, d.frames, d.at from drive_records d join profiles p on p.id = d.user_id where p_game = 'libre' and d.track = p_track and not p.banned
+  union all
+  select p.id, x.v, g.car, g.frames, coalesce(g.at, p.created_at) from profiles p
+    cross join lateral (select _lb_val(p.scores -> p_game, case when p_game = 'drivedefi' then 'day' else 'week' end) v) x
+    left join drive_ghosts g on g.week = _ghost_key(p_game) and g.user_id = p.id and g.track = p_track and g.score = x.v
+    where p_game in ('drive', 'drivedefi') and not p.banned and x.v > 0
+$$;
+create or replace function drive_ghost_list(p_track text, p_game text default 'drive') returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  perform _uid();
+  return coalesce((select jsonb_agg(jsonb_build_object('id', g.user_id, 'pseudo', p.pseudo, 'score', g.score, 'car', g.car, 'has', g.frames is not null) order by g.score desc, g.at)
+    from (select * from _drive_ghosts(p_track, p_game) order by score desc, at limit 50) g join profiles p on p.id = g.user_id), '[]');
+end $$;
+create or replace function drive_ghost_of(p_user uuid, p_track text, p_game text default 'drive') returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  perform _uid();
+  return (select jsonb_build_object('car', g.car, 'score', g.score, 'f', g.frames) from _drive_ghosts(p_track, p_game) g where g.user_id = p_user and g.frames is not null limit 1);
+end $$;
+-- Première installation : les tours de la semaine et du jour encore valables deviennent les premiers records de circuit
+insert into drive_records (track, user_id, score, car, frames, at)
+select distinct on (g.track, g.user_id) g.track, g.user_id, g.score, g.car, g.frames, g.at from drive_ghosts g join profiles p on p.id = g.user_id join drive_tracks t on t.id = g.track
+where (g.week = _week() and _lb_val(p.scores -> 'drive', 'week') = g.score) or (g.week = 'D' || _day()::text and _lb_val(p.scores -> 'drivedefi', 'day') = g.score)
+order by g.track, g.user_id, g.score desc
+on conflict (track, user_id) do nothing;
 
 -- ── Droits d'exécution ──────────────────────────────────────────
 do $$

@@ -3,6 +3,7 @@
 // Mêmes noms de fonctions et mêmes règles que les fonctions SQL
 // Supabase (supabase/schema.sql). Sert au mode démo et aux tests.
 // ═══════════════════════════════════════════════════════════
+import { trackById } from '../games/drive/tracks.js';
 import {
   SHOP_BY_ID, GROUP_SHOP_BY_ID, ROULETTE_PRIZES, STREAK_REWARDS, GIFT_MAX, NOEL_GIFT, GAMES, gameReward, WEEKLY_PRIZES, WEEKLY_CONSOLATION,
   BP_GAMES, bpThreshold, BP_REWARD, BP_REROLL_COST, PFC_WINS, PFC_REWARD, QUETE_MAX, MISSION_MAX, BET_ODDS, S3_LINK_REWARD, s3TitlesFor, SHOP, shopExpired, bpThemeFor, scoreText, scoreLabel, GAME_ROUTE } from '../data/catalog.js';
@@ -105,7 +106,7 @@ function featureOpen(id, coll = null) {
 }
 function need(id) { if (!featureOpen(id)) err(`${FEATURE_BY_ID[id].name} n’est pas encore ouvert. Patience, ça arrive.`); }
 const PRE_OK = new Set(['game_start', 'score_submit']); // le Serpent est jouable dès la veille de l'ouverture
-const LIVE_ONLY = new Set(['gift_send', 'transfer', 'shop_buy', 'shop_mystery', 'game_start', 'score_submit', 'duel_create', 'chat_send', 'chat_react', 'feed_react', 'proverbe_publish', 'proverbe_react']);
+const LIVE_ONLY = new Set(['drive_submit', 'gift_send', 'transfer', 'shop_buy', 'shop_mystery', 'game_start', 'score_submit', 'duel_create', 'chat_send', 'chat_react', 'feed_react', 'proverbe_publish', 'proverbe_react']);
 const GATE = {
   quete_create: 'quetes', quete_respond: 'quetes', quete_done: 'quetes', quete_validate: 'quetes',
   mission_create: 'quetes', mission_accept: 'quetes', mission_complete: 'quetes', mission_validate: 'quetes',
@@ -170,6 +171,13 @@ function tick() {
   }
 }
 // meilleur chrono Drive de la période (semaine pour la course libre, jour pour le défi)
+// Tours d'un circuit, du meilleur au moins bon : records ('libre') ou classement en cours, avec le tracé s'il existe (comme _drive_ghosts)
+function driveGhosts(track, game) {
+  const key = game === 'drivedefi' ? 'D' + dayKey() : weekKey();
+  const L = game === 'libre' ? (DB.drive_records || []).filter((x) => x.track === track && userById(x.user_id) && !userById(x.user_id).banned)
+    : ['drive', 'drivedefi'].includes(game) ? Object.values(DB.users).filter((u) => !u.banned && ghostVal(u, game) > 0).map((u) => { const v = ghostVal(u, game), g = (DB.ghosts || []).find((x) => x.week === key && x.user_id === u.id && x.track === track && x.score === v); return { user_id: u.id, score: v, car: g?.car || null, frames: g?.frames || null }; }) : [];
+  return [...L].sort((a, b) => b.score - a.score);
+}
 function ghostVal(u, game) { const s = u.scores[game]; if (!s) return 0; return game === 'drivedefi' ? (s.day === dayKey() ? s.day_best || 0 : 0) : (s.week === weekKey() ? s.week_best : 0); }
 function payWeekly(prevWeek) {
   for (const g of Object.keys(GAMES)) {
@@ -394,6 +402,7 @@ const H = {
     adminOnly(ctx.me); const t = userById(user); ensure(t, 'Joueur introuvable.');
     ensure(!game || GAMES[game], 'Jeu inconnu.');
     if (game) delete t.scores[game]; else t.scores = {};
+    if (!game || ['drive', 'drivedefi'].includes(game)) { DB.drive_records = (DB.drive_records || []).filter((x) => x.user_id !== t.id); DB.ghosts = (DB.ghosts || []).filter((x) => x.user_id !== t.id); }
     (DB.events || []).filter((e) => !e.settled && e.scores && (!game || e.game === game)).forEach((e) => delete e.scores[t.id]);
     adminLog(ctx.me, t, 'scores effacés', game ? GAMES[game].name : 'tous les jeux');
     notify(t.id, 'admin', game ? `L’équipe a effacé ton score à ${GAMES[game].name}.` : 'L’équipe a effacé tes scores de jeux.', '#/classements');
@@ -670,6 +679,37 @@ const H = {
     const v = ghostVal(top, game), gh = (DB.ghosts || []).find((g) => g.week === key && g.user_id === top.id && g.track === track && g.score === v);
     return { leader: { id: top.id, pseudo: top.pseudo, score: v }, ghost: gh ? { car: gh.car, score: gh.score, f: gh.frames } : null };
   },
+  // Records par circuit, entraînement et choix du fantôme : mêmes règles qu'en SQL
+  drive_submit: (ctx, { mode, track, car, score, token, trace = null }) => {
+    const u = ctx.me; ensure(['drive', 'drivedefi', 'libre'].includes(mode), 'Mode inconnu.'); ensure(trackById(track) && /^[a-z]{2,16}$/.test(car || ''), 'Circuit inconnu.');
+    score = clampInt(score, 0, 1e7);
+    let r = { reward: 0 };
+    if (mode === 'libre') {
+      if ((meta().games_closed || []).includes('drive')) return { error: 'Ce jeu est fermé temporairement : la partie n’est pas comptée.' };
+      TRACE = trace && typeof trace === 'object' && !Array.isArray(trace) && JSON.stringify(trace).length <= 8000 ? trace : null;
+      if (score > GAMES.drive.max) { flag(u, 'drive', score, 0, 'au-delà du maximum'); return { error: 'Score refusé : impossible sur ce circuit. L’équipe est prévenue.', cheat: true }; }
+      const bad = sessionCheck(u, 'drive', token, score, 30); if (bad) return { error: bad + ' L’équipe est prévenue.', cheat: true };
+    } else { r = H.score_submit(ctx, { game: mode, score, token, trace }); if (r.error) return r; }
+    if (!score) return r;
+    const R = DB.drive_records = DB.drive_records || [], old = R.find((x) => x.track === track && x.user_id === u.id), prev = old?.score || 0;
+    if (score > prev) DB.drive_records = R.filter((x) => x !== old).concat({ track, user_id: u.id, score, car, frames: null, at: nowIso() });
+    const best = Math.max(prev, score);
+    return { ...r, track_record: score > prev, track_best: best, track_rank: 1 + DB.drive_records.filter((x) => x.track === track && x.user_id !== u.id && !userById(x.user_id)?.banned && x.score > best).length };
+  },
+  drive_record_ghost: (ctx, { track, score, frames }) => {
+    if (!Array.isArray(frames) || JSON.stringify(frames).length > 90000) return { saved: false };
+    const n = frames.length;
+    if (n < 300 || Math.abs(n - Math.floor((GAMES.drive.timeBase - score) / 10)) > 3 || !Array.isArray(frames[0]) || frames[0].length !== 4) return { saved: false };
+    const rec = (DB.drive_records || []).find((x) => x.track === track && x.user_id === ctx.me.id && x.score === score && !x.frames);
+    if (rec) rec.frames = frames;
+    return { saved: !!rec };
+  },
+  drive_lb: (ctx, { track }) => driveGhosts(track, 'libre').slice(0, 30).map((x) => ({ ...pub(userById(x.user_id)), score: x.score, car: x.car })),
+  drive_records_all: (ctx) => Object.fromEntries([...new Set((DB.drive_records || []).map((x) => x.track))].map((t) => {
+    const L = driveGhosts(t, 'libre'); return [t, L[0] && { me: (DB.drive_records.find((x) => x.track === t && x.user_id === ctx.me.id) || {}).score ?? null, top: L[0].score, pseudo: userById(L[0].user_id).pseudo }];
+  }).filter(([, v]) => v)),
+  drive_ghost_list: (ctx, { track, game = 'drive' }) => driveGhosts(track, game).slice(0, 50).map((x) => ({ id: x.user_id, pseudo: userById(x.user_id).pseudo, score: x.score, car: x.car, has: !!x.frames })),
+  drive_ghost_of: (ctx, { user, track, game = 'drive' }) => { const g = driveGhosts(track, game).find((x) => x.user_id === user && x.frames); return g ? { car: g.car, score: g.score, f: g.frames } : null; },
   lb_game: (ctx, { game, period = 'week' }) => {
     const wk = weekKey(), dk = dayKey();
     return Object.values(DB.users).filter((u) => !u.banned).map((u) => {
