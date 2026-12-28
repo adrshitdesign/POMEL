@@ -2,7 +2,7 @@
 // Sans Three.js : utilisable par la page avant que le moteur 3D soit prêt.
 import { esc } from '../../lib/dom.js';
 import { scoreText, GAMES } from '../../data/catalog.js';
-import { TRACKS, AMBIANCES, trackById, trackOfWeek, medalOf, medalTimes, MEDAL_NAMES } from './tracks.js';
+import { TRACKS, AMBIANCES, trackById, trackOfWeek, climbOf, medalOf, medalTimes, MEDAL_NAMES } from './tracks.js';
 
 const timeOf = (score) => (GAMES.drive.timeBase - score) / 100;
 export const medalDot = (m) => `<i class="medal ${m || 'none'}" title="${m ? MEDAL_NAMES[m] : 'Pas encore de médaille'}"></i>`;
@@ -42,7 +42,7 @@ export function mountPicker(el, { call, current }) {
         return `<a class="circuit ${on ? 'on' : ''}" href="#/pomel-drive-libre/${t.id}" ${on ? 'aria-current="true"' : ''}>
           <span class="c-map amb-${t.amb}">${trackSvg(t)}${t.id === week.id ? '<span class="c-week">Cette semaine</span>' : ''}</span>
           <span class="c-name">${medalDot(m)}<b>${esc(t.base ? trackById(t.base).name : t.name)}</b></span>
-          <span class="c-sub">${AMBIANCES[t.amb].name} · ${(t.len / 1000).toFixed(2).replace('.', ',')} km</span>
+          <span class="c-sub">${AMBIANCES[t.amb].name} · ${(t.len / 1000).toFixed(2).replace('.', ',')} km${climbOf(t) ? ` · ▲ ${climbOf(t)} m` : ''}</span>
           <span class="c-rec">${r?.me ? `Toi <b>${scoreText('drive', r.me)}</b>` : 'Pas encore couru'}${r?.top ? `<br>N°1 ${scoreText('drive', r.top)} · ${esc(r.pseudo)}` : ''}</span></a>`;
       }).join('')}</div>`;
     const box = el.querySelector('.circuits'), on = box.querySelector('.on');

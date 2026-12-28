@@ -3,7 +3,7 @@
 // bâtiments texturés au canvas, mer animée. Tirages à graine fixe : le décor est le même pour tout le monde.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { buildTerrain, distField, makeNoise, normalTexture } from './terrain.js';
+import { buildTerrain, distField, liftField, makeNoise, normalTexture } from './terrain.js';
 import { plant, rockGeometry } from './flora.js';
 
 export const seeded = (s) => {
@@ -557,8 +557,14 @@ function palmGeo() { // [tronc, palmes]
 }
 function desert(ctx) {
   const { scene, renderer, rng, ok, occ, track } = ctx, E = ctx.maxR + 420;
+  // oasis : le point le plus éloigné de la piste, à l'intérieur du circuit si possible
+  let o = null;
+  for (let i = 0; i < 1500; i++) { const a = rng() * 6.283, r = Math.sqrt(rng()) * ctx.maxR, x = ctx.cx + Math.cos(a) * r, z = ctx.cz + Math.sin(a) * r, d = ctx.df.get(x, z); if (d < 120 && (!o || d > o.d)) o = { x, z, d }; }
+  if (o && o.d <= ctx.clear + 20) o = null;
+  const R = o ? Math.min(20, o.d - ctx.clear - 12) : 0, yo = o ? (ctx.terrainBase.lift?.(o.x, o.z) || 0) + 1 : 0, sm = THREE.MathUtils.smoothstep;
   const T = buildTerrain({
     ...ctx.terrainBase, heightAmp: 30, hillScale: 135, mountains: 260, farColor: 0xc79a62, rock: 0xb87a4a,
+    shape: o ? (h, x, z) => { const q = Math.hypot(x - o.x, z - o.z), k = 1 - sm(q, R * 0.95, R + 9); return k > 0 ? h * (1 - k) + (yo - 1.6 * (1 - sm(q, R * 0.35, R * 0.85))) * k : h; } : null, // cuvette de l'oasis
     macroDraw: (g, toPx, ppm, { noise }) => {
       const MS = g.canvas.width;
       paintBase(g, MS, noise, ['#b98a55', '#c89a62', '#d6ab72', '#e0ba84', '#e8c896'], 0.9);
@@ -569,18 +575,13 @@ function desert(ctx) {
     },
   });
   ctx.h = T.height;
-  // oasis : le point le plus éloigné de la piste, à l'intérieur du circuit si possible
-  let o = null;
-  for (let i = 0; i < 1500; i++) { const a = rng() * 6.283, r = Math.sqrt(rng()) * ctx.maxR, x = ctx.cx + Math.cos(a) * r, z = ctx.cz + Math.sin(a) * r, d = ctx.df.get(x, z); if (d < 120 && (!o || d > o.d)) o = { x, z, d }; }
   const palms = [];
-  if (o && o.d > ctx.clear + 20) {
-    const R = Math.min(20, o.d - ctx.clear - 12), y = groundAt(ctx, o.x, o.z, R * 0.7);
+  if (o) {
     occ.add(o.x, o.z, R + 3);
-    let top = -1e9; for (let a = 0; a < 6.28; a += 0.4) top = Math.max(top, T.height(o.x + Math.cos(a) * R * 0.75, o.z + Math.sin(a) * R * 0.75));
-    top = Math.max(top, y) + 0.06; // l'eau couvre le creux : bassin bordé de pierres
+    const top = yo - 0.45; // l'eau remplit la cuvette, bordée de pierres
     const water = new THREE.Mesh(new THREE.CircleGeometry(R * 0.75, 40).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: 0x1c6f73, roughness: 0.05, normalMap: normalTexture(128, 10, 2, 41), normalScale: new THREE.Vector2(0.12, 0.12), envMapIntensity: 1.2 }));
     water.position.set(o.x, top, o.z); water.receiveShadow = true; scene.add(water);
-    const ring = []; for (let a = 0; a < 6.28; a += 0.16) ring.push({ x: o.x + Math.cos(a) * R * 0.77, z: o.z + Math.sin(a) * R * 0.77, y: top - 0.25, s: 0.7 + rng() * 0.8, r: rng() * 6 });
+    const ring = []; for (let a = 0; a < 6.28; a += 0.16) ring.push({ x: o.x + Math.cos(a) * R * 0.77, z: o.z + Math.sin(a) * R * 0.77, y: top - 0.1, s: 0.7 + rng() * 0.8, r: rng() * 6 });
     rocks(ctx, ring, 0xc99c6a);
     for (let k = 0; k < 34; k++) { const a = rng() * 6.283, r = R * (0.92 + rng() * 0.75), x = o.x + Math.cos(a) * r, z = o.z + Math.sin(a) * r; if (ok(x, z, 1)) palms.push({ x, z, y: T.height(x, z) - 0.2, s: 0.75 + rng() * 0.55, r: rng() * 6 }); }
   }
@@ -628,7 +629,7 @@ function desert(ctx) {
     mg.computeVertexNormals();
   }
   const mesas = [];
-  for (let i = 0; i < 26; i++) { const a = (i / 26) * 6.283 + rng() * 0.2, r = ctx.maxR + 520 + rng() * 1100, x = ctx.cx + Math.cos(a) * r, z = ctx.cz + Math.sin(a) * r, w = 45 + rng() * 120; mesas.push({ x, z, y: Math.min(T.height(x, z), 30) - 14, sx: w, sz: w * (0.6 + rng() * 0.6), sy: 70 + rng() * 120, r: rng() * 6 }); }
+  for (let i = 0; i < 26; i++) { const a = (i / 26) * 6.283 + rng() * 0.2, r = ctx.maxR + 520 + rng() * 1100, x = ctx.cx + Math.cos(a) * r, z = ctx.cz + Math.sin(a) * r, w = 45 + rng() * 120; mesas.push({ x, z, y: Math.min(T.height(x, z), 45) - 14, sx: w, sz: w * (0.6 + rng() * 0.6), sy: 70 + rng() * 120, r: rng() * 6 }); }
   instanced(scene, mg, new THREE.MeshStandardMaterial({ map: strata, roughness: 0.95 }), mesas, false);
   return null;
 }
@@ -648,7 +649,7 @@ export function buildTheme(name, base) {
     ...base, cx, cz, maxR, B: track.bounds, occ, rng, df, landDir, h: () => 0,
     ok: (x, z, r) => df.get(x, z) > base.clear + r,
     mtn: (a) => THREE.MathUtils.smoothstep(Math.cos(a - landDir), 0.1, 0.6),
-    terrainBase: { scene: base.scene, track, renderer: base.renderer, clear: base.clear, df, noise: nz },
+    terrainBase: { scene: base.scene, track, renderer: base.renderer, clear: base.clear, df, noise: nz, lift: track.alt && name !== 'port' ? liftField(track, df, base.clear, maxR + 710) : null },
   };
   return THEMES[name](ctx) || null;
 }

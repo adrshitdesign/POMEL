@@ -25,10 +25,22 @@ export function buildTrack(ctrl, lapM) {
     DIST.push(len);
   }
   len += P[0].distanceTo(P[N - 1]);
+  // Relief : l'altitude des points de contrôle, en pentes régulières raccordées en douceur (filtre d'environ 28 m).
+  // H : altitude, SL : pente dans le sens de la course (0,08 = 8 %), KV : courbure verticale (bosse < 0, creux > 0).
+  const alt = ctrl.some((c) => c[2]), ds = len / N, H = new Float64Array(N), SL = new Float64Array(N), KV = new Float64Array(N);
+  if (alt) {
+    const n = ctrl.length, raw = P.map((_, i) => { const t = curve.getUtoTmapping(i / N) * n, k = Math.floor(t) % n, f = t - Math.floor(t); return (ctrl[k][2] || 0) * (1 - f) + (ctrl[(k + 1) % n][2] || 0) * f; });
+    const sg = 28 / ds, R = Math.ceil(sg * 3), w = Array.from({ length: 2 * R + 1 }, (_, k) => Math.exp(-0.5 * ((k - R) / sg) ** 2)), sum = w.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < N; i++) { let v = 0; for (let k = -R; k <= R; k++) v += raw[(i + k + N) % N] * w[k + R]; H[i] = v / sum; }
+    for (let i = 0; i < N; i++) SL[i] = (H[(i + 1) % N] - H[(i - 1 + N) % N]) / (2 * ds);
+    for (let i = 0; i < N; i++) KV[i] = (SL[(i + 3) % N] - SL[(i - 3 + N) % N]) / (6 * ds);
+  }
+  // altitude de la chaussée en (x, z), près du point i (la route est toujours à plat en travers)
+  const roadY = (i, x, z) => (alt ? H[i] + SL[i] * Math.max(-8, Math.min(8, (x - P[i].x) * T[i].x + (z - P[i].z) * T[i].z)) : 0);
   const dist = (x, z) => { let b = 1e12; for (let i = 0; i < N; i += 3) { const dx = P[i].x - x, dz = P[i].z - z, d = dx * dx + dz * dz; if (d < b) b = d; } return Math.sqrt(b); };
   const xs = P.map((p) => p.x), zs = P.map((p) => p.z);
   const bounds = { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-  return { P, T, NR, DIST, length: len, dist, bounds, center: { x: (bounds.minX + bounds.maxX) / 2, z: (bounds.minZ + bounds.maxZ) / 2 } };
+  return { P, T, NR, DIST, alt, H, SL, KV, roadY, length: len, dist, bounds, center: { x: (bounds.minX + bounds.maxX) / 2, z: (bounds.minZ + bounds.maxZ) / 2 } };
 }
 
 // ── Textures de la route (canvas, rien à télécharger) ──
@@ -79,7 +91,7 @@ const FOG = { couchant: 0.00072, matin: 0.0008, heureBleue: 0.00095, nuit: 0.001
 
 export function buildWorld(renderer, scene, track, amb = AMBIANCES.couchant, theme = 'ville', ambId = 'couchant') {
   const city = theme === 'ville' || theme === 'port', green = ['verger', 'foret', 'vignes', 'neige'].includes(theme);
-  const { P, T, NR, DIST } = track;
+  const { P, T, NR, DIST, H } = track;
   // Soleil, ciel, nuages, lumière d'environnement, brouillard qui fond l'horizon
   const sun = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(amb.elev), THREE.MathUtils.degToRad(amb.azim));
   renderer.toneMappingExposure = amb.exposure;
@@ -100,7 +112,8 @@ export function buildWorld(renderer, scene, track, amb = AMBIANCES.couchant, the
     const pos = [], uv = [], idx = [];
     for (let i = 0; i <= N; i++) {
       const k = i % N, p = P[k], n = NR[k], d = i === N ? track.length : DIST[k];
-      pos.push(p.x + n.x * a, y, p.z + n.z * a, p.x + n.x * b, y, p.z + n.z * b);
+      const h = y + H[k];
+      pos.push(p.x + n.x * a, h, p.z + n.z * a, p.x + n.x * b, h, p.z + n.z * b);
       uv.push(0, d / vScale, 1, d / vScale);
       if (i < N) { const j = i * 2; idx.push(j, j + 1, j + 2, j + 1, j + 3, j + 2); }
     }
@@ -133,18 +146,18 @@ export function buildWorld(renderer, scene, track, amb = AMBIANCES.couchant, the
   }
   const startTex = tex(renderer, 128, 32, (g) => { for (let i = 0; i < 16; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#111' : '#eee'; g.fillRect(i * 8, j * 8, 8, 8); } }, false);
   const start = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: startTex, roughness: 0.8 }));
-  start.position.copy(P[0]).setY(0.03); start.rotation.y = Math.atan2(T[0].x, T[0].z); start.receiveShadow = true; scene.add(start);
+  start.position.copy(P[0]).setY(0.03 + H[0]); start.rotation.y = Math.atan2(T[0].x, T[0].z); start.receiveShadow = true; scene.add(start);
 
   // ── Réverbères (instanciés) ──
   const lamps = [];
   const lampStep = city ? 20 : theme === 'corniche' ? 40 : 0; // pas de réverbères en pleine campagne ni en forêt
-  if (lampStep) for (let i = 0; i < N; i += lampStep) for (const side of [1, -1]) { const o = HW + CURB + 0.8; lamps.push({ x: P[i].x + NR[i].x * o * side, z: P[i].z + NR[i].z * o * side, rot: Math.atan2(NR[i].x * -side, NR[i].z * -side) }); }
+  if (lampStep) for (let i = 0; i < N; i += lampStep) for (const side of [1, -1]) { const o = HW + CURB + 0.8; lamps.push({ y: H[i], x: P[i].x + NR[i].x * o * side, z: P[i].z + NR[i].z * o * side, rot: Math.atan2(NR[i].x * -side, NR[i].z * -side) }); }
   const metal = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.45, metalness: 0.7 });
   const bulb = new THREE.MeshStandardMaterial({ color: 0xfff1d0, emissive: 0xffd9a0, emissiveIntensity: amb.lamps * 1.6 });
   if (lamps.length) for (const [geo, mat] of [[new THREE.CylinderGeometry(0.08, 0.12, 7, 8).translate(0, 3.5, 0), metal], [new THREE.BoxGeometry(0.1, 0.1, 1.6).translate(0, 7, 0.8), metal], [new THREE.BoxGeometry(0.35, 0.12, 0.6).translate(0, 6.92, 1.5), bulb]]) {
     const im = new THREE.InstancedMesh(geo, mat, lamps.length); im.castShadow = mat === metal;
     const o = new THREE.Object3D();
-    lamps.forEach((l, k) => { o.position.set(l.x, 0.16, l.z); o.rotation.set(0, l.rot, 0); o.updateMatrix(); im.setMatrixAt(k, o.matrix); });
+    lamps.forEach((l, k) => { o.position.set(l.x, 0.16 + l.y, l.z); o.rotation.set(0, l.rot, 0); o.updateMatrix(); im.setMatrixAt(k, o.matrix); });
     im.computeBoundingSphere(); scene.add(im);
   }
   // De nuit : halo de lumière sous chaque réverbère (disque additif, pas de vraie lumière)
@@ -152,7 +165,7 @@ export function buildWorld(renderer, scene, track, amb = AMBIANCES.couchant, the
     const glow = tex(renderer, 128, 128, (g, w, h) => { const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); r.addColorStop(0, 'rgba(255,214,150,.9)'); r.addColorStop(0.45, 'rgba(255,190,120,.3)'); r.addColorStop(1, 'rgba(255,180,110,0)'); g.fillStyle = r; g.fillRect(0, 0, w, h); }, false);
     const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: Math.min(0.42, (amb.lamps - 3) / 8) }), lamps.length);
     const o = new THREE.Object3D();
-    lamps.forEach((l, k) => { o.position.set(l.x + Math.sin(l.rot) * 3, 0.2, l.z + Math.cos(l.rot) * 3); o.updateMatrix(); im.setMatrixAt(k, o.matrix); });
+    lamps.forEach((l, k) => { o.position.set(l.x + Math.sin(l.rot) * 3, 0.24 + l.y, l.z + Math.cos(l.rot) * 3); o.updateMatrix(); im.setMatrixAt(k, o.matrix); });
     im.computeBoundingSphere(); im.renderOrder = 1; scene.add(im);
   }
 
@@ -180,7 +193,8 @@ export function buildWorld(renderer, scene, track, amb = AMBIANCES.couchant, the
     for (let i = 0; i <= N; i++) {
       const k = i % N, p = P[k], n = NR[k], u = (i === N ? track.length : DIST[k]) / 16 * -side; // NR pointe à droite : sur le muret de droite, on inverse pour lire le texte à l’endroit
       const xa = p.x + n.x * a * side, za = p.z + n.z * a * side, xb = p.x + n.x * b * side, zb = p.z + n.z * b * side;
-      pos.push(xa, -0.1, za, xa, hgt, za, xb, hgt, zb, xb, -0.1, zb);
+      const y0 = H[k] - (track.alt ? 0.7 : 0.1), y1 = H[k] + hgt; // en relief, le pied descend plus bas : le terrain ondule derrière
+      pos.push(xa, y0, za, xa, y1, za, xb, y1, zb, xb, y0, zb);
       uv.push(u, 0, u, 1, u, 1, u, 0);
       if (i < N) { const j = i * 4; for (const [q, r] of [[0, 1], [1, 2], [2, 3]]) side > 0 ? idx.push(j + q, j + 4 + q, j + r, j + r, j + 4 + q, j + 4 + r) : idx.push(j + q, j + r, j + 4 + q, j + r, j + 4 + r, j + 4 + q); }
     }
@@ -190,15 +204,16 @@ export function buildWorld(renderer, scene, track, amb = AMBIANCES.couchant, the
     const m = new THREE.Mesh(g, wallMat); m.castShadow = m.receiveShadow = true; scene.add(m);
   };
   wall(1); wall(-1);
+  if (track.alt && city) buildDeck(scene, renderer, track);
 
   // Arbres d'alignement sur les trottoirs de la ville
   if (theme === 'ville') {
     const trees = [];
     for (let i = 10; i < N; i += 20) for (const side of [1, -1]) {
-      if (Math.random() < 0.15) continue;
+      if (Math.random() < 0.15 || H[i] > 1) continue; // pas d'arbres sur les viaducs
       const o = HW + CURB + WALK - 1.6, x = P[i].x + NR[i].x * o * side, z = P[i].z + NR[i].z * o * side;
       if (track.dist(x, z) < o - 0.5) continue; // intérieur d'un virage serré : déjà sur la chaussée d'en face
-      trees.push({ x, z, y: 0.16, s: 0.7 + Math.random() * 0.3, c: new THREE.Color().setHSL(0.25, 0.3, amb.night ? 0.5 : 0.95 + Math.random() * 0.2).getHex() });
+      trees.push({ x, z, y: 0.16 + H[i], s: 0.7 + Math.random() * 0.3, c: new THREE.Color().setHSL(0.25, 0.3, amb.night ? 0.5 : 0.95 + Math.random() * 0.2).getHex() });
     }
     plant(scene, renderer, 'broadleaf', trees);
   }
@@ -209,7 +224,7 @@ export function buildWorld(renderer, scene, track, amb = AMBIANCES.couchant, the
   for (const sd of [1, -1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 7, 0.5), metal); post.position.set(sd * span, 3.5, 0); post.castShadow = true; gantry.add(post); }
   const board = new THREE.Mesh(new THREE.BoxGeometry(span * 2 + 0.5, 1.6, 0.4), [metal, metal, metal, metal, new THREE.MeshStandardMaterial({ map: banner, emissive: 0xffffff, emissiveMap: banner, emissiveIntensity: amb.night ? 1.2 : 0.15 }), new THREE.MeshStandardMaterial({ map: banner })]);
   board.position.y = 6.6; board.castShadow = true; gantry.add(board);
-  gantry.position.copy(P[0]); gantry.rotation.y = Math.atan2(T[0].x, T[0].z); scene.add(gantry);
+  gantry.position.copy(P[0]).setY(H[0]); gantry.rotation.y = Math.atan2(T[0].x, T[0].z); scene.add(gantry);
   const crowd = tex(renderer, 256, 128, (g, w, h) => {
     g.fillStyle = '#2b2f2c'; g.fillRect(0, 0, w, h);
     const cols = ['#F5CF4A', '#FF7C86', '#86D19A', '#f4efe6', '#7aa7ff', '#e9893c', '#3b3f3c'];
@@ -227,8 +242,40 @@ export function buildWorld(renderer, scene, track, amb = AMBIANCES.couchant, the
   const sOff = CLEAR + 6.5;
   const sideOk = (sd) => { for (const k of [-20, 0, 20]) { const i = (k + N) % N; if (track.dist(P[i].x + NR[i].x * sOff * sd, P[i].z + NR[i].z * sOff * sd) < CLEAR + 5) return false; } return true; };
   const sd = sideOk(1) ? 1 : sideOk(-1) ? -1 : 0;
-  if (sd) { standG.position.set(P[0].x + NR[0].x * sOff * sd, 0, P[0].z + NR[0].z * sOff * sd); standG.rotation.y = Math.atan2(NR[0].x * -sd, NR[0].z * -sd); scene.add(standG); track.stand = standG; }
+  if (sd) { standG.position.set(P[0].x + NR[0].x * sOff * sd, H[0], P[0].z + NR[0].z * sOff * sd); standG.rotation.y = Math.atan2(NR[0].x * -sd, NR[0].z * -sd); scene.add(standG); track.stand = standG; }
   return { sunLight, sun, sky };
+}
+
+// ── Viaducs (ville, port) ── le sol reste plat : la route monte sur un remblai bordé de murs, puis sur des piles
+// quand il y a la place de passer dessous. Parapet au bord du tablier.
+function buildDeck(scene, renderer, track) {
+  const { P, NR, DIST, H, T } = track, E = HW + CURB + WALK, LOW = 3.6, TH = 1.3;
+  const conc = tex(renderer, 256, 256, (g, w, h) => { speckle(g, w, h, '#8f8c86', 0.14, 14000); g.strokeStyle = 'rgba(30,30,30,.4)'; g.lineWidth = 2; g.strokeRect(0, 0, w, h); for (let i = 0; i < 16; i++) { g.fillStyle = `rgba(30,28,24,${Math.random() * 0.16})`; g.fillRect(Math.random() * w, 0, 3 + Math.random() * 10, h * (0.3 + Math.random() * 0.7)); } });
+  const mat = new THREE.MeshStandardMaterial({ map: conc, roughness: 0.9, side: THREE.DoubleSide });
+  const pos = [], uv = [], idx = [], quad = (a, b, c, d, ua, ub, uc, ud) => { const k = pos.length / 3; pos.push(...a, ...b, ...c, ...d); uv.push(...ua, ...ub, ...uc, ...ud); idx.push(k, k + 1, k + 2, k, k + 2, k + 3); };
+  const at = (i, o, y) => [P[i].x + NR[i].x * o, y, P[i].z + NR[i].z * o];
+  const high = (i) => H[i] > LOW, rim = (i) => H[i] + 0.16 + 0.95 * THREE.MathUtils.smoothstep(H[i], 0.4, 1.8);
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N; if (H[i] < 0.12 && H[j] < 0.12) continue;
+    const u0 = DIST[i] / 6, u1 = u0 + track.length / N / 6, b0 = high(i) ? H[i] - TH : -0.1, b1 = high(i) ? H[j] - TH : -0.1;
+    for (const s of [1, -1]) {
+      quad(at(i, E * s, b0), at(j, E * s, b1), at(j, E * s, rim(j)), at(i, E * s, rim(i)), [u0, b0 / 6], [u1, b1 / 6], [u1, rim(j) / 6], [u0, rim(i) / 6]);
+      const q = (E - 0.35) * s; // face intérieure et dessus du parapet
+      if (rim(i) - H[i] > 0.2) { quad(at(i, q, H[i] + 0.1), at(j, q, H[j] + 0.1), at(j, q, rim(j)), at(i, q, rim(i)), [u0, 0], [u1, 0], [u1, 0.16], [u0, 0.16]); quad(at(i, q, rim(i)), at(j, q, rim(j)), at(j, E * s, rim(j)), at(i, E * s, rim(i)), [u0, 0], [u1, 0], [u1, 0.06], [u0, 0.06]); }
+    }
+    if (high(i)) quad(at(i, -E, b0), at(j, -E, b1), at(j, E, b1), at(i, E, b0), [u0, 0], [u1, 0], [u1, 4], [u0, 4]); // dessous du tablier
+    if (high(i) !== high(j)) { const k = high(i) ? j : i; quad(at(k, -E, -0.1), at(k, E, -0.1), at(k, E, H[k]), at(k, -E, H[k]), [0, 0], [4, 0], [4, H[k] / 6], [0, H[k] / 6]); } // culée
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; scene.add(m);
+  // piles tous les 26 m environ : deux colonnes et un chevêtre
+  const parts = [], step = Math.round(26 / (track.length / N));
+  for (let i = 0; i < N; i += step) if (high(i) && high((i + 8) % N) && high((i - 8 + N) % N)) {
+    const r = Math.atan2(T[i].x, T[i].z), top = H[i] - TH, put = (geo) => parts.push(geo.rotateY(r).translate(P[i].x, 0, P[i].z));
+    for (const s of [1, -1]) put(new THREE.CylinderGeometry(0.75, 0.85, top, 12).translate(s * 7, top / 2, 0));
+    put(new THREE.BoxGeometry(E * 2 - 2, 0.9, 1.9).translate(0, top - 0.4, 0));
+  }
+  if (parts.length) { const pm = new THREE.Mesh(mergeGeometries(parts), mat); pm.castShadow = pm.receiveShadow = true; scene.add(pm); }
 }
 
 // ── Façades le long de la route (ville) ─────────────────────────

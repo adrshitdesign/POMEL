@@ -16,7 +16,7 @@ export class Particles {
     this.max = max; this.n = 0;
     this.p = new Float32Array(max * 3); this.v = new Float32Array(max * 3);
     this.life = new Float32Array(max); this.age = new Float32Array(max); this.s0 = new Float32Array(max); this.grow = new Float32Array(max);
-    this.size = new Float32Array(max); this.alpha = new Float32Array(max); this.a0 = new Float32Array(max);
+    this.size = new Float32Array(max); this.alpha = new Float32Array(max); this.a0 = new Float32Array(max); this.y0 = new Float32Array(max); // y0 : sol sous la particule
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.p, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('size', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
@@ -38,10 +38,10 @@ export class Particles {
     this.mesh = new THREE.Points(g, mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;
     scene.add(this.mesh);
   }
-  emit(x, y, z, vx, vy, vz, { life = 1, size = 1, grow = 2, alpha = 0.5 } = {}) {
+  emit(x, y, z, vx, vy, vz, { life = 1, size = 1, grow = 2, alpha = 0.5, floor = 0 } = {}) {
     const i = this.n < this.max ? this.n++ : (this.k = ((this.k || 0) + 1) % this.max);
     this.p.set([x, y, z], i * 3); this.v.set([vx, vy, vz], i * 3);
-    this.life[i] = life; this.age[i] = 0; this.s0[i] = size; this.grow[i] = grow; this.a0[i] = alpha;
+    this.life[i] = life; this.age[i] = 0; this.s0[i] = size; this.grow[i] = grow; this.a0[i] = alpha; this.y0[i] = floor + 0.05;
   }
   update(dt, drag = 1.6, gravity = 0) {
     const k = Math.exp(-drag * dt);
@@ -51,7 +51,7 @@ export class Particles {
       if (f >= 1) { this.alpha[i] = 0; this.size[i] = 0; continue; }
       const j = i * 3;
       this.v[j] *= k; this.v[j + 1] = this.v[j + 1] * k - gravity * dt; this.v[j + 2] *= k;
-      this.p[j] += this.v[j] * dt; this.p[j + 1] = Math.max(0.05, this.p[j + 1] + this.v[j + 1] * dt); this.p[j + 2] += this.v[j + 2] * dt;
+      this.p[j] += this.v[j] * dt; this.p[j + 1] = Math.max(this.y0[i], this.p[j + 1] + this.v[j + 1] * dt); this.p[j + 2] += this.v[j + 2] * dt;
       this.size[i] = this.s0[i] + this.grow[i] * f;
       this.alpha[i] = this.a0[i] * (f < 0.15 ? f / 0.15 : 1 - (f - 0.15) / 0.85);
     }

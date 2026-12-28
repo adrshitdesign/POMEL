@@ -15,7 +15,7 @@ import { createDriveAudio } from './audio.js';
 import { smokeFx, sparkFx, tailLights } from './fx.js';
 import { createPost } from './post.js';
 import { floraDispose } from './flora.js';
-import { trackOfWeek, nextChange, AMBIANCES, defiOfDay, ALL_TRACKS, trackById, medalOf, medalTimes, MEDAL_NAMES } from './tracks.js';
+import { trackOfWeek, nextChange, AMBIANCES, defiOfDay, ALL_TRACKS, trackById, climbOf, medalOf, medalTimes, MEDAL_NAMES } from './tracks.js';
 import { targetsHtml } from './circuits.js';
 let raceHudExtra = null;
 
@@ -67,9 +67,9 @@ const ENGINE = {
     if (D) try { Object.keys(localStorage).filter((k) => k.startsWith('pomel-drive-defi-') && k !== GHOST_KEY).forEach((k) => localStorage.removeItem(k)); } catch {}
     const track = buildTrack(TRK.ctrl, TRK.len);
     track.wet = !!TRK.wet;
-    const { P, T, NR } = track;
+    const { P, T, NR, H: ALT, SL, KV, roadY } = track;
     // Signature de la forme du circuit : un fantôme enregistré sur un tracé qui a changé depuis est jeté
-    const SIG = `${N}:${Math.round(track.length)}:${Math.round(P[0].x)}:${Math.round(P[0].z)}:${Math.round(P[(N / 3) | 0].x)}:${Math.round(P[(N / 2) | 0].z)}${TRK.grip ? `:g${TRK.grip}` : ''}`;
+    const SIG = `${N}:${Math.round(track.length)}:${Math.round(P[0].x)}:${Math.round(P[0].z)}:${Math.round(P[(N / 3) | 0].x)}:${Math.round(P[(N / 2) | 0].z)}${TRK.grip ? `:g${TRK.grip}` : ''}${track.alt ? `:a${TRK.ctrl.map((c) => c[2] || 0).join('.')}` : ''}`;
     const GDT = 0.05; // fantôme enregistré 20 fois par seconde (10 avant déc. 2026)
     const okGhost = (g) => {
       if (!g || !Array.isArray(g.f) || !g.f.length) return null;
@@ -286,7 +286,7 @@ const ENGINE = {
     let car = null, carStatsCur = null, VP = null, ghostMesh = null, carToken = 0;
     const keys = { gas: false, brake: false, left: false, right: false, hand: false };
     const st = { phase: 'idle', x: 0, z: 0, head: 0, vx: 0, vz: 0, vl: 0, yaw: 0, steer: 0, idx: 4, prog: 0, cps: new Set(), sec: [], t: 0, prevF: 0, count: 3.5, roll: 0, pitch: 0, along: 0, shake: 0, gear: 'N', frames: [], frameT: 0, ghost: readGhost(), orbit: 0, introT: 0 };
-    if (import.meta.env.DEV) { window.__drive = st; window.__driveDbg = { camera, scene, renderer, post, get car() { return car; } }; } // inspection (tests en local)
+    if (import.meta.env.DEV) { window.__drive = st; window.__driveDbg = { track, camera, scene, renderer, post, get car() { return car; } }; } // inspection (tests en local)
     // bandeau de message (secteurs, alertes) : kind = 'good' | 'bad' | 'warn'
     const flash = (text, s = 1.6, kind = '') => { const m = H$.msg; m.firstElementChild.textContent = text; m.className = 'dh-msg'; if (text) { void m.offsetWidth; m.classList.add('show'); if (kind) m.classList.add(kind); } msgT = s; };
     const sectorFlash = (k, t, d) => {
@@ -294,6 +294,13 @@ const ENGINE = {
       const bar = H$[`s${k - 1}`]; if (bar) bar.className = d == null ? 'on' : d < 0 ? 'good' : 'bad';
     };
     const INTRO = 3.2; // survol du circuit avant le compte à rebours (passable)
+    // Voiture posée sur la route : altitude, nez dans la pente, caisse qui suit quand elle est en travers
+    const sit = (o, i, x, z, head) => {
+      o.position.set(x, roadY(i, x, z), z); o.rotation.order = 'YXZ';
+      if (!track.alt) { o.rotation.set(0, head, 0); return; }
+      const c = Math.cos(head), sn = Math.sin(head), t = T[i];
+      o.rotation.set(-Math.atan(SL[i] * (t.x * sn + t.z * c)), head, Math.atan(SL[i] * (t.x * c - t.z * sn)));
+    };
     const place = (i) => { const e = st.erpm; resetDrive(st); Object.assign(st, { x: P[i].x, z: P[i].z, head: Math.atan2(T[i].x, T[i].z), vx: 0, vz: 0, vl: 0, yaw: 0, steer: 0, idx: i, erpm: e || 0 }); };
     place(4);
 
@@ -306,10 +313,12 @@ const ENGINE = {
     function skidMarks() {
       if (!(st.slip > 0.13) || st.phase === 'idle') { skidLast = null; return; }
       if (skidLast && Math.hypot(st.x - skidLast.x, st.z - skidLast.z) < 0.4) return;
-      skidLast = { x: st.x, z: st.z };
+      skidLast = { x: st.x, z: st.z }; skidO.rotation.order = 'YXZ';
+      const pit = -Math.atan(SL[st.idx] * (T[st.idx].x * st.vx + T[st.idx].z * st.vz) / Math.max(0.1, Math.hypot(st.vx, st.vz)));
       const c = carStatsCur || CARS[0], back = (c.length || 4.2) * 0.3, fx = Math.sin(st.head), fz = Math.cos(st.head), dir = Math.atan2(st.vx, st.vz);
       for (const sd of [0.75, -0.75]) {
-        skidO.position.set(st.x - fx * back + fz * sd, 0.035, st.z - fz * back - fx * sd); skidO.rotation.set(0, dir, 0); skidO.updateMatrix();
+        const sx = st.x - fx * back + fz * sd, sz = st.z - fz * back - fx * sd;
+        skidO.position.set(sx, 0.035 + roadY(st.idx, sx, sz), sz); skidO.rotation.set(pit, dir, 0); skidO.updateMatrix();
         skid.setMatrixAt(skidK, skidO.matrix); skidK = (skidK + 1) % SKID; skid.count = Math.max(skid.count, skidK || SKID);
       }
       skid.instanceMatrix.needsUpdate = true;
@@ -321,19 +330,19 @@ const ENGINE = {
     let tails = null;
     function effects(dt) {
       const c = carStatsCur || CARS[0], back = (c.length || 4.2) * 0.32, fx = Math.sin(st.head), fz = Math.cos(st.head);
-      const racing = st.phase === 'race' || st.phase === 'done';
+      const racing = st.phase === 'race' || st.phase === 'done', gy = roadY(st.idx, st.x, st.z);
       const spin = racing ? Math.min(1, (st.spin || 0) * 1.2) : 0; // patinage (départ arraché, propulsion)
       const s = Math.max(spin, racing ? Math.min(1, ((st.slip || 0) - 0.16) * 3) : 0);
       if (s > 0 && (st.smokeAcc = (st.smokeAcc || 0) + dt * 70 * s) >= 1) {
         for (; st.smokeAcc >= 1; st.smokeAcc--) for (const sd of [0.75, -0.75]) {
-          smoke.emit(st.x - fx * back + fz * sd + (Math.random() - 0.5) * 0.3, 0.25, st.z - fz * back - fx * sd + (Math.random() - 0.5) * 0.3,
+          smoke.emit(st.x - fx * back + fz * sd + (Math.random() - 0.5) * 0.3, gy + 0.25, st.z - fz * back - fx * sd + (Math.random() - 0.5) * 0.3,
             st.vx * 0.25 + (Math.random() - 0.5) * 1.5, 0.6 + Math.random() * 0.8, st.vz * 0.25 + (Math.random() - 0.5) * 1.5,
-            { life: 1.4 + Math.random() * 0.9, size: 0.9, grow: 3.4, alpha: 0.16 + 0.22 * s });
+            { floor: gy - 0.3, life: 1.4 + Math.random() * 0.9, size: 0.9, grow: 3.4, alpha: 0.16 + 0.22 * s });
         }
       }
       if (st.scrape > 0) {
         const n = st.scrape, k = Math.ceil(dt * 160 * Math.min(1, n));
-        for (let i = 0; i < k; i++) sparks.emit(st.scrapeX, 0.5 + Math.random() * 0.4, st.scrapeZ, st.vx * 0.6 + (Math.random() - 0.5) * 6, 1.5 + Math.random() * 3, st.vz * 0.6 + (Math.random() - 0.5) * 6, { life: 0.25 + Math.random() * 0.3, size: 0.14, grow: -0.1, alpha: 1 });
+        for (let i = 0; i < k; i++) sparks.emit(st.scrapeX, gy + 0.5 + Math.random() * 0.4, st.scrapeZ, st.vx * 0.6 + (Math.random() - 0.5) * 6, 1.5 + Math.random() * 3, st.vz * 0.6 + (Math.random() - 0.5) * 6, { floor: gy - 0.2, life: 0.25 + Math.random() * 0.3, size: 0.14, grow: -0.1, alpha: 1 });
         st.scrape = 0;
       }
       smoke.update(dt, 1.3, -0.15); sparks.update(dt, 2.5, 9.81);
@@ -443,6 +452,8 @@ const ENGINE = {
       const V = VP || (VP = vehicle(carStatsCur || CARS[0]));
       // compte à rebours : l'accélérateur fait monter le régime à l'arrêt
       const env = { racing, curb: st.curb, rev: st.phase === 'count' ? !!(live?.gas || keys.gas) : st.phase === 'race' || st.phase === 'done' ? undefined : false };
+      // relief : le poids tire dans la pente ; en haut d'une bosse la voiture s'allège, dans un creux elle s'écrase
+      if (track.alt && st.phase !== 'count') { const k = st.idx, g = -9.81 * SL[k]; env.gx = g * T[k].x; env.gz = g * T[k].z; env.load = Math.max(0.55, Math.min(1.4, 1 + KV[k] * st.vl * st.vl / 9.81)); }
       driveStep(st, inp, V, dt / 2, env); driveStep(st, inp, V, dt / 2, env);
       const speed = Math.abs(st.vl);
       // Muret (déc. 2026) : le choc coûte d'autant plus cher qu'il est de face, frotter freine fort,
@@ -628,32 +639,33 @@ const ENGINE = {
     // ── Caméra ──
     const camPos = new THREE.Vector3(), look = new THREE.Vector3();
     function updateCamera(dt, snap) {
-      const fx = Math.sin(st.head), fz = Math.cos(st.head);
+      const fx = Math.sin(st.head), fz = Math.cos(st.head), gy = roadY(st.idx, st.x, st.z);
+      const slope = track.alt ? SL[st.idx] * (T[st.idx].x * fx + T[st.idx].z * fz) : 0; // pente devant la voiture
       if (import.meta.env.DEV && st.devCam) { // caméra libre pour les captures en local : [x, y, z, visée x, y, z]
         const [x, y, z, lx, ly, lz] = st.devCam; camera.position.set(x, y, z); camera.lookAt(lx, ly, lz); camera.fov = 55; camera.updateProjectionMatrix(); camPos.copy(camera.position);
       } else if (garage) {
         drag.t = Math.max(0, drag.t - dt);
         if (!drag.on && !drag.t) st.orbit += dt * 0.16;
         const R = (carStatsCur?.length || 4.4) * 1.05 + 3.4;
-        camera.position.set(st.x + Math.sin(st.orbit) * R, 1.35, st.z + Math.cos(st.orbit) * R);
-        camera.lookAt(st.x, 0.62, st.z); camera.fov = 34; camera.updateProjectionMatrix();
+        camera.position.set(st.x + Math.sin(st.orbit) * R, gy + 1.35, st.z + Math.cos(st.orbit) * R);
+        camera.lookAt(st.x, gy + 0.62, st.z); camera.fov = 34; camera.updateProjectionMatrix();
         camPos.copy(camera.position);
-        keyLight.position.set(st.x + Math.sin(st.orbit + 0.7) * 4, 4.2, st.z + Math.cos(st.orbit + 0.7) * 4);
+        keyLight.position.set(st.x + Math.sin(st.orbit + 0.7) * 4, gy + 4.2, st.z + Math.cos(st.orbit + 0.7) * 4);
       } else if (st.phase === 'intro') { // survol : de haut et devant, la caméra plonge derrière la voiture
         const k = 1 - Math.max(0, st.introT) / INTRO, e = k * k * (3 - 2 * k), i = (st.idx + 80) % N, j = st.idx;
-        const A = [P[i].x + NR[i].x * 30, 26, P[i].z + NR[i].z * 30], M = [P[j].x + NR[j].x * 16 + fx * 14, 7, P[j].z + NR[j].z * 16 + fz * 14], B = [st.x - fx * 6.6, 2.35, st.z - fz * 6.6];
+        const A = [P[i].x + NR[i].x * 30, Math.max(ALT[i], gy) + 26, P[i].z + NR[i].z * 30], M = [P[j].x + NR[j].x * 16 + fx * 14, gy + 7, P[j].z + NR[j].z * 16 + fz * 14], B = [st.x - fx * 6.6, gy + 2.35, st.z - fz * 6.6];
         const q = (a, m, b) => (1 - e) * (1 - e) * a + 2 * (1 - e) * e * m + e * e * b;
         camera.position.set(q(A[0], M[0], B[0]), q(A[1], M[1], B[1]), q(A[2], M[2], B[2]));
-        camera.lookAt(st.x + fx * 3 * e, 1 + (1 - e) * 0.5, st.z + fz * 3 * e); camera.fov = 50 + 8 * e; camera.updateProjectionMatrix();
+        camera.lookAt(st.x + fx * 3 * e, gy + 1 + (1 - e) * 0.5, st.z + fz * 3 * e); camera.fov = 50 + 8 * e; camera.updateProjectionMatrix();
         camPos.copy(camera.position); st.camYaw = st.head;
       } else if (st.phase === 'done' && (st.doneT || 0) < 2.7) { // arrivée : la caméra tourne autour de la voiture
         const a = st.head + 2.2 + (st.doneT || 0) * 0.55, R = 8;
-        camPos.lerp(new THREE.Vector3(st.x + Math.sin(a) * R, 1.9, st.z + Math.cos(a) * R), snap ? 1 : 1 - Math.exp(-dt * 5));
-        camera.position.copy(camPos); camera.lookAt(st.x, 0.8, st.z); camera.fov = 48; camera.updateProjectionMatrix();
+        camPos.lerp(new THREE.Vector3(st.x + Math.sin(a) * R, gy + 1.9, st.z + Math.cos(a) * R), snap ? 1 : 1 - Math.exp(-dt * 5));
+        camera.position.copy(camPos); camera.lookAt(st.x, gy + 0.8, st.z); camera.fov = 48; camera.updateProjectionMatrix();
       } else if (st.phase === 'idle') { // vitrine : la caméra tourne autour de la voiture
         st.orbit += dt * 0.25;
-        camera.position.set(st.x + Math.sin(st.orbit) * 7.5, 2.2, st.z + Math.cos(st.orbit) * 7.5);
-        camera.lookAt(st.x, 0.8, st.z); camera.fov = 45; camera.updateProjectionMatrix();
+        camera.position.set(st.x + Math.sin(st.orbit) * 7.5, gy + 2.2, st.z + Math.cos(st.orbit) * 7.5);
+        camera.lookAt(st.x, gy + 0.8, st.z); camera.fov = 45; camera.updateProjectionMatrix();
         camPos.copy(camera.position);
       } else {
         const [back, up, ahead] = [[6.6, 2.35, 3], [4.8, 1.75, 3], [-0.3, 1.05, 12]][camMode];
@@ -666,16 +678,17 @@ const ENGINE = {
         let dy = target - st.camYaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
         st.camYaw += dy * (camMode === 2 ? 1 : 1 - Math.exp(-dt * 6));
         const cfx = camMode === 2 ? fx : Math.sin(st.camYaw), cfz = camMode === 2 ? fz : Math.cos(st.camYaw);
-        const want = new THREE.Vector3(st.x - cfx * back, up, st.z - cfz * back);
+        const want = new THREE.Vector3(st.x - cfx * back, gy + up - slope * back * 0.5, // la caméra ne suit la pente qu'à moitié : on voit la côte se dresser et la descente plonger
+         st.z - cfz * back);
         if (snap) camPos.copy(want); else camPos.lerp(want, camMode === 2 ? 1 : 1 - Math.exp(-dt * 10));
         camera.position.copy(camPos);
         if (st.shake) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * st.shake * 0.25, (Math.random() - 0.5) * st.shake * 0.2, 0));
-        look.set(st.x + fx * ahead, camMode === 2 ? 1.0 : 1.1, st.z + fz * ahead);
+        look.set(st.x + fx * ahead, gy + slope * ahead * 0.6 + (camMode === 2 ? 1.0 : 1.1), st.z + fz * ahead);
         camera.lookAt(look);
         camera.fov = 58 + Math.min(14, Math.abs(st.vl) * 0.28); camera.updateProjectionMatrix();
       }
-      sunLight.position.set(st.x + sun.x * 160, sun.y * 160, st.z + sun.z * 160);
-      sunLight.target.position.set(st.x, 0, st.z);
+      sunLight.position.set(st.x + sun.x * 160, gy + sun.y * 160, st.z + sun.z * 160);
+      sunLight.target.position.set(st.x, gy, st.z);
     }
 
     // ── Son (audio.js : moteur cylindre par cylindre, pneus, route, vent) ──
@@ -723,7 +736,7 @@ const ENGINE = {
         let steps = 0;
         while (acc >= 1 / 120 && steps < 2400) { physics(1 / 120); race(1 / 120); acc -= 1 / 120; steps++; }
       }
-      car.root.position.set(st.x, 0, st.z); car.root.rotation.y = st.head;
+      sit(car.root, st.idx, st.x, st.z, st.head);
       car.body.rotation.set(st.pitch, 0, st.roll);
       skidMarks();
       if (!paused) { effects(dt); sceneryUpdate?.(dt); }
@@ -737,7 +750,7 @@ const ENGINE = {
         if (on && A) {
           let dh = B[2] - A[2]; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
           const gx = A[0] + (B[0] - A[0]) * k, gz = A[1] + (B[1] - A[1]) * k;
-          ghostMesh.position.set(gx, 0, gz); ghostMesh.rotation.set(0, A[2] + dh * k, 0); // les 3 axes : la copie d'une voiture tournée de plus de 90° arrive avec x et z à 180° (fantôme en miroir)
+          sit(ghostMesh, (((4 + (A[3] || 0)) % N) + N) % N, gx, gz, A[2] + dh * k); // les 3 axes : la copie d'une voiture tournée de plus de 90° arrive avec x et z à 180° (fantôme en miroir)
           // tout près de toi il s'efface presque au lieu de clignoter
           const d = Math.hypot(gx - st.x, gz - st.z), mat = ghostMesh.userData.mat;
           if (mat) mat.opacity = 0.28 * Math.min(1, Math.max(0.15, (d - 1.5) / 4));
@@ -792,7 +805,7 @@ const ENGINE = {
       buildGhostMesh();
       st.rid = (st.rid || 0) + 1;
       Object.assign(st, { phase: 'intro', introT: INTRO, count: 3.5, lastN: 0, cps: new Set(), sec: [], t: 0, prevF: 0, prog: 0, frames: [], frameT: 0, wrongT: 0, doneT: 0, stun: 0, stuckT: 0 });
-      H$.title.innerHTML = `<b>${TRK.name}</b><span>${AMBIANCES[TRK.amb].name.toUpperCase()} · ${(track.length / 1000).toFixed(2).replace('.', ',')} KM · 1 TOUR</span><small>${touch.on ? 'TOUCHE L’IMAGE' : 'UNE TOUCHE'} POUR PASSER</small>`;
+      H$.title.innerHTML = `<b>${TRK.name}</b><span>${AMBIANCES[TRK.amb].name.toUpperCase()} · ${(track.length / 1000).toFixed(2).replace('.', ',')} KM${track.alt ? ` · ▲ ${climbOf(TRK)} M` : ' · 1 TOUR'}</span><small>${touch.on ? 'TOUCHE L’IMAGE' : 'UNE TOUCHE'} POUR PASSER</small>`;
       H$.title.className = 'dh-title show'; H$.fin.className = 'dh-fin'; H$.center.className = 'dh-center'; H$.center.textContent = '';
       recText();
       for (let k = 0; k < 3; k++) H$[`s${k}`].className = '';
@@ -837,7 +850,7 @@ const ENGINE = {
       showroom(sel) {
         const was = !!garage; garage = sel || null;
         if (garage && !was) { st.phase = 'idle'; place(4); showRaceHud(false); st.orbit = 0.95; }
-        podium.visible = !!garage; podium.position.set(st.x, 0, st.z);
+        podium.visible = !!garage; podium.position.set(st.x, roadY(st.idx, st.x, st.z), st.z);
         keyLight.intensity = garage ? (amb.night || amb.headlights ? 22 : 6) : 0;
         if (raceHudExtra) raceHudExtra.style.display = garage ? 'none' : '';
         $h('fs').style.display = garage ? 'none' : '';

@@ -242,6 +242,11 @@ Pas de variables `vars.*` sur GitHub : l'URL et la clé sont écrites directemen
 - Une course = **un tour**, en 3 secteurs (temps intermédiaires et écart en direct avec le fantôme). Score = `timeBase` (12 000, soit 2:00) − chrono en centièmes.
 - La longueur `len` règle le chrono. Pour vérifier, en local : `globalThis.__driveTrack = 'id'`, `__driveAuto = true`, puis `__driveSim(150)` après « Jouer » (la simulation passe aussi le survol et le compte à rebours). Avec la Citadine, le tour doit prendre entre 1:03 et 1:17 environ.
   - Le serveur refuse tout tour sous 0:30 (`max` 9 000) et toute partie de moins de 30 s (`score_submit` et la démo). Les voitures se débloquent à 1:30, 1:15, 1:10 et 1:05.
+- Relief : les 5 circuits de janvier 2027 montent et descendent (3e valeur des points de `ctrl` = altitude ; les 7 anciens restent plats). `buildTrack` lisse le profil et donne `H` (altitude), `SL` (pente), `KV` (courbure) et `roadY(i, x, z)`. La route est toujours à plat en travers.
+  - Tout ce qui se pose sur la route doit ajouter `roadY` ou `H[i]` : voiture et fantôme (`sit()`), caméras, traces, fumée, lampadaires, podium du garage.
+  - Physique : `env.gx/gz` (poids dans la pente) et `env.load` (voiture allégée en haut d'une bosse, écrasée dans un creux) ; absents sur un circuit plat, où rien ne change.
+  - Terrain : `liftField` (terrain.js) suit la route. Ville et port : sol plat, la route passe sur remblai puis viaduc (`buildDeck`, world.js).
+  - Garder des pentes sous 12 % et environ 0 m à la ligne de départ (tribune et portique). Altitude changée = mettre à jour `climb` et `REF`.
 - Rendu façon jeu de course réaliste :
   - `post.js` : rendu HDR anticrénelé, halo lumineux, flou de vitesse, étalonnage par ambiance (`GRADE`) ;
   - `sky.js` : ciel, nuages, nuit étoilée, lumière d'environnement des reflets ;

@@ -14,7 +14,7 @@ export const AMBIANCES = {
 };
 
 // grip : adhérence de la chaussée (1 = sec) ; elle multiplie celle de la voiture avant physics.js. wet : route mouillée à l'image.
-// Points de contrôle (x, z) en mètres, sens de course ; le départ est entre le 1er et le 2e point.
+// Points de contrôle (x, z, altitude) en mètres (altitude facultative : 0 ; `climb` = dénivelé réel de la route, une fois lissée), sens de course ; le départ est entre le 1er et le 2e point.
 export const TRACKS = [
   { id: 'verger', name: 'Boucle du Verger', amb: 'couchant', theme: 'verger', len: 1468, text: 'À travers les vergers de pomelos : grandes courbes et une épingle au fond.',
     ctrl: [[0, 0], [190, -6], [270, 40], [292, 150], [228, 232], [118, 236], [62, 312], [-70, 318], [-150, 232], [-118, 128], [-206, 64], [-170, -26], [-84, -18]] },
@@ -31,16 +31,16 @@ export const TRACKS = [
   { id: 'phare', name: 'Route du Phare', amb: 'heureBleue', theme: 'corniche', len: 2000, text: 'Le long de la mer à l’heure bleue : grandes courbes rapides et une chicane avant le phare.',
     ctrl: [[0, 0], [200, -30], [380, 0], [470, 90], [450, 200], [360, 250], [250, 230], [200, 270], [110, 300], [-20, 270], [-90, 180], [-80, 70]] },
   // ── Cinq circuits de janvier 2027 ──
-  { id: 'dunes', name: 'Piste des Dunes', amb: 'zenith', theme: 'desert', len: 1750, text: 'Plein soleil sur le désert : des S qui s’enchaînent, tout est dans le rythme.',
-    ctrl: [[0, 0], [170, 0], [250, 45], [330, 5], [410, 50], [440, 140], [370, 200], [280, 170], [200, 215], [120, 170], [40, 210], [-50, 180], [-80, 80]] },
-  { id: 'periph', name: 'Périph de Minuit', amb: 'nuit', len: 2250, text: 'La ville à fond, sous les néons : de grandes courbes à gauche où lever le pied coûte cher.',
-    ctrl: [[0, 0], [-260, 0], [-400, 50], [-450, 170], [-390, 290], [-250, 330], [-130, 290], [-30, 320], [100, 300], [150, 210], [120, 90], [80, 20]] },
-  { id: 'dock', name: 'Dock 13', amb: 'brume', theme: 'port', len: 1420, grip: 0.95, wet: true, text: 'Entre les conteneurs, dans la brume : court, nerveux et humide, un virage chasse l’autre.',
-    ctrl: [[0, 0], [150, 0], [185, 30], [185, 85], [220, 120], [290, 120], [320, 150], [320, 215], [285, 245], [190, 245], [155, 215], [120, 185], [60, 185], [25, 215], [-10, 245], [-70, 245], [-100, 215], [-100, 40], [-65, 0]] },
-  { id: 'cimes', name: 'Station des Cimes', amb: 'matin', theme: 'neige', len: 1600, grip: 0.86, text: 'Route enneigée au petit matin : ça glisse. Freine tôt, et laisse le frein à main finir le virage.',
-    ctrl: [[0, 0], [-180, 0], [-270, 40], [-290, 130], [-220, 190], [-120, 170], [-60, 210], [-90, 290], [-30, 350], [70, 330], [110, 240], [90, 150], [130, 80], [90, 15]] },
-  { id: 'vignes', name: 'Clos des Vignes', amb: 'couchant', theme: 'vignes', len: 1700, text: 'Entre les rangs de vigne : des virages qui n’en finissent pas, celui qui relance tôt gagne.',
-    ctrl: [[0, 0], [-200, 10], [-300, 70], [-300, 180], [-210, 230], [-110, 190], [-60, 110], [10, 100], [50, 160], [20, 250], [60, 330], [170, 330], [220, 240], [200, 110], [130, 20]] },
+  { id: 'dunes', name: 'Piste des Dunes', amb: 'zenith', theme: 'desert', len: 1750, climb: 21, text: 'Plein soleil sur le désert : la route monte et plonge de dune en dune, tout est dans le rythme.',
+    ctrl: [[0, 0, 0], [170, 0, 0], [250, 45, 11], [330, 5, 3], [410, 50, 15], [440, 140, 23], [370, 200, 11], [280, 170, 19], [200, 215, 4], [120, 170, 15], [40, 210, 1], [-50, 180, 11], [-80, 80, 4]] },
+  { id: 'periph', name: 'Périph de Minuit', amb: 'nuit', len: 2250, climb: 17, text: 'La ville à fond, sous les néons : deux viaducs, de grandes courbes, et lever le pied coûte cher.',
+    ctrl: [[0, 0, 0], [-260, 0, 0], [-400, 50, 8], [-450, 170, 15], [-390, 290, 15], [-250, 330, 4], [-130, 290, 1], [-30, 320, 10], [100, 300, 17], [150, 210, 17], [120, 90, 8], [80, 20, 1]] },
+  { id: 'dock', name: 'Dock 13', amb: 'brume', theme: 'port', len: 1420, climb: 11, grip: 0.95, wet: true, text: 'Entre les conteneurs, dans la brume : court, nerveux et humide, avec deux ponts à avaler sans élan.',
+    ctrl: [[0, 0, 0], [150, 0, 0], [185, 30, 0], [185, 85, 3], [220, 120, 8], [290, 120, 11], [320, 150, 11], [320, 215, 6], [285, 245, 0], [190, 245, 0], [155, 215, 0], [120, 185, 4], [60, 185, 8], [25, 215, 8], [-10, 245, 4], [-70, 245, 0], [-100, 215, 0], [-100, 40, 0], [-65, 0, 0]] },
+  { id: 'cimes', name: 'Station des Cimes', amb: 'matin', theme: 'neige', len: 1600, climb: 49, grip: 0.86, text: 'Une longue montée enneigée, puis la descente : ça glisse, freine bien plus tôt qu’à la montée.',
+    ctrl: [[0, 0, 0], [-180, 0, 0], [-270, 40, 8], [-290, 130, 18], [-220, 190, 28], [-120, 170, 38], [-60, 210, 44], [-90, 290, 50], [-30, 350, 45], [70, 330, 33], [110, 240, 20], [90, 150, 10], [130, 80, 4], [90, 15, 0]] },
+  { id: 'vignes', name: 'Clos des Vignes', amb: 'couchant', theme: 'vignes', len: 1700, climb: 24, text: 'De coteau en coteau entre les rangs de vigne : garde ton élan pour les côtes.',
+    ctrl: [[0, 0, 0], [-200, 10, 0], [-300, 70, 6], [-300, 180, 16], [-210, 230, 22], [-110, 190, 15], [-60, 110, 6], [10, 100, 11], [50, 160, 20], [20, 250, 25], [60, 330, 16], [170, 330, 8], [220, 240, 12], [200, 110, 9], [130, 20, 2]] },
 ];
 
 // Versions inversées : le même décor dans l'autre sens, avec ses propres records (identifiant + « inv »).
@@ -48,14 +48,16 @@ export const TRACKS = [
 const reverse = (t) => ({ ...t, id: `${t.id}inv`, base: t.id, inv: true, name: `${t.name} (inversé)`, text: `${t.name}, dans l’autre sens : tes repères ne valent plus rien.`, ctrl: [t.ctrl[1], t.ctrl[0], ...t.ctrl.slice(2).reverse()] });
 export const INVERSES = TRACKS.map(reverse);
 export const ALL_TRACKS = [...TRACKS, ...INVERSES];
+// Dénivelé affiché (m) entre le point le plus bas et le plus haut de la route ; 0 = circuit plat
+export const climbOf = (t) => t.climb || 0;
 export const trackById = (id) => ALL_TRACKS.find((t) => t.id === id) || null;
 
 // Temps de référence (s) : tour d'un pilote simulé, propre et sans dérive, en Citadine d'origine (rang D), avec physics.js.
 // À recalculer si la physique ou un tracé change. Médailles réglées sur les vrais chronos de décembre 2026 :
 // bronze = un tour propre, argent = bien piloté ou meilleure voiture, or = les meilleurs.
 const REF = {
-  verger: 65.22, quais: 66.72, belvedere: 65.48, centre: 64.96, zeste: 68.61, col: 63.01, phare: 65.62, dunes: 73.37, periph: 69.91, dock: 65.52, cimes: 71.63, vignes: 67.49,
-  vergerinv: 65.07, quaisinv: 66.92, belvedereinv: 65.35, centreinv: 65.93, zesteinv: 69.32, colinv: 62.87, phareinv: 64.69, dunesinv: 72.98, periphinv: 70.82, dockinv: 64.78, cimesinv: 71.38, vignesinv: 67.17,
+  verger: 65.22, quais: 66.72, belvedere: 65.48, centre: 64.96, zeste: 68.61, col: 63.01, phare: 65.62, dunes: 74.43, periph: 70.33, dock: 65.39, cimes: 71.92, vignes: 67.59,
+  vergerinv: 65.07, quaisinv: 66.92, belvedereinv: 65.35, centreinv: 65.93, zesteinv: 69.32, colinv: 62.87, phareinv: 64.69, dunesinv: 72.95, periphinv: 71.40, dockinv: 64.82, cimesinv: 71.44, vignesinv: 67.53,
 };
 const MEDAL_K = [['or', 0.91], ['argent', 0.975], ['bronze', 1.06]];
 export const MEDAL_NAMES = { or: 'Médaille d’or', argent: 'Médaille d’argent', bronze: 'Médaille de bronze' };
