@@ -10,18 +10,21 @@ import { toast, toastGain, zestBurst, bus, confirmBox } from '../lib/ui.js';
 import { pickPlayer, players } from '../lib/picker.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
 import { MISSION_MAX } from '../data/catalog.js';
+import { shortHead } from '../lib/help.js';
+import { MISSION_TPL } from '../data/templates.js';
 
 export default {
   async mount(el, { arg }) {
     let target = null, kind = 'all';
     if (arg) { target = (await players()).find((p) => p.id === arg) || null; if (target) kind = 'one'; }
     el.innerHTML = `<div class="page">
-      <div class="page-head"><span class="eyebrow">Missions</span><h1 class="h1">Une mission par jour,<br><b>pour tout le monde ou pour quelqu’un.</b></h1>
-      <p class="lead">Pas besoin d’accepter : quand c’est fait, on clique « C’est fait » et le créateur valide. La récompense vient du système (${nf(MISSION_MAX)} max), et toi, tu touches la moitié en bonus.</p></div>
-      <form class="card pad-lg mi-form" data-form>
+      ${shortHead({ eyebrow: 'Missions', title: 'À faire <b>dans l’étage</b>', actions: `<button class="btn btn-primary btn-sm" data-newm aria-expanded="${!!target}">${icon('plus')}Lancer une mission</button>`,
+        rules: `<p class="small">Une mission à lancer par jour, pour tout le monde ou pour quelqu’un. Pas besoin d’accepter : quand c’est fait, on clique « C’est fait » et le créateur valide.</p><p class="small">La récompense vient du système (${nf(MISSION_MAX)} max), et toi, tu touches la moitié en bonus.</p>` })}
+      <form class="card pad-lg mi-form ${target ? '' : 'hidden'}" data-form>
         <div class="row-between"><span class="label">Nouvelle mission <span data-limit></span></span>
           <div class="pills" role="tablist"><button type="button" class="pill" data-kind="all" role="tab">${icon('users')}Pour tout le monde</button><button type="button" class="pill" data-kind="one" role="tab">${icon('user')}Pour quelqu’un</button></div></div>
         <button type="button" class="btn btn-ghost" data-pick style="align-self:flex-start">${icon('user')}<span data-to>${target ? esc(target.pseudo) : 'Choisir un·e joueur·se'}</span></button>
+        <div class="tpls"><span class="label">Une idée ? Touche, puis modifie</span><div class="tpl-row">${MISSION_TPL.map(([t, n], i) => `<button type="button" class="tpl" data-tpl="${i}">${esc(t)}<b>${nf(n)}</b></button>`).join('')}</div></div>
         <label class="field"><span>La mission</span><textarea class="textarea" name="text" maxlength="200" placeholder="Ramener des viennoiseries pour l’étage avant 10h" required></textarea></label>
         <div class="row" style="align-items:flex-end"><label class="field" style="max-width:220px"><span>Récompense</span><input class="input" name="reward" type="number" min="10" max="${MISSION_MAX}" value="1000"></label>
         <button class="btn btn-primary" data-submit>${icon('target')}Lancer la mission</button></div>
@@ -43,7 +46,9 @@ export default {
       form.querySelector('[data-submit]').disabled = used;
     };
     syncKind(); sync();
+    el.querySelector('[data-newm]').addEventListener('click', (e) => { const h = form.classList.toggle('hidden'); e.currentTarget.setAttribute('aria-expanded', String(!h)); if (!h) form.text.focus({ preventScroll: true }); });
     form.addEventListener('click', async (e) => {
+      const tp = e.target.closest('[data-tpl]'); if (tp) { const [t, n] = MISSION_TPL[+tp.dataset.tpl]; form.text.value = t; form.reward.value = n; form.text.focus(); return; }
       const k = e.target.closest('[data-kind]'); if (k) { kind = k.dataset.kind; syncKind(); return; }
       if (e.target.closest('[data-pick]')) { const p = await pickPlayer({ title: 'Mission pour…' }); if (p) { target = p; form.querySelector('[data-to]').textContent = p.pseudo; } }
     });
@@ -54,7 +59,7 @@ export default {
       const r = kind === 'one'
         ? await act('quete_create', { target: target.id, text: d.text, reward: +d.reward }).catch(() => null)
         : await act('mission_create', { text: d.text, reward: +d.reward }).catch(() => null);
-      if (r) { toast(kind === 'one' ? `Mission confiée à ${target.pseudo}.` : 'Mission lancée pour tout le monde.', { ico: 'target' }); form.reset(); store.me.mission_today = true; sync(); load(); }
+      if (r) { toast(kind === 'one' ? `Mission confiée à ${target.pseudo}.` : 'Mission lancée pour tout le monde.', { ico: 'target' }); form.reset(); form.classList.add('hidden'); store.me.mission_today = true; sync(); load(); }
     });
 
     // Une carte pour les deux sortes de missions. src : 'm' (pour tous) ou 'q' (pour un joueur)

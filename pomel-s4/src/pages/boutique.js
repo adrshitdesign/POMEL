@@ -1,11 +1,12 @@
 import { icon } from '../lib/icons.js';
-import { avatarHtml } from '../lib/people.js';
+import { avatarHtml, nameHtml, titleHtml, bannerClass } from '../lib/people.js';
+import { basePrice, pinned, setPin } from '../lib/pin.js';
 import { isOpen, features } from '../lib/features.js';
 import { esc } from '../lib/dom.js';
 import { nf } from '../lib/fmt.js';
 import { act, store } from '../lib/store.js';
 import { api } from '../api/index.js';
-import { bus, confirmBox, toast } from '../lib/ui.js';
+import { bus, confirmBox, toast, modal } from '../lib/ui.js';
 import { SHOP, SHOP_BY_ID, NAME_STYLES, BANNERS, BADGES, shopExpired } from '../data/catalog.js';
 import { rarityOf, rarityTag, RARITIES } from '../lib/rarity.js';
 import { unbox } from '../lib/unbox.js';
@@ -14,7 +15,6 @@ const TABS = [['title', 'Titres'], ['name', 'Pseudo'], ['banner', 'Bannières'],
 const KIND = { title: 'Titre', name: 'Effet de pseudo', banner: 'Bannière', frame: 'Cadre animé', badge: 'Badge' };
 
 // Prix affiché : le réglage d'économie de l'admin s'applique (arrondi à 50) ; vitrine du jour : -25 %
-const basePrice = (i) => Math.ceil((i.price * (features.state?.eco?.shop || 1)) / 50) * 50;
 let deals = { ids: [], off: 25 };
 const isDeal = (i) => deals.ids.includes(i.id);
 const priceOf = (i) => (isDeal(i) ? Math.ceil((i.price * (1 - deals.off / 100) * (features.state?.eco?.shop || 1)) / 50) * 50 : basePrice(i));
@@ -31,17 +31,31 @@ export function previewHtml(i, me, big = false) {
   return '';
 }
 
+// Essayer avant d'acheter : sa carte de profil et un message du chat, avec l'objet posé dessus
+function tryOn(it) {
+  const me = store.me, fake = { ...me, equip: { ...me.equip, [it.type]: it.id }, title: it.type === 'title' ? it.name : me.title };
+  modal({ title: `Essayer <b>${esc(it.name)}</b>`, body: `<div class="stack tryon" style="--gap:18px">
+    <span class="label">Ta carte de profil</span>
+    <div class="profile-card pcard ${bannerClass(fake)}">${avatarHtml(fake, 'xl')}<div class="stack grow" style="--gap:8px"><span class="h2" style="font-weight:800">${nameHtml(fake, { link: false })}</span><div class="row">${titleHtml(fake)}</div></div></div>
+    <span class="label">Dans le chat</span>
+    <div class="card pad-sm"><div class="msg">${avatarHtml(fake, 'sm')}<div class="msg-body"><div class="msg-head">${nameHtml(fake, { link: false })}<span class="mono xsmall faint">12:29</span></div><div class="msg-text">Qui descend manger ?</div></div></div></div>
+    <p class="muted small">${me.owned.includes(it.id) ? 'Il est déjà à toi.' : `Prix : <b class="zest">${nf(priceOf(it))} Pomels</b>. Personne d’autre ne voit cet essai.`}</p></div>` });
+}
+
 export default {
   mount(el) {
-    let tab = 'title', mysteryDone = false;
+    let tab = 'title', mysteryDone = false, reach = false, sort = 'price', unfold = false;
+    const RANK = Object.keys(RARITIES);
     el.innerHTML = `<div class="page">
       <div class="page-head"><span class="eyebrow">Monop’ · Boutique</span><h1 class="h1">Dépense tes Pomels,<br><b>soigne ton profil.</b></h1>
       <p class="lead">Titres, effets de pseudo, bannières, cadres et badges. Plus c’est rare, plus ça brille.${isOpen('battlepass') ? ' Les objets du Battle Pass ne s’achètent pas : ils se méritent.' : ''}</p></div>
       <section class="vitrine" data-vitrine></section>
       <div class="row-between"><div class="pills" role="tablist">${TABS.map(([k, l]) => `<button class="pill ${k === tab ? 'on' : ''}" data-tab="${k}" role="tab">${l}</button>`).join('')}</div>
       <span class="chip">${icon('coin')}<b class="tnum" data-bal>${nf(store.me.balance)}</b><span class="label">Pomels</span></span></div>
-      <div class="rar-legend">${['commun', 'rare', 'epique', 'legendaire'].map((r) => rarityTag(r)).join('')}</div>
+      <div class="row-between shop-filters"><button class="pill solo" data-reach aria-pressed="false">${icon('coin')}À ma portée</button>
+        <div class="pills" role="group" aria-label="Trier">${[['price', 'Par prix'], ['rarity', 'Par rareté']].map(([k, l]) => `<button class="pill ${k === sort ? 'on' : ''}" data-sort="${k}">${l}</button>`).join('')}</div></div>
       <div class="grid" style="--min:240px" data-grid></div>
+      <button class="btn btn-ghost hidden" data-unfold style="align-self:center"></button>
     </div>`;
     const buyBtn = (i, me, extra = '') => {
       const owned = me.owned.includes(i.id), equipped = me.equip[i.type] === i.id, afford = me.balance >= priceOf(i);
@@ -76,13 +90,21 @@ export default {
       const me = store.me;
       el.querySelector('[data-bal]').textContent = nf(me.balance);
       drawVitrine();
-      const items = SHOP.filter((i) => i.type === tab && !i.hidden && (!shopExpired(i) || me.owned.includes(i.id))).sort((a, b) => (!!b.until - !!a.until) || a.price - b.price); // éditions limitées en tête
+      const list = SHOP.filter((i) => i.type === tab && !i.hidden && (!shopExpired(i) || me.owned.includes(i.id)));
+      list.sort((a, b) => (!!b.until - !!a.until) || (sort === 'rarity' ? RANK.indexOf(rarityOf(b)) - RANK.indexOf(rarityOf(a)) : 0) || a.price - b.price); // éditions limitées en tête
+      // Trop cher : replié, sauf les quatre objets les plus proches du solde, l'objet épinglé et les éditions limitées
+      const far = (i) => !me.owned.includes(i.id) && priceOf(i) > me.balance, pin = pinned()?.id;
+      const near = new Set(list.filter(far).sort((a, b) => a.price - b.price).slice(0, 4).map((i) => i.id));
+      const keep = (i) => !far(i) || (!reach && (unfold || near.has(i.id) || i.id === pin || i.until));
+      const items = list.filter(keep), more = list.length - items.length, uf = el.querySelector('[data-unfold]');
+      uf.classList.toggle('hidden', reach || (!more && !unfold)); uf.textContent = unfold ? 'Replier les objets trop chers' : `Voir les ${more} objets plus chers`;
       el.querySelector('[data-grid]').innerHTML = items.map((i) => {
         const owned = me.owned.includes(i.id), r = rarityOf(i);
         return `<div class="card pad-sm shop-item r-${r} ${owned ? 'owned' : ''}" style="--rc:${RARITIES[r].color}">
-          <div class="shop-preview ${i.type === 'banner' ? 'pcard ' + BANNERS[i.banner] : ''}">${i.type === 'banner' ? previewHtml(i, me).replace(/class="nameplate pcard [^"]*"[^>]*>/, 'class="nameplate">') : previewHtml(i, me)}${owned ? `<span class="owned-mark tag leaf">${icon('check')}</span>` : ''}${i.until ? '<span class="rar-tag r-exclusif">Édition limitée</span>' : rarityTag(r)}${isDeal(i) ? `<span class="vit-off sm">-${deals.off} %</span>` : ''}${i.until && !shopExpired(i) ? `<span class="vit-off sm" style="background:var(--sky)">Jusqu’au ${new Date(i.until + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}</span>` : ''}</div>
+          <div class="shop-tags">${i.until ? '<span class="rar-tag r-exclusif">Édition limitée</span>' : rarityTag(r)}${owned ? `<span class="tag leaf">${icon('check')}À toi</span>` : ''}${isDeal(i) ? `<span class="tag flesh">-${deals.off} %</span>` : ''}${i.until && !shopExpired(i) ? `<span class="tag sky">Jusqu’au ${new Date(i.until + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}</span>` : ''}</div>
+          <button class="shop-preview ${i.type === 'banner' ? 'pcard ' + BANNERS[i.banner] : ''}" data-try="${i.id}" aria-label="Essayer ${esc(i.name)}">${i.type === 'banner' ? previewHtml(i, me).replace(/class="nameplate pcard [^"]*"[^>]*>/, 'class="nameplate">') : previewHtml(i, me)}<span class="try-hint">Essayer</span></button>
           <div class="stack" style="--gap:2px"><b>${esc(i.name)}</b>${i.desc ? `<span class="muted xsmall">${esc(i.desc)}</span>` : ''}</div>
-          <div class="row-between">${priceHtml(i, me)}${buyBtn(i, me)}</div>
+          <div class="row-between">${priceHtml(i, me)}<span class="row" style="gap:6px;flex-wrap:nowrap">${owned ? '' : `<button class="btn btn-quiet btn-icon btn-sm pin-btn ${i.id === pin ? 'on' : ''}" data-pin="${i.id}" aria-pressed="${i.id === pin}" title="${i.id === pin ? 'Ne plus épingler' : 'Épingler : je veux celui-là'}" aria-label="Épingler ${esc(i.name)}">${icon('target')}</button>`}${buyBtn(i, me)}</span></div>
         </div>`;
       }).join('');
     };
@@ -90,6 +112,12 @@ export default {
     el.addEventListener('click', async (e) => {
       const t = e.target.closest('[data-tab]');
       if (t) { tab = t.dataset.tab; el.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b === t)); draw(); return; }
+      if (e.target.closest('[data-reach]')) { reach = !reach; const x = el.querySelector('[data-reach]'); x.classList.toggle('on', reach); x.setAttribute('aria-pressed', String(reach)); draw(); return; }
+      const so = e.target.closest('[data-sort]'); if (so) { sort = so.dataset.sort; el.querySelectorAll('[data-sort]').forEach((x) => x.classList.toggle('on', x === so)); draw(); return; }
+      if (e.target.closest('[data-unfold]')) { unfold = !unfold; draw(); return; }
+      const pi = e.target.closest('[data-pin]');
+      if (pi) { const on = pinned()?.id !== pi.dataset.pin; setPin(on ? pi.dataset.pin : null); draw(); toast(on ? `<b>${esc(SHOP_BY_ID[pi.dataset.pin].name)}</b> épinglé : on te dit combien il te manque à l’accueil et en fin de partie.` : 'Objet détaché.', { ico: 'target' }); return; }
+      const ty = e.target.closest('[data-try]'); if (ty) { tryOn(SHOP_BY_ID[ty.dataset.try]); return; }
       const b = e.target.closest('[data-buy]');
       if (b) {
         const it = SHOP.find((x) => x.id === b.dataset.buy);

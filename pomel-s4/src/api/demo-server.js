@@ -51,7 +51,7 @@ function pub(u) {
   const g = u.group_id ? DB.groups.find((x) => x.id === u.group_id) : null;
   return {
     id: u.id, pseudo: u.pseudo, avatar: u.avatar, bio: u.bio, equip: u.equip, title: titleName(u, u.equip.title), titles: titlesShown(u),
-    group: g ? { id: g.id, name: g.name } : null, team: u.team, balance: u.balance, total_earned: u.total_earned,
+    group: g ? { id: g.id, name: g.name } : null, team: u.team, balance: u.balance, total_earned: u.total_earned, won: Math.max(0, u.won ?? u.total_earned),
     created_at: u.created_at, bp_palier: u.bp.palier, streak_days: streakDays(u), veteran: !!u.s3, bot: !!u.bot,
     status: u.mood && u.mood.day === dayKey() ? { emoji: u.mood.emoji, text: u.mood.text } : null, showcase: u.showcase || [], last_game: u.last_game || null,
     online: !!u.last_seen && Date.now() - Date.parse(u.last_seen) < 5 * 6e4 || (u.bot && (u.id.charCodeAt(u.id.length - 1) + new Date().getHours()) % 3 === 0),
@@ -71,11 +71,14 @@ function streakDays(u) {
   const gap = daysBetween(u.streak.last, dayKey());
   return gap > 1 ? 0 : u.streak.days;
 }
+// Pomels gagnés (même règle que _won en SQL)
+const wonOf = (type, n, label = '') => (type === 'transfer' || (type === 'marche' && !label.startsWith('Marché Noir — vente')) ? 0 : ['bet', 'duel'].includes(type) ? n : Math.max(n, 0));
 function credit(u, amount, type, label, meta) {
   amount = Math.round(amount);
   if (amount < 0) ensure(u.balance + amount >= 0, `Solde insuffisant : il te faut ${(-amount).toLocaleString('fr-FR')} Pomels.`);
   u.balance += amount;
   if (amount > 0) u.total_earned += amount; else u.total_spent += -amount;
+  u.won = (u.won ?? u.total_earned - Math.max(amount, 0)) + wonOf(type, amount, label);
   DB.tx.unshift({ id: uid('t'), user_id: u.id, amount, type, label, meta: meta || null, at: nowIso() });
   if (DB.tx.length > 4000) DB.tx.length = 4000;
   return u.balance;
@@ -146,7 +149,7 @@ function meView(u) {
   return {
     ...pub(u), is_admin: !!u.is_admin, owned: u.owned, custom_titles: u.custom_titles, streak: { days: streakDays(u), last: u.streak.last, claimed_today: u.streak.last === today },
     can_spin: u.last_spin !== today && rouletteOpenNow(), spun_today: u.last_spin === today, gift_today: u.last_gift === today,
-    bp: u.bp, s3: u.s3, total_spent: u.total_spent, pfc_today: u.pfc_last === today, mission_today: u.mission_day === today, noel: noelState(u),
+    bp: u.bp, s3: u.s3, total_spent: u.total_spent, pfc_today: u.pfc_last === today, mission_today: u.mission_day === today, noel: noelState(u), chest_today: u.chest_day === today,
     hotel_today: u.hotel_day === today, stats: u.stats,
   };
 }
@@ -269,6 +272,20 @@ function bpToday(u) {
     u.bp.today = { day: d, game, threshold: bpThreshold(game, u.bp.palier + 1), done: u.bp.last_done === d, rerolls: 0 };
   }
   return u.bp.today;
+}
+function bpMissed(u) {
+  const days = new Set(DB.tx.filter((t) => t.user_id === u.id && t.type === 'battlepass' && t.amount > 0).map((t) => dayKey(new Date(t.at)))), from = dayKey(new Date(u.created_at));
+  for (let k = 1; k <= 7; k++) { const d = dayKey(new Date(Date.now() - k * DAY_MS)); if (d >= from && !days.has(d)) return true; }
+  return false;
+}
+const canCatch = (u) => u.bp.last_done === dayKey() && u.bp.palier < 100 && u.bp.catch !== weekKey() && bpMissed(u);
+let SHARE = false; // vrai pendant score_share (voir chat_send)
+// Ce qui compte pour le coffre du jour (comme _day_items en SQL)
+function dayItems(u) {
+  const d = dayKey();
+  return [['streak', true, u.streak.last === d], ['roulette', true, u.last_spin === d], ['bp', featureOpen('battlepass') && (u.bp.palier < 100 || u.bp.last_done === d), u.bp.last_done === d],
+    ['carriere', featureOpen('carriere'), !!(DB.carriere || []).some?.((r) => r.user_id === u.id && r.day === d && r.ranked)], ['defi', featureOpen('drive') && !(meta().games_closed || []).includes('drivedefi'), u.scores.drivedefi?.day === d && u.scores.drivedefi.day_best > 0], ['cadeau', true, u.last_gift === d]]
+    .filter(([, open]) => open).map(([id, , done]) => ({ id, done: !!done }));
 }
 function bpCheck(u, game, score) {
   const t = bpToday(u);
@@ -680,7 +697,41 @@ const H = {
   },
   lb_general: (ctx, { by = 'balance' } = {}) => Object.values(DB.users).filter((u) => !u.banned).map(pub).sort((a, b) => (b[by] || 0) - (a[by] || 0)),
 
-  bp_state: (ctx) => ({ palier: ctx.me.bp.palier, today: bpToday(ctx.me) }),
+  bp_state: (ctx) => { const u = ctx.me, today = bpToday(u); return { palier: u.bp.palier, today, can_catch: canCatch(u), missed: bpMissed(u), catch_used: u.bp.catch === weekKey() }; },
+  bp_catchup: (ctx) => {
+    const u = ctx.me, t = bpToday(u);
+    ensure(t.done, 'Valide d’abord le défi du jour.'); ensure(canCatch(u), 'Rien à rattraper pour l’instant (un jour raté par semaine).');
+    let game = t.game, n = t.rerolls;
+    while (game === t.game) { n++; game = bpGameFor(u.id, t.day, n); }
+    u.bp.today = { day: t.day, game, threshold: bpThreshold(game, u.bp.palier + 1), done: false, rerolls: n, catchup: true }; u.bp.catch = weekKey();
+    return H.bp_state(ctx);
+  },
+  day_state: (ctx) => ({ items: dayItems(ctx.me), claimed: ctx.me.chest_day === dayKey(), reward: 750 }),
+  day_chest: (ctx) => {
+    const u = ctx.me; ensure(u.chest_day !== dayKey(), 'Coffre déjà ouvert aujourd’hui.'); ensure(dayItems(u).every((i) => i.done), 'Termine d’abord ta journée.');
+    u.chest_day = dayKey(); credit(u, 750, 'coffre', 'Coffre du jour'); return { reward: 750, balance: u.balance };
+  },
+  starter_pick: (ctx, { id }) => {
+    const u = ctx.me; ensure(['t_pausedej', 't_mug', 't_trafic'].includes(id), 'Choisis un des trois titres.'); ensure(!u.stats.starter, 'Tu as déjà choisi ton titre.');
+    ensure(Date.now() - Date.parse(u.created_at) < 14 * DAY_MS, 'Réservé aux nouveaux comptes.'); ensure(!u.owned.includes(id), 'Tu as déjà ce titre : prends-en un autre.');
+    u.owned.push(id); u.stats.starter = id; if (!u.equip.title) u.equip.title = id; return meView(u);
+  },
+  week_recap: (ctx) => {
+    const z = Date.parse(weekStart() + 'T00:00:00+01:00'), a = z - 7 * DAY_MS, me = ctx.me.id, T = DB.tx.filter((t) => t.user_id === me), W = T.filter((t) => Date.parse(t.at) >= a && Date.parse(t.at) < z);
+    if (!W.some((t) => wonOf(t.type, t.amount, t.label) > 0)) return null;
+    const best = W.filter((t) => t.amount > 0 && wonOf(t.type, t.amount, t.label) > 0 && !['bet', 'duel'].includes(t.type)).sort((x, y) => y.amount - x.amount)[0] || null;
+    return { week: weekKey(new Date(a + DAY_MS)), won: Math.max(0, W.reduce((s, t) => s + wonOf(t.type, t.amount, t.label), 0)), games: W.filter((t) => GAMES[t.type]).length, best, primes: T.filter((t) => t.type === 'weekly' && Date.parse(t.at) >= z).sort((x, y) => y.amount - x.amount) };
+  },
+  away_recap: (ctx) => {
+    const u = ctx.me, s = u.stats.away; if (!s) return null; const after = (x) => Date.parse(x.at) > Date.parse(s);
+    return { since: s, records: DB.feed.filter((f) => f.kind === 'record' && after(f) && f.actor_id !== u.id).slice(0, 4), news: DB.feed.filter((f) => f.kind === 'feature' && after(f)).slice(0, 4).map((f) => f.text),
+      passed: (DB.inbox || []).filter((i) => i.user_id === u.id && i.kind === 'depasse' && after(i)).slice(0, 4), duels: (DB.duels || []).filter((d) => d.to_id === u.id && d.status === 'open').length, messages: DB.chat.filter((m) => after(m) && m.user_id !== u.id).length };
+  },
+  score_share: (ctx, { game, score }) => {
+    ensure(score > 0 && score <= (ctx.me.scores[game]?.best || 0), 'Ce score n’est pas dans tes records.');
+    const text = `:score:${game}:${score}:`; ensure(!DB.chat.some((m) => m.user_id === ctx.me.id && m.text === text && Date.now() - Date.parse(m.at) < 36e5), 'Tu viens déjà de le partager.');
+    SHARE = true; try { return H.chat_send(ctx, { channel: 'jeux', text }); } finally { SHARE = false; }
+  },
   bp_reroll: (ctx) => {
     const u = ctx.me, t = bpToday(u);
     ensure(!t.done, 'Défi déjà validé aujourd’hui.');
@@ -727,6 +778,7 @@ const H = {
   chat_send: (ctx, { channel = 'general', text, reply_to = null, drawing = null }) => {
     ensure(['general', 'jeux', 'off'].includes(channel), 'Salon inconnu.');
     text = String(text || '').trim().slice(0, 600);
+    if (!SHARE) text = text.replaceAll(':score:', ': score :');
     ensure(text || drawing, 'Message vide.');
     const mine = DB.chat.filter((x) => x.user_id === ctx.me.id && Date.now() - Date.parse(x.at) < 864e5);
     ensure(mine.length < 400, 'Tu as écrit 400 messages en 24 h : pause jusqu’à demain.');
@@ -1408,6 +1460,15 @@ function p2p(from, to, amount) {
 function adminLog(me, target, action, detail = null) { DB.adminLog = DB.adminLog || []; DB.adminLog.unshift({ action, detail, at: nowIso(), admin_id: me.id, target_id: target?.id || null }); DB.adminLog.length = Math.min(DB.adminLog.length, 300); }
 function flag(u, game, score, secs, reason, status = null) { DB.flags = DB.flags || []; DB.flags.unshift({ id: (DB.flags[0]?.id || 0) + 1, user_id: u.id, game, score, secs, reason, details: TRACE, status, at: nowIso() }); DB.flags.length = Math.min(DB.flags.length, 300); }
 const SCORE_RATE = { snake: 2.5, rer: 5, flappy: 1.2, tetris: 1.2, g2048: 260, drive: 300, drivedefi: 300 };
+// « On t'a dépassé » : top 5 de la semaine, une fois par jeu et par jour (comme _passed en SQL)
+function passed(u, game, old, score) {
+  if (score <= old) return;
+  const wk = weekKey(), link = '#/' + (GAME_ROUTE[game] || game);
+  const val = (x) => (x.id === u.id ? old : x.scores[game]?.week === wk ? x.scores[game].week_best : 0);
+  Object.values(DB.users).filter((x) => !x.banned && val(x) > 0).sort((a, b) => val(b) - val(a)).slice(0, 5).filter((x) => x.id !== u.id && val(x) >= old && val(x) < score).forEach((x) => {
+    if (!(DB.inbox || []).some((i) => i.user_id === x.id && i.kind === 'depasse' && i.link === link && dayKey(new Date(i.at)) === dayKey())) notify(x.id, 'depasse', `${u.pseudo} t’a dépassé à ${GAMES[game].name} : ${scoreLabel(game, score)}. À toi de répondre.`, link);
+  });
+}
 // Applique un score accepté (ou validé par un admin) : records, classements, défis, tournois, Pomels
 function scoreApply(u, game, score) {
   const g = GAMES[game];
@@ -1416,10 +1477,12 @@ function scoreApply(u, game, score) {
     if (s.week !== wk) { s.week = wk; s.week_best = 0; }
     if (s.day !== dk) { s.day = dk; s.day_best = 0; }
     const record = score > s.best;
+    const wb = s.week_best;
     s.best = Math.max(s.best, score); s.week_best = Math.max(s.week_best, score); s.day_best = Math.max(s.day_best, score);
     u.stats.games++;
     u.last_game = { game, score, at: nowIso() };
     duelCheck(u, game, score);
+    passed(u, game, wb, score);
     (DB.events || []).filter((e) => e.kind === 'tournoi' && e.game === game && Date.now() >= Date.parse(e.starts_at) && Date.now() <= Date.parse(e.ends_at)).forEach((e) => { e.scores = e.scores || {}; e.scores[u.id] = Math.max(e.scores[u.id] || 0, score); });
     const full = Math.floor(gameReward(game, score) / (featNow() < Date.parse(meta().launch_at) ? 2 : 1)); // avant l'ouverture : gains / 2
     const reward = earnToday(u, game, full);
@@ -1702,6 +1765,7 @@ export const demoServer = {
     if (!me.bot) me.is_admin = true; // démo : chaque joueur pilote la feuille de route
     if (GATE[name]) need(GATE[name]);
     if (LIVE_ONLY.has(name) && !(PRE_OK.has(name) && args?.game === 'snake') && !me.is_admin && featNow() < Date.parse(meta().launch_at)) err('Pomel n’est pas encore ouvert. Encore un peu de patience !');
+    if (me.last_seen && Date.now() - Date.parse(me.last_seen) > 2 * DAY_MS) { me.stats.away = me.last_seen; me.stats.back = nowIso(); }
     me.last_seen = nowIso();
     tick();
     const out = fn({ me }, args || {});

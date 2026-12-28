@@ -4,12 +4,13 @@ import { esc } from '../lib/dom.js';
 import { nf, dateShort } from '../lib/fmt.js';
 import { act, store } from '../lib/store.js';
 import { api } from '../api/index.js';
-import { toast, zestBurst, modal } from '../lib/ui.js';
+import { toast, zestBurst } from '../lib/ui.js';
 import { avatarHtml, nameHtml, titleHtml, titlesHtml, bannerClass, showcaseHtml } from '../lib/people.js';
 import { SHOP_BY_ID } from '../data/catalog.js';
 import { timeAgo } from '../lib/fmt.js';
 import { feedItemHtml } from '../lib/feed.js';
 import { GAMES, scoreText, scoreLabel } from '../data/catalog.js';
+import { openDuel } from '../lib/duel.js';
 import { TEAMS } from '../data/network.js';
 
 export default {
@@ -17,6 +18,12 @@ export default {
     if (arg === store.me.id) { location.hash = '#/profil'; return; }
     const p = await api.call('profile_get', { id: arg }).catch(() => null);
     if (!p) { el.innerHTML = `<div class="page"><div class="empty">${icon('user')}<span>Joueur introuvable.</span></div></div>`; return; }
+    // Toi contre lui : les deux records côte à côte, et qui mène
+    const my = (await api.call('profile_get', { id: store.me.id }).catch(() => null))?.best || {};
+    const vs = releasedGames().map(([g, d]) => ({ g, d, a: my[g] || 0, b: p.best[g] || 0 }));
+    const lead = [vs.filter((v) => v.a > v.b).length, vs.filter((v) => v.b > v.a).length];
+    const val = (g, n) => (n ? scoreText(g, n) : '—');
+    const vsRow = ({ g, d, a, b }) => `<li><b class="tnum vs-a ${a > b ? 'win' : ''}">${val(g, a)}</b><span class="vs-g">${icon(d.icon)}<span>${esc(d.name)}</span>${a ? `<button class="btn btn-quiet btn-sm" data-dg="${g}" aria-label="Défier au ${esc(d.name)}">Défier</button>` : ''}</span><b class="tnum vs-b ${b > a ? 'win' : ''}">${val(g, b)}</b></li>`;
     el.innerHTML = `<div class="page">
       <section class="profile-card pcard ${bannerClass(p)}">
         ${avatarHtml(p, 'xl')}
@@ -39,31 +46,20 @@ export default {
       ${showcaseHtml(p, SHOP_BY_ID) ? `<section class="section"><span class="eyebrow">Sa vitrine</span>${showcaseHtml(p, SHOP_BY_ID)}</section>` : ''}
       <section class="kpis">
         <div class="kpi"><span class="label">Solde</span><span class="v">${nf(p.balance)}</span></div>
-        <div class="kpi"><span class="label">Gagné en S4</span><span class="v">${nf(p.total_earned)}</span></div>
+        <div class="kpi"><span class="label">Gagné en S4</span><span class="v">${nf(p.won ?? p.total_earned)}</span></div>
         ${isOpen('battlepass') ? `<div class="kpi"><span class="label">Battle Pass</span><span class="v">${p.bp_palier}</span></div>` : ''}
         <div class="kpi"><span class="label">Série</span><span class="v">${p.streak_days} j</span></div>
         <div class="kpi"><span class="label">Objets</span><span class="v">${p.owned_count}</span></div>
       </section>
       <section class="split">
-        <div class="main section"><span class="eyebrow">Records</span>
-          <ul class="list">${releasedGames().map(([g, d]) => `<li>${icon(d.icon)}<span class="li-main">${d.name}</span><b class="tnum">${p.best[g] ? (d.timeBase ? scoreText(g, p.best[g]) : nf(p.best[g]) + ' <span class="muted small" style="font-weight:400">' + d.unit + '</span>') : '<span class="faint">—</span>'}</b></li>`).join('')}</ul></div>
+        <div class="main section"><div class="row-between"><span class="eyebrow">Toi contre ${esc(p.pseudo)}</span><span class="tag ${lead[0] > lead[1] ? 'leaf' : lead[0] < lead[1] ? 'flesh' : ''}">${lead[0]} à ${lead[1]}</span></div>
+          <ul class="list vs"><li class="vs-head"><span class="label">Toi</span><span class="label">Record</span><span class="label">${esc(p.pseudo)}</span></li>${vs.map(vsRow).join('')}</ul></div>
         <div class="side section"><span class="eyebrow">Activité récente</span>
           <ul class="list feed">${p.feed.length ? p.feed.map((f) => feedItemHtml(f, { relative: true })).join('') : '<li class="muted">Rien de récent.</li>'}</ul></div>
       </section>
     </div>`;
-    el.querySelector('[data-duel]')?.addEventListener('click', () => {
-      const mine = store.me.best || {};
-      const playable = releasedGames().filter(([g]) => (store.me.scores?.[g]?.best || mine[g] || 0) > 0);
-      modal({
-        title: `Défier <b>${esc(p.pseudo)}</b>`,
-        body: `<form class="stack" data-action="submit:send"><p class="muted small">Ton meilleur score devient la cible. ${esc(p.pseudo)} a 24 h pour le battre : s’il y arrive, il empoche 150 Pomels et le double de ta mise. Sinon, ta mise te revient.</p>
-          <label class="field"><span>Jeu</span><select class="input" name="game">${releasedGames().map(([g, d]) => `<option value="${g}">${d.name}</option>`).join('')}</select></label>
-          <label class="field"><span>Mise (facultatif, 2 000 max)</span><input class="input" type="number" name="stake" min="0" max="2000" step="50" value="0"></label>
-          <div class="row" style="justify-content:flex-end"><button class="btn btn-primary">${icon('trophy')}Lancer le défi</button></div></form>`,
-        actions: { send: async (f, e, close) => { const r = await act('duel_create', { to: p.id, game: f.game.value, stake: +f.stake.value || 0 }).catch(() => null); if (r) { toast(`Défi lancé : ${scoreLabel(f.game.value, r.target)} à battre.`, { ico: 'trophy' }); close(); } } },
-      });
-      void playable;
-    });
+    el.querySelector('[data-duel]')?.addEventListener('click', () => openDuel(p));
+    el.querySelectorAll('[data-dg]').forEach((b) => b.addEventListener('click', () => openDuel(p, b.dataset.dg)));
     el.querySelector('[data-gift]')?.addEventListener('click', async (e) => {
       const r = await act('gift_send', { to: p.id }).catch(() => null);
       if (r) { toast(`<b>${nf(r.amount)} Pomels</b> offerts à ${esc(r.to)}.`, { ico: 'gift' }); zestBurst(); e.target.disabled = true; }

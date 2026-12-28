@@ -91,7 +91,7 @@ function loadScript() {
 export default {
   async mount(el) {
     el.innerHTML = `<div class="page" style="gap:20px">
-      <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">PokePom · Aventure</span><h1 class="h2">Attrape-les, <b>entraîne-les.</b></h1></div>
+      <div class="row-between pm-head"><div class="stack" style="--gap:10px"><span class="eyebrow">PokePom · Aventure</span><h1 class="h2">Attrape-les, <b>entraîne-les.</b></h1></div>
       <div class="row" style="gap:10px"><span class="tag">${icon('lock')}Sauvegarde sur ton compte</span><button type="button" class="btn btn-ghost btn-sm pm-fsbtn" data-pmfs>${icon('expand')}<span>Plein écran</span></button></div></div>
       <div id="main-content" class="pokepom-host legacy-vars"></div>
     </div>`;
@@ -145,6 +145,12 @@ export default {
       if (page) { page.classList.add('active'); page.style.maxWidth = 'none'; page.style.padding = '0'; }
       await window.pmGoTo('home');
       if (LAND.matches) onLand();
+      // Téléphone : on propose le plein écran d'entrée, sur la carte
+      const wrap = document.querySelector('.pm-mapwrap');
+      if (wrap && matchMedia('(hover: none)').matches && !html.classList.contains('pm-fs')) {
+        wrap.insertAdjacentHTML('beforeend', `<div class="pm-start"><button type="button" class="btn btn-primary btn-lg" data-v="1">${icon('expand')}Jouer en plein écran</button><button type="button" class="btn btn-ghost btn-sm" data-v="0">Rester dans la page</button></div>`);
+        wrap.lastElementChild.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; e.currentTarget.remove(); if (b.dataset.v === '1') setFs(true); });
+      }
     } catch (e) {
       console.error(e);
       el.querySelector('#main-content').innerHTML = `<div class="empty">${icon('info')}<span>PokePom n’a pas pu se charger.</span></div>`;

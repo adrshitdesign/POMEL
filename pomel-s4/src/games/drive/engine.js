@@ -147,6 +147,8 @@ const ENGINE = {
       .dh.compact .dh-delta { top: 8px; font-size: 13px; padding: 3px 10px; }
       .dh.compact .dh-center { font-size: 60px; }
       .dh.compact .dh-msg { font-size: 12px; padding: 5px 12px; white-space: normal; width: max-content; max-width: 82%; text-align: center; top: 26%; }
+      /* survol du circuit : son nom, rien d'autre ; compteur, carte et touches arrivent au départ */
+      .dh.survol > :not(.dh-title):not(.dh-load) { visibility: hidden; } .dh.survol .dh-title { bottom: 12%; }
       .dh-rs { right: 100px; font-size: 18px; }
       .dh.compact .dh-fs { top: 8px; right: 8px; }
       /* Tactile : joystick sous le pouce gauche, FREIN et FAM sous le pouce droit, le compteur au centre.
@@ -236,7 +238,7 @@ const ENGINE = {
       joy.style.left = `${lefty() ? w - x : x}px`; joy.style.top = `${y}px`; joy.style.opacity = '.55';
       joy.firstElementChild.style.transform = '';
     };
-    const showTouch = () => { const on = touch.on && st.phase !== 'idle'; pad.style.display = on ? 'flex' : 'none'; joy.style.display = on ? 'block' : 'none'; if (on && touch.id == null) joyRest(); hud.classList.toggle('touch', touch.on); };
+    const showTouch = () => { const on = touch.on && st.phase !== 'idle' && st.phase !== 'intro'; hud.classList.toggle('survol', st.phase === 'intro'); pad.style.display = on ? 'flex' : 'none'; joy.style.display = on ? 'block' : 'none'; if (on && touch.id == null) joyRest(); hud.classList.toggle('touch', touch.on); };
     pad.querySelectorAll('[data-t]').forEach((b) => {
       const set = (v) => (e) => { e.preventDefault(); keys[b.dataset.t] = v; b.style.background = v ? 'rgba(245,207,74,.45)' : 'rgba(8,10,14,.55)'; };
       b.addEventListener('pointerdown', set(true)); b.addEventListener('pointerup', set(false)); b.addEventListener('pointercancel', set(false)); b.addEventListener('pointerleave', set(false));
@@ -487,7 +489,7 @@ const ENGINE = {
       return (lo + 1 + (b > a ? (prog - a) / (b - a) : 0)) * (st.ghost.dt || 0.1);
     }
     function race(dt) {
-      if (st.phase === 'intro') { st.introT -= dt; if (st.introT <= 0) { st.phase = 'count'; st.count = 3.5; H$.title.className = 'dh-title'; updateCamera(0, true); } return; }
+      if (st.phase === 'intro') { st.introT -= dt; if (st.introT <= 0) { st.phase = 'count'; showTouch(); st.count = 3.5; H$.title.className = 'dh-title'; updateCamera(0, true); } return; }
       if (st.phase === 'count') {
         st.count -= dt;
         const n = Math.ceil(st.count);
@@ -790,7 +792,7 @@ const ENGINE = {
       // garage : sel = { car, paint } montre cette voiture sur le podium ; null referme la salle d'exposition
       showroom(sel) {
         const was = !!garage; garage = sel || null;
-        if (garage && !was) { st.phase = 'idle'; place(4); showRaceHud(false); st.orbit = 0.95; }
+        if (garage && !was) { st.phase = 'idle'; hud.classList.remove('survol'); place(4); showRaceHud(false); st.orbit = 0.95; }
         podium.visible = !!garage; podium.position.set(st.x, 0, st.z);
         keyLight.intensity = garage ? (amb.night || amb.headlights ? 22 : 6) : 0;
         if (raceHudExtra) raceHudExtra.style.display = garage ? 'none' : '';

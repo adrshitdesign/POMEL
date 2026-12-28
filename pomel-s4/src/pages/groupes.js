@@ -6,6 +6,7 @@ import { api } from '../api/index.js';
 import { toast, confirmBox, modal } from '../lib/ui.js';
 import { avatarHtml, nameHtml, groupEmblem, groupBannerClass, groupNameClass } from '../lib/people.js';
 import { GROUP_SHOP, BANNERS, BADGES, NAME_STYLES } from '../data/catalog.js';
+import { shortHead } from '../lib/help.js';
 import { pageSwitch } from '../lib/pageswitch.js';
 
 export default {
@@ -15,9 +16,9 @@ export default {
       const mine = groups.find((g) => g.members.some((m) => m.id === store.me.id));
       el.innerHTML = `<div class="page">
         ${pageSwitch('groupes')}
-        <div class="page-head"><span class="eyebrow">Groupes</span><h1 class="h1">Six collègues max,<br><b>un score commun.</b></h1>
-        <p class="lead">Chaque semaine, ton groupe marque des points avec vos places dans les classements des jeux et vos duels de PFC. La cagnotte du groupe sert à acheter bannières, emblèmes et couleurs.</p></div>
-        ${mine ? mineHtml(mine) : `<section class="card pad-lg row-between"><div class="stack" style="--gap:6px"><span class="label">Tu n’as pas de groupe</span><b style="font-size:20px">Fonde le tien ou rejoins-en un.</b></div><button class="btn btn-primary" data-create>${icon('plus')}Fonder un groupe</button></section>`}
+        ${shortHead({ eyebrow: 'Groupes', title: 'Les groupes <b>de l’étage</b>', actions: mine ? '' : `<button class="btn btn-primary btn-sm" data-create>${icon('plus')}Fonder un groupe</button>`,
+          rules: '<p class="small">Six collègues au plus, un score commun. Chaque semaine, ton groupe marque des points avec vos places dans les classements des jeux et vos duels de PFC.</p><p class="small">La cagnotte sert à acheter bannières, emblèmes et couleurs.</p>' })}
+        ${mine ? mineHtml(mine) : ''}
         <section class="section"><span class="eyebrow">Tous les groupes</span>
           <div class="grid" style="--min:300px">${groups.sort((a, b) => b.week_score - a.week_score).map((g, i) => `<article class="card pcard ${groupBannerClass(g)}">
             <div class="row-between"><div class="row"><span class="rank r${i + 1}">${i + 1}</span><span class="icon-tile">${groupEmblem(g)}</span><b class="${groupNameClass(g)}" style="font-size:20px">${esc(g.name)}</b></div><b class="tnum">${nf(g.week_score)} pts</b></div>

@@ -6,7 +6,9 @@ import { zestBurst, modal, toastGain } from '../lib/ui.js';
 import { S3_LINK_REWARD } from '../data/catalog.js';
 
 export function mountLogin(root, onDone) {
-  let tab = 'login';
+  // Appareil jamais vu : on propose d'abord de créer un compte
+  const known = (() => { try { return Object.keys(localStorage).some((k) => /^(pomel-(connu|nav-last|visites)|sb-)/.test(k)); } catch { return true; } })();
+  let tab = known ? 'login' : 'create';
   let x = 0, drag = null, granted = false, busy = false;
 
   root.innerHTML = `
@@ -19,14 +21,14 @@ export function mountLogin(root, onDone) {
         <h1 class="display">Badge-toi.<br><b>On t’attendait.</b></h1>
         <p class="lead">Nouvelle saison, nouveaux jeux, même RER. Tape ton pseudo et ton mot de passe, puis glisse ton badge dans le lecteur.</p>
         <div class="pills" role="tablist">
-          <button class="pill on" role="tab" aria-selected="true" data-tab="login">Connexion</button>
-          <button class="pill" role="tab" aria-selected="false" data-tab="create">Créer un compte</button>
+          <button class="pill ${known ? 'on' : ''}" role="tab" aria-selected="${known}" data-tab="login">Connexion</button>
+          <button class="pill ${known ? '' : 'on'}" role="tab" aria-selected="${!known}" data-tab="create">Créer un compte</button>
         </div>
         <form class="stack login-form" style="--gap:14px" autocomplete="on">
           <label class="field"><span>Pseudo</span><input class="input" name="pseudo" maxlength="20" autocomplete="username" placeholder="ex. Zeste_92" required></label>
-          <label class="field"><span>Mot de passe</span><input class="input" name="password" type="password" maxlength="64" autocomplete="current-password" placeholder="6 caractères minimum" required></label>
+          <label class="field"><span>Mot de passe</span><input class="input" name="password" type="password" maxlength="64" autocomplete="${known ? 'current-password' : 'new-password'}" placeholder="6 caractères minimum" required></label>
           <div class="alert hidden" data-alert></div>
-          <button class="btn btn-ghost sr-only" type="submit">Entrer</button>
+          <button class="btn btn-primary btn-lg" type="submit" data-enter>${known ? 'Entrer' : 'Créer mon compte'}</button>
         </form>
         ${MODE === 'demo' ? `<p class="hint">Mode démo : crée un compte avec n’importe quel pseudo, tout reste dans ton navigateur.</p>` : ''}
       </section>
@@ -64,6 +66,7 @@ export function mountLogin(root, onDone) {
   root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
     tab = b.dataset.tab;
     root.querySelectorAll('[data-tab]').forEach((o) => { o.classList.toggle('on', o === b); o.setAttribute('aria-selected', String(o === b)); });
+    form.querySelector('[data-enter]').textContent = tab === 'create' ? 'Créer mon compte' : 'Entrer';
     form.password.autocomplete = tab === 'create' ? 'new-password' : 'current-password';
     alertEl.classList.add('hidden');
   }));
@@ -80,13 +83,14 @@ export function mountLogin(root, onDone) {
     try {
       if (tab === 'create') await api.signUp({ pseudo, password }); else await api.signIn({ pseudo, password });
       granted = true;
+      try { localStorage.setItem('pomel-connu', '1'); } catch {}
       led.classList.add('ok');
       const t = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
       status.innerHTML = `<div class="stack" style="--gap:4px"><span class="mono xsmall leaf" style="letter-spacing:.14em">ACCÈS AUTORISÉ · ${t}</span><span style="font-size:20px">Bonjour <b>${esc(pseudo)}</b>. Le RER C t’a laissé passer.</span></div>`;
       const r = badge.getBoundingClientRect(); zestBurst(r.right, r.top + r.height / 2, 34);
       setTimeout(async () => {
         await onDone();
-        if (tab === 'create') offerS3();
+        if (tab === 'create') (await import('../lib/welcome.js')).startWelcome();
       }, 1100);
     } catch (e) {
       busy = false; x = 0; place(true);
@@ -105,15 +109,18 @@ export function mountLogin(root, onDone) {
   setTimeout(() => form.pseudo.focus(), 50);
 }
 
-export function offerS3() {
+// head : étapes de l'arrivée ; later : texte du bouton qui passe ; onClose : la suite, liée ou pas
+export function offerS3({ head = '', later = 'Plus tard', onClose } = {}) {
   const m = modal({
     title: 'Tu jouais déjà en <b>saison 3</b> ?',
-    body: `<p class="lead" style="font-size:16px">Relie ton ancien compte : tu récupères ton Wrapped S3, ton avatar, le titre « Vétéran All Star » (plus « Top 10 », « Podium » ou « Champion·ne » selon ton classement) et ${S3_LINK_REWARD.toLocaleString('fr-FR')} Pomels de bienvenue. Tes anciens Pomels ne sont pas transférés.</p>
+    onClose,
+    body: `${head}<ul class="s3-gifts"><li><b>${S3_LINK_REWARD.toLocaleString('fr-FR')}</b><span>Pomels</span></li><li><b>Vétéran</b><span>titre All Star</span></li><li><b>Avatar</b><span>le tien, retrouvé</span></li><li><b>Wrapped</b><span>ta saison 3</span></li></ul>
+      <p class="muted small">Entre ton ancien pseudo et ton ancien mot de passe. Tes anciens Pomels ne sont pas transférés.</p>
       <form class="stack" data-action="submit:link">
         <label class="field"><span>Ancien pseudo (S3)</span><input class="input" name="pseudo" required maxlength="20"></label>
         <label class="field"><span>Ancien mot de passe</span><input class="input" name="password" type="password" required></label>
         ${MODE === 'demo' ? '<p class="hint">Démo : essaie le pseudo « ancien_pomel » et le mot de passe « demo ».</p>' : ''}
-        <div class="row" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close">Plus tard</button><button class="btn btn-primary" type="submit">Relier mon compte</button></div>
+        <div class="row" style="justify-content:flex-end"><button type="button" class="btn btn-ghost" data-action="close">${later}</button><button class="btn btn-primary" type="submit">Relier mon compte</button></div>
       </form>`,
     actions: {
       link: async (form, e, close) => {

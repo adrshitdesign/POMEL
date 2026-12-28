@@ -6,6 +6,7 @@ import { GAMES, scoreText } from '../data/catalog.js';
 import { lockedFeatureForRoute, roadmap, msUntil, shownName, seesAll, gameClosed } from '../lib/features.js';
 import { esc } from '../lib/dom.js';
 import { countdown } from '../lib/fmt.js';
+import { thumb } from '../lib/scorecard.js';
 import { earnStatus, meterHtml } from '../lib/earn.js';
 
 const TILES = [
@@ -34,13 +35,16 @@ const GROUPS = [
 
 export default {
   async mount(el) {
-    const sections = GROUPS.map(([id, label, f]) => {
+    const sections = GROUPS.map(([id, name, f]) => {
+      let label = name;
       const tiles = TILES.filter(f).map((t) => tile(t, id)).filter(Boolean);
+      if (tiles.length === 1 && label.startsWith('Détente')) label = 'Roulette · chaque jour';
       return tiles.length ? `<section class="section jouer-sec"><span class="eyebrow">${label}</span><div class="jouer-grid ${id}">${tiles.join('')}</div></section>` : '';
     }).join('');
     el.innerHTML = `<div class="page jouer-page">
       <div class="page-head"><span class="eyebrow">Jouer</span><h1 class="h2">Des jeux pour <b>remplir le bocal.</b></h1>
       <p class="muted" data-left>Chaque jeu à score rapporte des Pomels et compte pour les classements de la semaine.</p></div>
+      ${resume()}
       ${sections}
     </div>`;
     // Records (en arrière-plan) et jauge du jour
@@ -60,6 +64,13 @@ export default {
   },
 };
 
+// « Reprendre » : le dernier jeu lancé sur cet appareil
+function resume() {
+  let last = null; try { last = localStorage.getItem('pomel-dernier-jeu'); } catch {}
+  const t = TILES.find((x) => x.to === last);
+  if (!t || lockedFeatureForRoute(t.to) || (t.game && gameClosed(t.game))) return '';
+  return `<a class="card hover resume" href="#/${t.to}"><img src="${thumb(t.to)}" alt="" width="640" height="400"><span class="stack grow" style="--gap:4px"><span class="label">Reprendre</span><b class="jt-title">${t.title}</b>${t.game ? `<span data-meter="${t.game}"></span>` : ''}</span><span class="btn btn-primary">${icon('play')}Jouer</span></a>`;
+}
 function tile(t, group) {
   const lock = lockedFeatureForRoute(t.to);
   const lf = lock && roadmap().find((f) => f.id === lock.id);
@@ -70,8 +81,8 @@ function tile(t, group) {
     <span class="jt-body"><span class="label">${esc(shownName(lf || lock).toUpperCase())} · ${lf && msUntil(lf) > 0 ? 'DANS ' + countdown(msUntil(lf)).toUpperCase() : 'BIENTÔT'}</span>
     <b class="jt-title">???</b><span class="muted xsmall"><i>${esc(lock.hint)}</i></span></span></a>`;
   const closed = t.game && gameClosed(t.game);
-  return `<a class="card hover jt ${group} ${closed ? 'closed' : ''}" href="#/${t.to}" style="--jc:${color}">
-    <span class="jt-ico">${icon(closed ? 'lock' : t.icon)}</span>
+  return `<a class="card hover jt ${group} ${closed ? 'closed' : ''}" href="#/${t.to}" data-g="${t.to}" style="--jc:${color}">
+    <span class="jt-img"><img src="${thumb(t.to)}" alt="" width="640" height="400" loading="lazy">${closed ? `<i>${icon('lock')}</i>` : ''}</span>
     <span class="jt-body">
       <span class="label">${closed ? 'FERMÉ TEMPORAIREMENT' : t.label}</span>
       <b class="jt-title">${t.title}</b>
@@ -79,6 +90,5 @@ function tile(t, group) {
       ${group === 'quotidien' && t.text ? `<span class="muted xsmall">${t.text}</span>` : ''}
       ${t.game ? `<span class="xsmall muted jt-best" data-best="${t.game}">Record …</span>${closed ? '<span class="xsmall muted">Petite pause, il revient bientôt.</span>' : `<span data-meter="${t.game}"></span>`}` : ''}
     </span>
-    <svg class="jt-deco" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">${icon(t.icon).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>
   </a>`;
 }

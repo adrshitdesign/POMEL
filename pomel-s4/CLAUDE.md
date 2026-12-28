@@ -49,7 +49,7 @@ Pas de variables `vars.*` sur GitHub : l'URL et la clé sont écrites directemen
 - `schema.sql` est **rejouable sans perte de données**. Pour Adr, on lui donne `1-installation.sql`, c'est-à-dire `schema.sql` plus une dernière ligne qui fixe le jour J :
   `insert into meta (key, value) values ('launch_at', to_jsonb('2026-12-11 09:15:00 Europe/Paris'::timestamptz)) on conflict (key) do update set value = excluded.value;`
   - Rejouer ce fichier remet le jour J à cette date.
-- **Tests** : `npm run sql && npm run test:sql`. Ils tournent sur PGlite, un Postgres embarqué avec pgcrypto, et font environ 850 vérifications. Ils doivent rester à 0 échec.
+- **Tests** : `npm run sql && npm run test:sql`. Ils tournent sur PGlite, un Postgres embarqué avec pgcrypto, et font environ 980 vérifications. Ils doivent rester à 0 échec.
 - Les fonctions qui utilisent pgcrypto déclarent `set search_path = public, extensions` (sur Supabase, pgcrypto est dans `extensions`).
 
 ## Sécurité : à ne jamais casser
@@ -227,6 +227,18 @@ Pas de variables `vars.*` sur GitHub : l'URL et la clé sont écrites directemen
 24. **Correctif « partie inconnue » (17 déc. 2026)** : dans `game.js`, relancer une partie pendant l'envoi du score précédent effaçait le jeton de la nouvelle partie (`token = null` après l'envoi), qui était ensuite refusée (« partie inconnue »), surtout au RER où on relance vite. Chaque partie garde maintenant son jeton (`cur.tokenP`, 3 essais si le réseau coupe). Si aucun jeton n'a pu être obtenu, message clair au lieu d'une alerte triche.
     - **Mise à jour automatique** (`lib/autoupdate.js`, appelé dans `main.js`) : chaque build écrit `version.json` (`__BUILD_ID__`, plugin dans `vite.config.js`). Au retour sur l'appli ou au changement de page (hors partie), le site se recharge tout seul s'il y a une nouvelle version ; pendant une partie, une pastille « Nouvelle version · mettre à jour ».
     - `rendre-scores-rer.sql` (facultatif) : valide les parties RER refusées pour ce bug dans les 7 derniers jours.
+
+31. **Confort (28 déc.)** — styles dans `src/styles/confort.css` :
+    - **Arrivée** (`lib/welcome.js`) : 3 étapes (relier la S3, une partie, un titre parmi `STARTERS`, `starter_pick`). L'état se lit sur le compte (`me.s3`, `stats.games`, `stats.starter`). La carte « Récupère tes 5 000 Pomels » reste à l'accueil jusqu'à la liaison ou « Je n'y jouais pas » (retenu sur l'appareil) ; le lien reste au profil.
+    - **Accueil** : carte « À faire maintenant » = première ligne non faite (`todayList().now`, roulette exclue car le pomelo est à côté). Les lignes qui comptent viennent du serveur (`_day_items` → `day_state`) ; missions, Conquête et arcade sont « bonus ». **Coffre du jour** : 750 Pomels, `day_chest`, type `coffre`, hors objectif collectif.
+    - **Pomels gagnés** : `profiles.won`, tenu par `_credit` via `_won(type, montant, libellé)`. Tout compte sauf les virements (choix d'Adr) et les remboursements ; paris et défis en net. Nouveau type qui rembourse → l'exclure dans `_won` (SQL) **et** `wonOf` (démo). C'est le classement général par défaut.
+    - **Battle Pass** : un rattrapage par semaine (`bp_catchup`, `bp.catch`). La page montre 5 paliers, la grille est derrière « Tout voir ».
+    - **Arrivée sur l'accueil** (`lib/recap.js`) : bilan de la semaine (lundi à mercredi, une fois), « Pendant ton absence » après 2 jours (`stats.away`, posé par `me()`).
+    - **Jeux** : règles en images (`lib/pictos.js`, une entrée par jeu), fin de partie avec place et écart (`showEnd` dans game.js), gain dans l'écran de fin et plus en message. Vignettes `public/vignettes/<route>.webp` (640 × 400), une par nouveau jeu.
+    - **Défi** : `openDuel(joueur, jeu)` (`lib/duel.js`) partout. **Partage** : `score_share` écrit `:score:jeu:valeur:` ; `chat_send` neutralise ce code s'il est tapé à la main. **Dépassé** : `_passed`, top 5 de la semaine, une fois par jeu et par jour.
+    - **Boutique** : épingle (`lib/pin.js`, sur l'appareil), essai (`tryOn`), objets trop chers repliés.
+    - **Menus** : barre du dessous cachée s'il n'y a qu'une page ; groupe d'une seule page = nom de cette page ; sur téléphone, `.gn-menu` (« Tetris ▾ ») remplace les pastilles. En-têtes courts et « ? » : `lib/help.js`. Modèles de missions et paris : `data/templates.js`.
+    - **PokePom** : hors plein écran, seulement la carte, la croix et « ☰ Menu ».
 
 ## Prochaines améliorations possibles
 

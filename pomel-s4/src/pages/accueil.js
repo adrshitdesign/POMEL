@@ -8,13 +8,18 @@ import { mountFruit, jarHtml, jarUpdate } from '../lib/fruit.js';
 import { netMapSvg, lineLegend } from '../lib/netmap.js';
 import { feedItemHtml } from '../lib/feed.js';
 import { TEAMS } from '../data/network.js';
-import { GAMES, bpThemeFor, SHOP, GAME_ROUTE, scoreText, scoreLabel } from '../data/catalog.js';
+import { GAMES, STREAK_REWARDS, bpThemeFor, SHOP, GAME_ROUTE, scoreText, scoreLabel } from '../data/catalog.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
 import { act } from '../lib/store.js';
 import { isOpen, nextFeature, msUntil, features, shownName, isPrelaunch, seesAll } from '../lib/features.js';
 import { seasonTrack } from './saison.js';
 import { earnStatus } from '../lib/earn.js';
 import { lockArt } from './bientot.js';
+import { toastGain, zestBurst } from '../lib/ui.js';
+import { arrivalHtml, arrivalClick, isNew } from '../lib/welcome.js';
+import { arrivalRecaps } from '../lib/recap.js';
+import { installHtml, installClick } from '../lib/install.js';
+import { avgGain, pinHtml } from '../lib/pin.js';
 
 // Cadeau de Noël 2026 : compte à rebours jusqu'au 25 à minuit, puis il s'ouvre tout seul une fois par visite tant
 // qu'il n'est pas pris. Ensuite reste un bouton pour relire le mot (jusqu'au 5 janvier).
@@ -51,15 +56,14 @@ export default {
     <div class="page">
       <section class="hero">
         <div class="hero-text">
-          <span class="eyebrow">Briefing du jour</span>
-          <h1 class="display">Nouvelle saison.<br><b>Même RER.</b></h1>
-          <div class="terminal" aria-live="polite">
-            <div class="row-between label" style="margin-bottom:10px"><span>POMEL://BRIEFING</span><button class="btn btn-quiet btn-sm mono" data-replay style="height:28px;font-size:11px;letter-spacing:.14em">↻ REJOUER</button></div>
-            <div data-term></div>
-          </div>
+          <span class="eyebrow">À faire maintenant</span>
+          <h1 class="${isNew(me) ? 'h1' : 'display'}">${isNew(me) ? 'Joue, gagne des Pomels,<br><b>passe devant tes collègues.</b>' : 'Nouvelle saison.<br><b>Même RER.</b>'}</h1>
+          <div data-now><div class="card now skeleton" style="height:96px"></div></div>
         </div>
         <div class="hero-fruit" data-fruit></div>
       </section>
+
+      <section class="arrivals" data-arrivals></section>
 
       <section class="section today-sec">
         <div class="row-between"><span class="eyebrow">Aujourd’hui</span><span class="mono xsmall muted" data-today-count></span></div>
@@ -69,6 +73,14 @@ export default {
       <section class="section" data-mine-wrap>
         <span class="eyebrow">Pour toi</span>
         <div class="mine-grid" data-mine><div class="card skeleton" style="height:180px"></div><div class="card skeleton" style="height:180px"></div></div>
+      </section>
+
+      <section class="section">
+        <span class="eyebrow">Briefing du jour</span>
+        <div class="terminal" aria-live="polite">
+          <div class="row-between label" style="margin-bottom:10px"><span>POMEL://BRIEFING</span><button class="btn btn-quiet btn-sm mono" data-replay style="height:28px;font-size:11px;letter-spacing:.14em">↻ REJOUER</button></div>
+          <div data-term></div>
+        </div>
       </section>
 
       <section class="split">
@@ -98,13 +110,27 @@ export default {
       </section>
     </div>`;
 
+    // Arrivée, installation, objet épinglé : au-dessus de la liste du jour, seulement s'il y a quelque chose à dire
+    let alive = true, perGame = 0;
+    const drawArrivals = () => { const b = el.querySelector('[data-arrivals]'); if (b) b.innerHTML = arrivalHtml(store.me) + installHtml() + pinHtml(perGame, 'card'); };
+    drawArrivals();
+    const offArr = [bus.on('me', drawArrivals), bus.on('installable', drawArrivals)];
+    el.addEventListener('click', async (e) => {
+      const a = e.target.closest('[data-arr]'); if (a) { if (await arrivalClick(a.dataset.arr)) drawArrivals(); return; }
+      const i = e.target.closest('[data-app]'); if (i) { await installClick(i.dataset.app); drawArrivals(); return; }
+      const c = e.target.closest('[data-chest]');
+      if (c) { c.disabled = true; const r = await act('day_chest').catch(() => null); if (r) { toastGain(r.reward, 'Coffre du jour'); const b = c.getBoundingClientRect(); zestBurst(b.left + b.width / 2, b.top); } loadToday(); return; }
+      if (e.target.closest('[data-tofruit]')) el.querySelector('[data-fruit]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    setTimeout(() => arrivalRecaps(() => alive), 900);
+
     // Pomelo roulette
     const fruit = mountFruit(el.querySelector('[data-fruit]'), { onSpun: () => loadToday() });
 
     // Données
-    const [notifs, bp, conq, carr, feed] = await Promise.all([
+    const [notifs, bp, conq, carr, feed, day0] = await Promise.all([
       api.call('notifs').catch(() => ({})), isOpen('battlepass') ? api.call('bp_state').catch(() => null) : null, isOpen('conquete') ? api.call('conquete_state').catch(() => null) : null,
-      isOpen('carriere') ? api.call('carriere_today').catch(() => null) : null, api.call('feed_list', { limit: 7 }).catch(() => []),
+      isOpen('carriere') ? api.call('carriere_today').catch(() => null) : null, api.call('feed_list', { limit: 7 }).catch(() => []), api.call('day_state').catch(() => null),
     ]);
 
     // Pour toi : événements, défis reçus, collègues en ligne, prochain objectif
@@ -140,22 +166,25 @@ export default {
 
     // Cartes du jour
     // « Aujourd'hui » (déc. 2026) : toutes les actions du jour sur une seule liste, cochée au fur et à mesure
-    let earnSt = null, hist = [], lastN = notifs, lastB = bp;
+    let earnSt = null, hist = [], lastN = notifs, lastB = bp, day = day0;
     const drawToday = (n = lastN, b = lastB) => {
       lastN = n; lastB = b;
       const box = el.querySelector('[data-today]'); if (!box) return;
-      const { html, done, total } = todayList(store.me, n, b, conq, carr, earnSt, hist);
+      const { html, done, total, now } = todayList(store.me, n, b, conq, carr, earnSt, hist, day);
       box.innerHTML = html;
+      const nb = el.querySelector('[data-now]'); if (nb) nb.innerHTML = nowHtml(now);
       const c = el.querySelector('[data-today-count]'); if (c) c.innerHTML = `${done} / ${total} fait${done > 1 ? 's' : ''}`;
     };
     const loadToday = async () => {
       const n = await api.call('notifs').catch(() => notifs);
       const b = await api.call('bp_state').catch(() => bp);
+      day = await api.call('day_state').catch(() => day);
       drawToday(n, b);
     };
     drawToday(notifs, bp);
     const offMeToday = bus.on('me', () => drawToday());
-    Promise.all([earnStatus(true).catch(() => null), api.call('history', { limit: 80 }).catch(() => [])]).then(([e, h]) => { earnSt = e; hist = h || []; drawToday(notifs, bp); });
+    let actT; const offActed = bus.on('acted', (n) => { if (['streak_claim', 'gift_send'].includes(n)) { clearTimeout(actT); actT = setTimeout(loadToday, 300); } });
+    Promise.all([earnStatus(true).catch(() => null), api.call('history', { limit: 80 }).catch(() => [])]).then(([e, h]) => { earnSt = e; hist = h || []; perGame = avgGain(hist); drawArrivals(); drawToday(); });
 
     // Saison
     const drawSeason = () => {
@@ -195,7 +224,7 @@ export default {
       bal = m.balance; fruit.caption();
     });
 
-    return () => { clearInterval(timer); clearInterval(mineTimer); fruit.dispose(); offFeed(); offMe(); offFeat(); offMeToday(); noelOff(); };
+    return () => { clearInterval(timer); clearInterval(mineTimer); fruit.dispose(); offFeed(); offMe(); offFeat(); offMeToday(); offActed(); noelOff(); alive = false; offArr.forEach((f) => f()); };
   },
 };
 
@@ -204,9 +233,6 @@ function briefing(me, n, bp, conq, carr) {
   const h = new Date().getHours();
   const hello = h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir';
   const L = [{ t: `${hello} ${me.pseudo}. Voilà ta journée :`, c: C.t }];
-  if (me.can_spin) L.push({ t: '› Roulette disponible : lance le pomelo', c: C.z });
-  else if (me.spun_today) L.push({ t: '› Roulette déjà tournée aujourd’hui', c: C.m });
-  else L.push({ t: '› Roulette : ouverture à 9h15', c: C.m });
   L.push({ t: me.streak.claimed_today ? `› Série : ${me.streak.days} jour${me.streak.days > 1 ? 's' : ''} · validée` : `› Série : ${me.streak.days} jour${me.streak.days > 1 ? 's' : ''} · pense à la valider`, c: me.streak.claimed_today ? C.m : C.z });
   if (conq?.incident) {
     const i = conq.incident;
@@ -224,23 +250,35 @@ function briefing(me, n, bp, conq, carr) {
 }
 
 
-function todayList(me, n, bp, conq, carr, earn, hist) {
-  const rows = [], row = (o) => rows.push(o);
+// La première chose à faire, seule en haut de page. La roulette n'y passe pas : le pomelo est juste à côté.
+function nowHtml(r) {
+  if (r.chest) return `<div class="card now ready"><span class="now-ico">${icon('gift')}</span><span class="grow"><b>Journée complète !</b><span class="muted">Ton coffre du jour t’attend.</span></span><button class="btn btn-primary btn-lg" data-chest>Ouvrir le coffre</button></div>`;
+  if (r.fruit) return `<div class="card now"><span class="now-ico">${icon('roulette')}</span><span class="grow"><b>Lance le pomelo</b><span class="muted">C’est la dernière chose à faire aujourd’hui.</span></span><button class="btn btn-ghost btn-lg" data-tofruit>Le voir</button></div>`;
+  if (!r.row) return `<div class="card now"><span class="now-ico leaf">${icon('check')}</span><span class="grow"><b>Tout est fait pour aujourd’hui.</b><span class="muted">Reste à grimper dans les classements.</span></span><a class="btn btn-ghost btn-lg" href="#/jouer">Jouer</a></div>`;
+  const x = r.row;
+  return `<div class="card now ${x.urgent ? 'urgent' : ''}"><span class="now-ico">${icon(x.ic)}</span><span class="grow"><b>${x.t}</b><span class="muted">${x.d}</span></span>${x.action ? `<button class="btn btn-primary btn-lg" data-action="${x.action}">${x.btn}</button>` : `<a class="btn btn-primary btn-lg" href="${x.href}">${x.btn}</a>`}</div>`;
+}
+
+function todayList(me, n, bp, conq, carr, earn, hist, day) {
+  // day : l'avis du serveur (day_state). C'est lui qui ouvre le coffre, donc c'est lui qui coche.
+  const srv = Object.fromEntries((day?.items || []).map((i) => [i.id, i.done]));
+  const rows = [], row = (o) => { if (o.id && day) { if (o.id in srv) o.done = o.done || srv[o.id]; else o.opt = true; } rows.push(o); };
   // à traiter en premier : quelqu'un attend une réponse
   if (n.pfc) row({ ic: 'rock', t: 'Défi PFC reçu', d: 'Quelqu’un t’attend pour un duel.', href: '#/pfc', btn: 'Répondre', urgent: true });
   if (n.quetes) row({ ic: 'sword', t: `${n.quetes} mission${n.quetes > 1 ? 's' : ''} à traiter`, d: 'Quelqu’un compte sur toi.', href: '#/missions', btn: 'Voir', urgent: true });
   if (n.marche) row({ ic: 'shades', t: 'Demande d’achat au Marché Noir', d: 'Quelqu’un veut un de tes titres.', href: '#/marche-noir', btn: 'Répondre', urgent: true });
   if (n.proverbe) row({ ic: 'quote', t: 'Le proverbe du jour', d: 'Tu as été tiré au sort pour l’écrire.', href: '#/proverbe', btn: 'Écrire', urgent: true });
   // la routine du jour
-  row({ ic: 'flame', t: 'Série quotidienne', d: me.streak?.claimed_today ? `${me.streak.days} jour${me.streak.days > 1 ? 's' : ''} d’affilée` : 'Valide ta série du jour.', done: !!me.streak?.claimed_today, action: 'streak', btn: 'Valider' });
+  row({ id: 'streak', ic: 'flame', t: 'Série quotidienne', d: me.streak?.claimed_today ? `${me.streak.days} jour${me.streak.days > 1 ? 's' : ''} d’affilée` : 'Valide ta série du jour.', done: !!me.streak?.claimed_today, action: 'streak', btn: 'Valider' });
   const nextSpin = (() => { const t = new Date(); if (t.getHours() > 9 || (t.getHours() === 9 && t.getMinutes() >= 15)) t.setDate(t.getDate() + 1); t.setHours(9, 15, 0, 0); return t - Date.now(); })();
-  row({ ic: 'roulette', t: 'Roulette', d: me.spun_today ? 'Tirage fait.' : me.can_spin ? 'Ton tirage du jour t’attend.' : `Ouvre dans ${countdown(nextSpin)}.`, done: !!me.spun_today, href: '#/roulette', btn: 'Tourner', wait: !me.can_spin && !me.spun_today });
-  if (bp && bp.palier < 100) { const g = GAMES[bp.today.game]; row({ ic: 'star', t: `Battle Pass · palier ${bp.palier + (bp.today.done ? 0 : 1)}`, d: bp.today.done ? 'Défi validé.' : `${nf(bp.today.threshold)} ${g.unit} au ${g.name}`, done: !!bp.today.done, href: '#/battle-pass', btn: 'Relever' }); }
-  if (isOpen('quetes')) row({ ic: 'target', t: 'Mission du jour', d: me.mission_today ? 'Validée.' : n.missions ? `${n.missions} en cours` : 'Une nouvelle mission t’attend.', done: !!me.mission_today, href: '#/missions', btn: 'Voir' });
-  if (carr) row({ ic: 'career', t: 'Carrière du jour', d: carr.played ? `${carr.mine.score} pts · ${esc(carr.mine.fin_label || '')}` : `Même dossier pour tout le monde · ${carr.count} l’ont joué`, done: !!carr.played, href: '#/carriere', btn: 'Jouer' });
-  if (isOpen('drive') && earn?.games?.drivedefi) { const dd = earn.games.drivedefi.earned > 0; row({ ic: 'car', t: 'Défi du jour Drive', d: dd ? 'Couru. Le top 3 gagne une prime à minuit.' : 'Même voiture pour tout le monde. Top 3 primé.', done: dd, href: '#/pomel-drive-defi', btn: 'Courir' }); }
-  if (conq) row({ ic: 'train', t: 'Conquête', d: conq.actions_left ? `${conq.actions_left} action${conq.actions_left > 1 ? 's' : ''} à jouer` : 'Actions jouées.', done: !conq.actions_left, href: '#/conquete', btn: 'Jouer' });
-  row({ ic: 'gift', t: 'Cadeau surprise', d: me.gift_today ? 'Offert.' : '1 à 1 000 Pomels offerts à un·e collègue.', done: !!me.gift_today, href: '#/banque/cadeau', btn: 'Offrir' });
+  row({ id: 'roulette', ic: 'roulette', t: 'Roulette', d: me.spun_today ? 'Tirage fait.' : me.can_spin ? 'Ton tirage du jour t’attend.' : `Ouvre dans ${countdown(nextSpin)}.`, done: !!me.spun_today, href: '#/roulette', btn: 'Tourner', wait: !me.can_spin && !me.spun_today });
+  if (bp && bp.palier < 100) { const g = GAMES[bp.today.game]; row({ id: 'bp', ic: 'star', t: `Battle Pass · palier ${bp.palier + (bp.today.done ? 0 : 1)}`, d: bp.today.done ? 'Défi validé.' : `${nf(bp.today.threshold)} ${g.unit} au ${g.name}`, done: !!bp.today.done, href: '#/battle-pass', btn: 'Relever' }); }
+  // Facultatif : une mission ne se « fait » pas tous les jours, il faut qu'un collègue en lance une
+  if (isOpen('quetes')) row({ ic: 'target', t: 'Missions', d: n.missions ? `${n.missions} en cours` : me.mission_today ? 'Tu as lancé la tienne aujourd’hui.' : 'En réaliser une, ou en lancer une.', href: '#/missions', btn: 'Voir', opt: true });
+  if (carr) row({ id: 'carriere', ic: 'career', t: 'Carrière du jour', d: carr.played ? `${carr.mine.score} pts · ${esc(carr.mine.fin_label || '')}` : `Même dossier pour tout le monde · ${carr.count} l’ont joué`, done: !!carr.played, href: '#/carriere', btn: 'Jouer' });
+  if (isOpen('drive') && earn?.games?.drivedefi) { const dd = earn.games.drivedefi.earned > 0; row({ id: 'defi', ic: 'car', t: 'Défi du jour Drive', d: dd ? 'Couru. Le top 3 gagne une prime à minuit.' : 'Même voiture pour tout le monde. Top 3 primé.', done: dd, href: '#/pomel-drive-defi', btn: 'Courir' }); }
+  if (conq) row({ ic: 'train', t: 'Conquête', d: conq.actions_left ? `${conq.actions_left} action${conq.actions_left > 1 ? 's' : ''} à jouer` : 'Actions jouées.', done: !conq.actions_left, href: '#/conquete', btn: 'Jouer', opt: true });
+  row({ id: 'cadeau', ic: 'gift', t: 'Cadeau surprise', d: me.gift_today ? 'Offert.' : '1 à 1 000 Pomels offerts à un·e collègue.', done: !!me.gift_today, href: '#/banque/cadeau', btn: 'Offrir' });
   // arcade : ce qu'il reste à gagner sur les jeux à score
   if (earn?.games) {
     const ar = Object.entries(earn.games).filter(([g]) => !['drivedefi'].includes(g) && GAMES[g]);
@@ -251,16 +289,21 @@ function todayList(me, n, bp, conq, carr, earn, hist) {
   const since = Date.now() - 3 * 864e5, primes = (hist || []).filter((h) => ['weekly', 'defi_jour'].includes(h.type) && Date.parse(h.at) >= since);
   const tot = primes.reduce((a, h) => a + h.amount, 0);
   const banner = tot > 0 ? `<a class="today-prime" href="#/banque">${icon('coin')}<span><b>+${nf(tot)} Pomels de primes</b> ces derniers jours (${primes.length} classement${primes.length > 1 ? 's' : ''}). Le détail est dans ta banque.</span>${icon('arrow')}</a>` : '';
-  const counted = rows.filter((r) => !r.opt), done = counted.filter((r) => r.done).length;
+  const counted = rows.filter((r) => !r.opt && !r.urgent), done = counted.filter((r) => r.done).length;
   const order = [...rows.filter((r) => r.urgent), ...rows.filter((r) => !r.urgent && !r.done), ...rows.filter((r) => r.done)];
+  const full = done === counted.length, chest = day && !day.claimed && full;
+  const left = counted.length - done;
+  const chestRow = day ? `<div class="chest ${day.claimed ? 'got' : chest ? 'ready' : ''}">${icon('gift')}<span class="grow"><b>Coffre du jour · ${nf(day.reward)} Pomels</b><span class="muted xsmall">${day.claimed ? 'Ouvert. Le prochain est pour demain.' : chest ? 'Tout est coché, il est à toi.' : `Encore ${left} ligne${left > 1 ? 's' : ''} à cocher. Les lignes « bonus » ne comptent pas.`}</span></span>${chest ? '<button class="btn btn-primary btn-sm" data-chest>Ouvrir</button>' : day.claimed ? '<span class="tr-done mono xsmall leaf">FAIT</span>' : ''}</div>` : '';
+  const todo = order.filter((r) => !r.done && !r.wait && !r.opt), first = todo.find((r) => r.id !== 'roulette');
+  const now = { chest, row: first, fruit: !first && todo.length > 0 };
   const html = banner + `<div class="today-bar" role="progressbar" aria-label="Actions du jour" aria-valuenow="${done}" aria-valuemin="0" aria-valuemax="${counted.length}"><i style="width:${counted.length ? (done / counted.length) * 100 : 0}%"></i></div>
     <ul class="today-rows">${order.map((r) => `<li class="today-row ${r.done ? 'done' : ''} ${r.urgent ? 'urgent' : ''}">
       <span class="tr-check" aria-hidden="true">${r.done ? icon('check') : ''}</span>
       <span class="tr-ico">${icon(r.ic)}</span>
-      <span class="tr-main"><b>${r.t}</b><span class="muted xsmall">${r.d}</span></span>
+      <span class="tr-main"><b>${r.t}${r.opt ? ' <em class="tr-opt">bonus</em>' : ''}</b><span class="muted xsmall">${r.d}</span></span>
       ${r.done ? '<span class="tr-done mono xsmall">FAIT</span>' : r.wait ? '<span class="tr-done mono xsmall">PLUS TARD</span>' : r.action ? `<button class="btn btn-sm ${r.urgent ? 'btn-pink' : 'btn-primary'}" data-action="${r.action}">${r.btn}</button>` : `<a class="btn btn-sm ${r.urgent ? 'btn-pink' : 'btn-ghost'}" href="${r.href}">${r.btn}</a>`}
-    </li>`).join('')}</ul>`;
-  return { html, done, total: counted.length };
+    </li>`).join('')}</ul>` + chestRow;
+  return { html, done, total: counted.length, now };
 }
 
 // ── Pour toi ────────────────────────────────────────────────────
@@ -268,8 +311,9 @@ const ROUTE = GAME_ROUTE;
 const EV_ICO = { tournoi: 'trophy', double: 'coin', objectif: 'target' };
 function nextGoal(me, bp) {
   const goals = [];
-  const st = me.streak?.days || 0, mile = [3, 7, 14, 30, 60, 100].find((m) => m > st);
-  if (mile) goals.push({ ico: 'flame', t: `Série de ${mile} jours`, s: `Encore ${mile - st} jour${mile - st > 1 ? 's' : ''} de connexion d’affilée.`, p: st / mile });
+  // La série dure 5 jours (streak_claim), le cinquième paie 2 500 Pomels, puis elle repart à 1
+  const st = (me.streak?.days || 0) % 5, rest = 5 - st;
+  goals.push({ ico: 'flame', t: `Série de 5 jours : ${nf(STREAK_REWARDS[4])} Pomels`, s: `Encore ${rest} jour${rest > 1 ? 's' : ''} d’affilée à valider.`, p: st / 5 });
   if (isOpen('battlepass') && bp) {
     const th = bpThemeFor(), mk = new Date().toISOString().slice(0, 7), n = me.bp?.month?.key === mk ? me.bp.month.n : 0, step = [5, 10, 20].find((x) => x > n);
     if (step) goals.push({ ico: 'star', t: `${th.name} : ${step} paliers ce mois`, s: `${n} validé${n > 1 ? 's' : ''}. Débloque ${step === 5 ? 'le titre du mois' : step === 10 ? 'la bannière de saison' : 'le cadre de saison'}.`, p: n / step, href: '#/battle-pass' });

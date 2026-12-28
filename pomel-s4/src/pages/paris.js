@@ -5,15 +5,16 @@ import { act, store } from '../lib/store.js';
 import { api } from '../api/index.js';
 import { toast, confirmBox, modal, zestBurst } from '../lib/ui.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
+import { shortHead } from '../lib/help.js';
+import { BET_TPL } from '../data/templates.js';
 import { pageSwitch } from '../lib/pageswitch.js';
 
 export default {
   async mount(el) {
     el.innerHTML = `<div class="page">
       ${pageSwitch('paris')}
-      <div class="page-head"><span class="eyebrow">Paris</span><h1 class="h1">Le RER C sera à l’heure ?<br><b>Parie.</b></h1>
-      <p class="lead">Un pari à deux choix, des cotes fixées à la création (entre 1,20 et 3,00). Les gains sont versés par le système. Le créateur touche 20 % du pot à la clôture. Si personne n’a misé sur le bon choix, tout le monde est remboursé.</p></div>
-      <div class="row"><button class="btn btn-primary" data-new>${icon('plus')}Créer un pari</button></div>
+      ${shortHead({ eyebrow: 'Paris', title: 'Les paris <b>en cours</b>', actions: `<button class="btn btn-primary btn-sm" data-new>${icon('plus')}Créer un pari</button>`,
+        rules: '<p class="small">Un pari à deux choix, avec des cotes fixées à la création (entre 1,20 et 3,00). Les gains sont versés par le système.</p><p class="small">Le créateur touche 20 % du pot à la clôture. Si personne n’a misé sur le bon choix, tout le monde est remboursé.</p>' })}
       <div class="grid" style="--min:340px" data-list></div>
     </div>`;
     const card = (b) => {
@@ -42,19 +43,20 @@ export default {
     };
     const load = async () => {
       const all = await api.call('bets_list');
-      el.querySelector('[data-list]').innerHTML = all.map(card).join('') || `<div class="empty">${icon('dice')}<span>Aucun pari en cours.</span></div>`;
+      el.querySelector('[data-list]').innerHTML = all.map(card).join('') || `<div class="empty">${icon('dice')}<span>Aucun pari en cours. Lance le premier.</span></div>`;
     };
     el.addEventListener('click', async (e) => {
       if (e.target.closest('[data-new]')) {
         modal({
           title: 'Nouveau <b>pari</b>',
           body: `<form class="stack" data-action="submit:create">
+            <div class="tpls"><span class="label">Une idée ? Touche, puis modifie</span><div class="tpl-row">${BET_TPL.map(([q], i) => `<button type="button" class="tpl" data-action="tpl" data-i="${i}">${esc(q)}</button>`).join('')}</div></div>
             <label class="field"><span>La question</span><input class="input" name="question" maxlength="140" placeholder="Le RER C sera-t-il à l’heure vendredi ?" required></label>
             <div class="form-row"><label class="field"><span>Choix 1</span><input class="input" name="opt1" maxlength="40" required placeholder="Oui"></label><label class="field"><span>Cote 1</span><input class="input" name="odds1" type="number" step="0.05" min="1.2" max="3" value="1.50"></label></div>
             <div class="form-row"><label class="field"><span>Choix 2</span><input class="input" name="opt2" maxlength="40" required placeholder="Non"></label><label class="field"><span>Cote 2</span><input class="input" name="odds2" type="number" step="0.05" min="1.2" max="3" value="2.00"></label></div>
             <p class="hint">Le pari expire après 3 jours sans clôture : les mises sont alors remboursées.</p>
             <div class="row" style="justify-content:flex-end"><button class="btn btn-primary">Créer le pari</button></div></form>`,
-          actions: { create: async (f, ev, close) => { const d = formData(f); const r = await act('bet_create', { ...d, odds1: +d.odds1, odds2: +d.odds2 }).catch(() => null); if (r) { close(); toast('Pari lancé.', { ico: 'dice' }); load(); } } },
+          actions: { tpl: (b) => { const f = b.closest('form'), [q, a, o1, c, o2] = BET_TPL[+b.dataset.i]; f.question.value = q; f.opt1.value = a; f.odds1.value = o1; f.opt2.value = c; f.odds2.value = o2; f.question.focus(); }, create: async (f, ev, close) => { const d = formData(f); const r = await act('bet_create', { ...d, odds1: +d.odds1, odds2: +d.odds2 }).catch(() => null); if (r) { close(); toast('Pari lancé.', { ico: 'dice' }); load(); } } },
         });
         return;
       }

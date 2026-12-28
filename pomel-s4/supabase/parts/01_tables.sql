@@ -31,6 +31,9 @@ create table if not exists profiles (
   stats jsonb not null default '{"spins":0,"games":0,"bets_won":0,"quetes_done":0}',
   carriere_reg jsonb not null default '{"parties":0,"fins":[],"badges":[],"debloques":[]}'
 );
+-- « Gagnés en jouant » (classement général, déc. 2026) et coffre du jour
+alter table profiles add column if not exists won bigint not null default 0;
+alter table profiles add column if not exists chest_day date;
 create unique index if not exists profiles_pseudo_key on profiles (lower(pseudo));
 
 create table if not exists tx (

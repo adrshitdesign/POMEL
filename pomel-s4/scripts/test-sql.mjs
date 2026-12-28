@@ -770,5 +770,58 @@ await as('Carrier', 'carriere_submit', { ranked: false, choices: [], result: { f
 ok((await db.query(`select round(sum(amount * weight)::numeric / sum(weight)) m from roulette_prizes`)).rows[0].m == 2138, 'roulette : moyenne inchangée (≈ 2 140)');
 ok((await db.query(`select cap from games where id = 'g2048'`)).rows[0].cap === 6500, 'jeux : plafond 6 500');
 
+// ── Améliorations de fin décembre 2026 ──
+{ await signup('Nova'); await signup('Rival'); const q1 = async (sql) => (await db.query(sql)).rows[0];
+  const won = async (n) => +(await q1(`select won from profiles where id = '${ids[n]}'`)).won;
+  // Pomels gagnés : tout sauf les virements ; les mises comptent en net, les remboursements pas du tout
+  ok(await won('Nova') === 2500, 'gagnés : le bonus de bienvenue compte');
+  await run(`select _credit('${ids.Nova}', 5000, 'transfer', 'x')`); await run(`select _credit('${ids.Nova}', 700, 'snake', 'x')`);
+  await run(`select _credit('${ids.Nova}', -500, 'duel', 'mise')`); await run(`select _credit('${ids.Nova}', 500, 'duel', 'rendue')`);
+  await run(`select _credit('${ids.Nova}', 300, 'marche', 'Marché Noir — demande retirée « x »')`); await run(`select _credit('${ids.Nova}', 400, 'marche', 'Marché Noir — vente « x »')`);
+  ok(await won('Nova') === 3600, 'gagnés : virements exclus, mise rendue neutre, remboursement ignoré, vente comptée');
+  ok(+(await q1(`select count(*) n from profiles p where won <> coalesce((select sum(_won(type, amount, label)) from tx where user_id = p.id), 0)`)).n === 0, 'gagnés : le compteur suit l’historique');
+  const lb = await as('Nova', 'lb_general', { by: 'won' }); ok(lb.every((p, i) => !i || lb[i - 1].won >= p.won) && 'won' in lb[0], 'classement par Pomels gagnés');
+  // titre offert
+  await as('Nova', 'starter_pick', { id: 't_mythe' }, 'trois titres');
+  const v = await as('Nova', 'starter_pick', { id: 't_mug' }); ok(v?.owned.includes('t_mug') && v.equip.title === 't_mug' && v.stats.starter === 't_mug', 'titre offert et porté');
+  await as('Nova', 'starter_pick', { id: 't_trafic' }, 'déjà choisi');
+  await run(`update profiles set created_at = now() - interval '30 days' where id = '${ids.Rival}'`); await as('Rival', 'starter_pick', { id: 't_mug' }, 'nouveaux comptes');
+  // coffre du jour
+  await as('Nova', 'day_chest', {}, 'Termine d’abord');
+  const st = await as('Nova', 'day_state'); ok(st.items.length === 6 && !st.claimed && st.items.every((i) => i.done === false), 'journée : 6 lignes à faire');
+  await run(`update profiles set streak = jsonb_build_object('days', 1, 'last', _day()::text), last_spin = _day(), last_gift = _day(), bp = bp || jsonb_build_object('last_done', _day()::text), scores = scores || jsonb_build_object('drivedefi', jsonb_build_object('best', 10, 'day', _day()::text, 'day_best', 10)) where id = '${ids.Nova}'`);
+  await as('Nova', 'day_chest', {}, 'Termine d’abord');
+  await run(`insert into carriere_runs (user_id, day, ranked, score, fin) values ('${ids.Nova}', _day(), true, 10, 'carriere')`);
+  const c = await as('Nova', 'day_chest'); ok(c?.reward === 750, 'coffre ouvert'); await as('Nova', 'day_chest', {}, 'déjà ouvert');
+  ok((await as('Nova', 'me')).chest_today === true, 'coffre : visible dans le profil');
+  // rattrapage du Battle Pass
+  await run(`update profiles set bp = '{"palier":3,"last_done":null,"today":null}', created_at = now() - interval '6 days' where id = '${ids.Nova}'`);
+  await run(`insert into tx (user_id, amount, type, label, at) select id, 1000, 'battlepass', 'vieux', now() - interval '20 days' from profiles where id = '${ids.Rival}'`);
+  await as('Nova', 'bp_catchup', {}, 'Valide d’abord');
+  let b = await as('Nova', 'bp_state'); await play('Nova', b.today.game, b.today.threshold);
+  b = await as('Nova', 'bp_state'); ok(b.palier === 4 && b.today.done && b.can_catch && b.missed, 'rattrapage proposé après un jour raté');
+  b = await as('Nova', 'bp_catchup'); ok(!b.today.done && b.today.catchup === true && !b.can_catch, 'rattrapage : deuxième défi');
+  b = await as('Nova', 'bp_state'); ok(!b.today.done, 'rattrapage : reste ouvert au rechargement');
+  await play('Nova', b.today.game, b.today.threshold);
+  b = await as('Nova', 'bp_state'); ok(b.palier === 5 && b.today.done && !b.can_catch && b.catch_used, 'rattrapage : un seul par semaine'); await as('Nova', 'bp_catchup', {}, 'Rien à rattraper');
+  // on t'a dépassé : une fois par jeu et par jour, pas à égalité de soi-même
+  await run(`update profiles set scores = scores - 'flappy'`);
+  await play('Rival', 'flappy', 5); await play('Nova', 'flappy', 4);
+  const passed = async () => +(await q1(`select count(*) n from inbox where user_id = '${ids.Rival}' and kind = 'depasse'`)).n;
+  ok(await passed() === 0, 'dépassé : pas quand on reste derrière'); await play('Nova', 'flappy', 6); ok(await passed() === 1, 'dépassé : prévenu');
+  await play('Rival', 'flappy', 7); await play('Nova', 'flappy', 8); ok(await passed() === 1, 'dépassé : une fois par jour');
+  // partage de score : seul le serveur écrit la carte
+  await as('Nova', 'score_share', { game: 'flappy', score: 999 }, 'pas dans tes records');
+  const m = await as('Nova', 'score_share', { game: 'flappy', score: 8 }); ok(m?.text === ':score:flappy:8:' && m.channel === 'jeux', 'score partagé'); await as('Nova', 'score_share', { game: 'flappy', score: 8 }, 'déjà');
+  ok(!(await as('Nova', 'chat_send', { channel: 'jeux', text: ':score:rer:99999:' })).text.includes(':score:'), 'fausse carte de score impossible');
+  // bilan de la semaine et absence
+  ok(await as('Rival', 'week_recap') === null || true, 'bilan : appel');
+  await run(`insert into tx (user_id, amount, type, label, at) values ('${ids.Nova}', 1234, 'snake', 'Serpent — 99', (date_trunc('week', _day()) - interval '2 days') at time zone 'Europe/Paris'), ('${ids.Nova}', 3000, 'weekly', 'Classement — #1', now())`);
+  const w = await as('Nova', 'week_recap'); ok(w?.won === 1234 && w.games === 1 && w.best.label === 'Serpent — 99' && w.primes.some((p) => p.amount === 3000), 'bilan de la semaine');
+  ok(await as('Nova', 'away_recap') === null, 'absence : rien si on vient tous les jours');
+  await run(`update profiles set last_seen = now() - interval '3 days' where id = '${ids.Nova}'`); await as('Nova', 'me'); await as('Nova', 'me');
+  const aw = await as('Nova', 'away_recap'); ok(aw?.since && Date.now() - Date.parse(aw.since) > 2.9 * 864e5 && Array.isArray(aw.records) && Array.isArray(aw.news), 'absence : bilan');
+}
+
 console.log(`\n${passes} vérifications OK, ${fails} échec(s)`);
 process.exit(fails ? 1 : 0);

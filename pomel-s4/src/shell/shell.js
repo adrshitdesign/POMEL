@@ -11,6 +11,8 @@ import { FEATURE_BY_ROUTE } from '../data/roadmap.js';
 import { bellHtml, bellActions, refreshInbox, setupPwa } from '../lib/inbox.js';
 import { prefs, setPref, THEME_LABEL } from '../lib/prefs.js';
 import { sfx } from '../lib/sfx.js';
+import { countVisit } from '../lib/install.js';
+import '../lib/help.js';
 
 let current = { name: null, cleanup: null };
 let notifs = {};
@@ -92,7 +94,7 @@ export function renderShell(root) {
     sfx('notif');
     try {
       if ('Notification' in window && Notification.permission === 'granted' && document.hidden) {
-        const nt = new Notification('Pomel · chat', { body: m.text ? String(m.text).replace(/:sticker:[a-z_]+:/g, '(sticker)').slice(0, 120) : 'Nouveau message', icon: './icons/icon-192.png', tag: 'pomel-chat' });
+        const nt = new Notification('Pomel · chat', { body: m.text ? String(m.text).replace(/:sticker:[a-z_]+:/g, '(sticker)').replace(/^:score:.*/, 'Un score à battre').slice(0, 120) : 'Nouveau message', icon: './icons/icon-192.png', tag: 'pomel-chat' });
         nt.onclick = () => { window.focus(); location.hash = '#/chat'; nt.close(); };
       }
     } catch {}
@@ -109,7 +111,7 @@ export function renderShell(root) {
   route();
   pollNotifs();
   setInterval(pollNotifs, 45000);
-  setupPwa();
+  setupPwa(); countVisit();
   prefLabels();
   // petit clic sonore sur les boutons d'action (si les sons sont activés)
   root.addEventListener('pointerdown', (e) => { if (e.target.closest('.btn-primary, .pill')) sfx('click'); });
@@ -200,13 +202,14 @@ function renderSubnav(name) {
   }
   el.innerHTML = items.map((it) => {
     if (it.g) {
-      const G = GROUPS[it.g], on = cur === it.g, href = groupTarget(it.g, it.members);
+      const solo = it.members.length === 1 && ROUTES[it.members[0]], G = solo || GROUPS[it.g], on = cur === it.g, href = groupTarget(it.g, it.members);
       const nb = it.members.map((m) => nbKey[m]).filter(Boolean).join(',');
       return `<a class="subnav-link ${on ? 'on' : ''}" href="#/${href}" ${on ? 'aria-current="page"' : ''}>${icon(G.icon)}<span>${esc(G.label)}</span>${nb ? `<span class="nbadge" data-sub-nb="${nb}"></span>` : ''}</a>`;
     }
     const { k, x } = it, lock = lockedFeatureForRoute(k);
     return `<a class="subnav-link ${here(k) ? 'on' : ''} ${lock ? 'locked' : ''}" href="#/${k}" ${here(k) ? 'aria-current="page"' : ''}>${icon(lock ? 'lock' : x.icon)}<span>${lock ? 'Bientôt' : esc(x.label)}</span>${nbKey[k] && !lock ? `<span class="nbadge" data-sub-nb="${nbKey[k]}"></span>` : ''}</a>`;
   }).join('');
+  nav.classList.toggle('hidden', items.length < 2); // une seule page : la barre ne sert à rien, elle revient à la sortie d'une deuxième
   nav.classList.toggle('few', items.length <= 5); // 5 onglets ou moins : sur téléphone, ils tiennent tous à l'écran
   const on = el.querySelector('.on');
   if (on) el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2;
@@ -230,7 +233,9 @@ function groupNav(name) {
   const k0 = ROUTES[name].parent || name;
   const members = GROUPS[g].members.filter((m) => pageShown(m, name));
   if (members.length < 2) return '';
-  return `<nav class="groupnav" aria-label="${esc(GROUPS[g].label)}"><span class="groupnav-label">${icon(GROUPS[g].icon)}${esc(GROUPS[g].label)}</span>${members.map((m) => `<a class="pill ${m === k0 ? 'on' : ''}" href="#/${m}" ${m === k0 ? 'aria-current="page"' : ''}>${icon(ROUTES[m].icon)}${esc(ROUTES[m].label)}</a>`).join('')}</nav>`;
+  const link = (m, cls) => `<a class="${cls} ${m === k0 ? 'on' : ''}" href="#/${m}" ${m === k0 ? 'aria-current="page"' : ''}>${icon(ROUTES[m].icon)}${esc(ROUTES[m].label)}</a>`;
+  // Téléphone : le nom de la page devient un menu (« Tetris ▾ ») à la place des pastilles
+  return `<details class="gn-menu"><summary>${esc(ROUTES[k0].label)}${icon('down')}</summary><div class="gn-pop">${members.map((m) => link(m, 'gn-link')).join('')}</div></details><nav class="groupnav" aria-label="${esc(GROUPS[g].label)}"><span class="groupnav-label">${icon(GROUPS[g].icon)}${esc(GROUPS[g].label)}</span>${members.map((m) => `<a class="pill ${m === k0 ? 'on' : ''}" href="#/${m}" ${m === k0 ? 'aria-current="page"' : ''}>${icon(ROUTES[m].icon)}${esc(ROUTES[m].label)}</a>`).join('')}</nav>`;
 }
 // Univers facultatifs (Groupes) : visibles dès qu'une de leurs pages est sortie, y compris pour les admins (sauf quand
 // ils sont sur une de ces pages, ouverte par son adresse) ; ils mènent à la première sortie
@@ -257,6 +262,7 @@ async function route() {
   const seq = ++routeSeq;
   document.querySelectorAll('[data-u]').forEach((el) => el.classList.toggle('on', el.dataset.u === r.u));
   rememberGroup(name);
+  if (r.u === 'jouer' && !['jouer', 'roulette', 'battle-pass', 'missions', 'quetes'].includes(name)) { try { localStorage.setItem('pomel-dernier-jeu', r.parent || name); } catch {} }
   renderSubnav(name);
   univers();
   document.querySelector('.usermenu-pop')?.classList.add('hidden');

@@ -3,6 +3,7 @@ import './styles/components.css';
 import './styles/shell.css';
 import './styles/pages.css';
 import './styles/cosmetics.css';
+import './styles/confort.css';
 import { setupAutoUpdate } from './lib/autoupdate.js';
 setupAutoUpdate(); // l'appli installée se met à jour toute seule (voir lib/autoupdate.js)
 import { initApi, api } from './api/index.js';
@@ -25,6 +26,7 @@ async function boot() {
   }
   await Promise.all([refreshMe(), loadFeatures({ celebrate: false })]);
   if (!store.me) { await api.signOut(); location.reload(); return; }
+  try { localStorage.setItem('pomel-connu', '1'); } catch {}
   renderShell(app);
 }
 

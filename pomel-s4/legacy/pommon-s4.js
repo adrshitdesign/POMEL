@@ -3605,7 +3605,7 @@
       const wrap = cv.parentElement;
       wrap.classList.add('pm-mapwrap'); wrap.parentElement.classList.add('pm-home');
       wrap.insertAdjacentHTML('beforeend', '<button type="button" class="pm-fs-menu" aria-label="Menu PokePom">☰ Menu</button>');
-      wrap.querySelector('.pm-fs-menu').addEventListener('click', () => wrap.parentElement.classList.toggle('pm-menu-on'));
+      wrap.querySelector('.pm-fs-menu').addEventListener('click', () => { const h = wrap.parentElement, on = h.classList.toggle('pm-menu-on'); if (on && !document.documentElement.classList.contains('pm-fs')) h.querySelector('.pm-s4-tools')?.scrollIntoView({ block: 'center', behavior: 'smooth' }); });
       setupPad();
       wrap.insertAdjacentHTML('beforeend', '<canvas id="pm-s4-mini" class="pm-s4-mini" title="Ouvrir la carte"></canvas>');
       wrap.querySelector('#pm-s4-mini').addEventListener('click', () => window.pmS4WorldMap());

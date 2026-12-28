@@ -1,3 +1,4 @@
+import { scoreOf, scoreCard, plainMsg } from '../lib/scorecard.js';
 import { icon } from '../lib/icons.js';
 import { esc } from '../lib/dom.js';
 import { hhmm } from '../lib/fmt.js';
@@ -44,8 +45,8 @@ export default {
         ${avatarHtml(m.author, 'sm')}
         <div class="msg-body">
           ${cont ? '' : `<div class="msg-head">${nameHtml(m.author)}<span class="mono xsmall faint">${hhmm(m.at)}</span></div>`}
-          ${parent ? `<div class="msg-reply">↳ <b>${esc(parent.author?.pseudo || '')}</b> ${esc((parent.text || 'dessin').slice(0, 80))}</div>` : ''}
-          ${m.deleted ? '<div class="msg-text muted"><i>Message retiré par la modération.</i></div>' : stickerOf(m.text) ? `<div class="msg-sticker">${stickerSvg(stickerOf(m.text))}</div>` : m.text ? `<div class="msg-text">${mentions(linkify(esc(m.text)))}</div>` : ''}
+          ${parent ? `<div class="msg-reply">↳ <b>${esc(parent.author?.pseudo || '')}</b> ${esc(plainMsg(parent.text || 'dessin').slice(0, 80))}</div>` : ''}
+          ${m.deleted ? '<div class="msg-text muted"><i>Message retiré par la modération.</i></div>' : stickerOf(m.text) ? `<div class="msg-sticker">${stickerSvg(stickerOf(m.text))}</div>` : scoreOf(m.text) ? scoreCard(scoreOf(m.text)) : m.text ? `<div class="msg-text">${mentions(linkify(esc(m.text)))}</div>` : ''}
           ${m.drawing ? `<div class="msg-drawing">${avatarSvg(m.drawing, '')}</div>` : ''}
           ${reacts.length ? `<div class="reacts">${reacts.map(([e, ids]) => `<button class="react ${ids.includes(store.me.id) ? 'mine' : ''}" data-react="${esc(e)}" data-mid="${esc(m.id)}">${esc(e)} ${ids.length}</button>`).join('')}</div>` : ''}
         </div>

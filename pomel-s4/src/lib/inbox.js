@@ -9,7 +9,7 @@ import { sfx } from './sfx.js';
 let lastTop = null;
 let installEvt = null;
 
-const ICO = { prime: 'coin', quete: 'sword', mission: 'check', pfc: 'rock', pokepom: 'pokepom', chat: 'chat', defi: 'trophy', fil: 'sparkle', mention: 'chat' };
+const ICO = { prime: 'coin', quete: 'sword', mission: 'check', pfc: 'rock', pokepom: 'pokepom', chat: 'chat', defi: 'trophy', fil: 'sparkle', mention: 'chat', depasse: 'podium' };
 
 export function bellHtml() {
   return `<div class="bell">
@@ -69,8 +69,10 @@ export function bellActions(root) {
 }
 
 // Appli installable : service worker (hors démo dans une page intégrée) et invite d'installation
+export const installReady = () => !!installEvt;
+export async function promptInstall() { if (!installEvt) return false; const e = installEvt; e.prompt(); const r = await e.userChoice.catch(() => null); installEvt = null; return r?.outcome === 'accepted'; }
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; bus.emit('installable'); });
 export function setupPwa() {
-  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
   const embedded = window.top !== window.self;
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !embedded) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});

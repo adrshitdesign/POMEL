@@ -5,6 +5,12 @@ import { nf } from '../lib/fmt.js';
 import { act, store } from '../lib/store.js';
 import { api } from '../api/index.js';
 import { toastGain, zestBurst, toast, confirmBox } from '../lib/ui.js';
+import { sfx } from '../lib/sfx.js';
+import { pictosHtml } from '../lib/pictos.js';
+import { helpBtn } from '../lib/help.js';
+import { openDuel } from '../lib/duel.js';
+import { pinHtml } from '../lib/pin.js';
+import { afterGame } from '../lib/welcome.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
 import { GAMES, gameReward, WEEKLY_PRIZES, scoreText } from '../data/catalog.js';
 import { isPrelaunch, msToLaunch, gameClosed } from '../lib/features.js';
@@ -40,7 +46,7 @@ export default {
     const playing = (on) => document.documentElement.classList.toggle('game-run', on);
     const isLefty = () => { try { return localStorage.getItem('pomel-gaucher') === '1'; } catch { return false; } };
     el.innerHTML = `<div class="page" style="gap:32px">
-      <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">${esc(E.kicker || 'Arcade')}</span><h1 class="h2">${E.title}</h1>${MODES[game] ? `<div class="pills" role="tablist">${MODES[game].map(([r, g, l]) => `<a class="pill ${g === game ? 'on' : ''}" role="tab" aria-selected="${g === game}" href="#/${r}">${l}</a>`).join('')}</div>` : ''}</div><div data-bpslot></div></div>
+      <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">${esc(E.kicker || 'Arcade')}</span><h1 class="h2 gn-hide">${E.title}</h1>${MODES[game] ? `<div class="pills" role="tablist">${MODES[game].map(([r, g, l]) => `<a class="pill ${g === game ? 'on' : ''}" role="tab" aria-selected="${g === game}" href="#/${r}">${l}</a>`).join('')}</div>` : ''}</div><div data-bpslot></div></div>
       <div class="game-layout">
         <div class="game-stage ${E.immersive ? 'immersive' : ''} ${E.width / E.height >= 1.5 ? 'wide' : ''} ${PAD ? 'has-pad' : 'no-pad'} ${isLefty() ? 'lefty' : ''}" style="--gw:${E.width}px;--ar:${(E.width / E.height).toFixed(4)};--padh:${PADSZ[0]}px;--padf:${PADSZ[1]}px;--side:${PADSZ[2]}px">
           <div class="game-hud">
@@ -55,10 +61,12 @@ export default {
             <div class="game-overlay" data-overlay>
               ${E.height >= 360 ? `<span class="icon-tile" style="width:64px;height:64px;color:var(--zest)">${icon(G.icon)}</span>` : ''}
               <h2 class="h3" data-ot>${E.title}</h2>
-              <p class="muted small" data-os style="max-width:320px">${E.intro}</p>
+              <p class="muted small hidden" data-os style="max-width:320px"></p>
+              <div data-how>${pictosHtml(game)}${helpBtn(`<p class="small">${E.intro}</p><p class="mono xsmall muted">${esc(E.controls)}</p>`, 'Règles et touches')}</div>
+              <div data-end class="end hidden"></div>
               <div class="row" style="gap:10px;justify-content:center"><button class="btn btn-primary btn-lg" data-start>${icon('play')}Jouer</button><button class="btn btn-ghost btn-lg game-fs-offer" data-fs>${icon('expand')}Plein écran</button>${E.garage ? `<button class="btn btn-ghost btn-lg" data-garage-open>${icon('car')}Garage</button>` : ''}</div>
               ${E.startExtra ? '<div data-extra class="row" style="gap:8px;justify-content:center;align-items:center;flex-wrap:wrap"></div>' : ''}
-              ${E.height >= 360 ? `<span class="mono xsmall faint">${esc(E.controls)}</span>` : ''}
+              <div data-end2 class="end-more hidden"></div>
             </div>
             ${E.garage ? '<div data-garage class="hidden"></div>' : ''}
           </div>
@@ -77,12 +85,39 @@ export default {
     const canvas = $('canvas');
     const overlay = $('[data-overlay]');
 
+    // Téléphone et jeu en largeur : pas la place dans l'écran de départ, les règles en images passent sous le jeu
+    if (innerWidth <= 760 && $('.game-stage').classList.contains('wide')) $('.game-frame').after($('[data-how]'));
+    let lbRows = [];
+    $('[data-lb]').addEventListener('click', (e) => { const b = e.target.closest('[data-lbduel]'); if (b) openDuel(lbRows.find((p) => p.id === b.dataset.lbduel), game); });
     const loadLb = async () => {
-      const rows = await api.call('lb_game', { game, period: lbPeriod }).catch(() => []);
-      $('[data-lb]').innerHTML = rows.slice(0, 12).map((p, i) => `<li class="${p.id === store.me.id ? 'me' : ''}"><span class="rank r${i + 1}">${i + 1}</span>${avatarHtml(p, 'sm')}<span class="li-main">${nameHtml(p)}</span><b class="tnum">${fmt(p.score)}</b></li>`).join('') || `<li class="muted small">Personne ${lbPeriod === 'day' ? 'aujourd’hui' : 'cette semaine'}. À toi.</li>`;
+      const rows = lbRows = await api.call('lb_game', { game, period: lbPeriod }).catch(() => []);
+      $('[data-lb]').innerHTML = rows.slice(0, 12).map((p, i) => `<li class="${p.id === store.me.id ? 'me' : ''}"><span class="rank r${i + 1}">${i + 1}</span>${avatarHtml(p, 'sm')}<span class="li-main">${nameHtml(p)}</span><b class="tnum">${fmt(p.score)}</b>${p.id !== store.me.id ? `<button class="btn btn-quiet btn-icon btn-sm" data-lbduel="${esc(p.id)}" title="Défier" aria-label="Défier ${esc(p.pseudo)}">${icon('trophy')}</button>` : ''}</li>`).join('') || `<li class="muted small">Personne ${lbPeriod === 'day' ? 'aujourd’hui' : 'cette semaine'}. À toi.</li>`;
       const all = lbPeriod === 'all' ? rows : await api.call('lb_game', { game, period: 'all' }).catch(() => []);
       const mine = all.find((r) => r.id === store.me.id);
       $('[data-best]').textContent = mine ? fmt(mine.score) : '—';
+    };
+    // Phrase sous le titre de l'écran (envoi, erreur) : vide = cachée
+    const say = (t) => { const p = $('[data-os]'); p.textContent = t; p.classList.toggle('hidden', !t); };
+    const hideEnd = () => { $('[data-end]').classList.add('hidden'); $('[data-end2]').classList.add('hidden'); };
+    // Fin de partie : gain, place, joueur juste devant et écart (calculés ici d'après le classement affiché partout)
+    const showEnd = async (r, score, run) => {
+      const end = $('[data-end]'), more = $('[data-end2]');
+      const chips = [r.capped ? 'plafond du jour atteint' : '', r.record ? 'nouveau record perso' : '', r.bp ? `Battle Pass : palier ${r.bp.palier}` : ''].filter(Boolean);
+      const top = `${r.reward ? `<b class="end-gain">+${nf(r.reward)} Pomels</b>` : ''}${chips.map((c) => `<span class="tag ${c.startsWith('plafond') ? '' : 'zest'}">${c}</span>`).join('')}`;
+      end.innerHTML = `<div class="end-top">${top || '<span class="muted">Score enregistré.</span>'}</div>`; end.classList.remove('hidden'); say('');
+      const best = r.best || score, canShare = score > 0;
+      more.innerHTML = `<div class="row"><button class="btn btn-ghost btn-sm" data-e-duel>${icon('trophy')}Défier</button>${canShare ? `<button class="btn btn-ghost btn-sm" data-e-share>${icon('chat')}Partager ce score</button>` : ''}</div>${pinHtml(r.reward)}`;
+      more.classList.remove('hidden');
+      more.querySelector('[data-e-duel]').onclick = () => openDuel(null, game);
+      more.querySelector('[data-e-share]')?.addEventListener('click', async (e) => { const b = e.currentTarget; b.disabled = true; const x = await act('score_share', { game, score }, { refresh: false }).catch(() => null); if (x) b.innerHTML = `${icon('check')}Dans le chat`; });
+      const per = PERIODS[0][0], rows = await api.call('lb_game', { game, period: per }).catch(() => []);
+      if (cur !== run || !rows.length) return;
+      const i = rows.findIndex((x) => x.id === store.me.id), when = per === 'day' ? 'aujourd’hui' : 'cette semaine';
+      const gap = (a, b) => G.timeBase ? `${((a - b + 1) / 100).toFixed(2).replace('.', ',')} s` : `${nf(a - b + 1)} ${G.unit === 'chrono' ? 'points' : G.unit}`;
+      const line = i === 0 ? `<b>1er ${when}.</b> ${rows[1] ? `${esc(rows[1].pseudo)} est à ${gap(rows[0].score - 1, rows[1].score)}.` : 'Personne derrière, pour l’instant.'}`
+        : i > 0 ? `<b>${i + 1}e ${when}.</b> Encore ${gap(rows[i - 1].score, rows[i].score)} pour passer <b>${esc(rows[i - 1].pseudo)}</b>.`
+        : `Encore ${gap(rows.at(-1).score, Math.min(best, score))} pour entrer dans le classement.`;
+      end.insertAdjacentHTML('beforeend', `<p class="end-rank">${line}</p>`);
     };
     const loadMeter = async (force = false) => { const st = await earnStatus(force); const box = $('[data-meter]'); if (box) box.innerHTML = gameClosed(game) ? '' : meterHtml(st, game); };
     loadMeter(true);
@@ -117,29 +152,27 @@ export default {
         running = false; playing(false);
         overlay.classList.remove('hidden');
         $('[data-ot]').innerHTML = E.overTitle ? E.overTitle(score) : (G.timeBase ? `<b>${fmt(score)}</b>` : `<b>${nf(score)}</b> ${esc(G.unit)}`);
-        $('[data-os]').textContent = 'Envoi du score…';
+        $('[data-overlay] [data-how]')?.classList.add('hidden'); hideEnd(); overlay.classList.add('ended');
+        say('Envoi du score…');
         $('[data-start]').innerHTML = `${icon('refresh')}Rejouer`;
         // Chaque partie garde SON jeton. Avant (déc. 2026), un « Rejouer » pendant l'envoi du score
         // effaçait le jeton de la partie suivante : elle était refusée (« partie inconnue »).
         const run = cur, trace = traceOut(), moves = eng.moves ? eng.moves() : null;
-        if (score <= 0) { $('[data-os]').textContent = 'Pas de score cette fois. Retente.'; return; }
+        if (score <= 0) { say('Pas de score cette fois. Retente.'); return; }
         const tk = run ? await run.tokenP : null;
-        if (!tk) { $('[data-os]').textContent = 'Partie non enregistrée : la connexion a coupé au lancement. Vérifie ton réseau et relance.'; return; }
+        if (!tk) { say('Partie non enregistrée : la connexion a coupé au lancement. Vérifie ton réseau et relance.'); return; }
         const r = await act('score_submit', { game, score, token: tk, trace, ...(moves ? { moves } : {}) }).catch(() => null);
         // une nouvelle partie a déjà commencé : on ne touche pas à son écran, juste le gain et les classements
         if (r && !r.error) eng.afterScore?.(r, score);
         if (cur !== run) { if (r?.reward) toastGain(r.reward, G.name); else if (r?.error) toast(esc(r.error), { ico: 'info' }); loadLb(); loadMeter(true); return; }
-        if (!r) { $('[data-os]').textContent = 'Score non enregistré.'; return; }
-        if (r.error) { $('[data-os]').textContent = r.error; if (r.cheat || r.frozen) toast(esc(r.error), { ico: 'lock' }); return; }
-        const parts = [];
-        if (r.reward) parts.push(`+${nf(r.reward)} Pomels`);
-        if (r.capped) parts.push('plafond du jour atteint');
-        if (r.record) parts.push('nouveau record perso');
-        $('[data-os]').textContent = parts.join(' · ') || 'Score enregistré.';
-        if (r.reward) toastGain(r.reward, G.name);
-        if (r.bp) { toast(`<b>Battle Pass</b> : palier ${r.bp.palier} validé.`, { ico: 'star' }); zestBurst(); loadBp(); }
+        if (!r) { say('Score non enregistré.'); return; }
+        if (r.error) { say(r.error); if (r.cheat || r.frozen) toast(esc(r.error), { ico: 'lock' }); return; }
+        // Le gain s'affiche dans l'écran de fin : plus de message par-dessus « Rejouer »
+        showEnd(r, score, run);
+        if (r.reward) sfx('coin');
+        if (r.bp) { zestBurst(); loadBp(); }
         else if (r.record) zestBurst();
-        loadLb(); loadMeter(true);
+        loadLb(); loadMeter(true); afterGame();
       },
     });
     let cur = null; // partie en cours : { tokenP } (jeton du serveur, demandé au lancement, 3 essais si le réseau hoquette)
@@ -149,16 +182,16 @@ export default {
       }
     };
     const start = () => {
-      if (gameClosed(game)) { $('[data-os]').textContent = `${G.name} est fermé temporairement. Il revient bientôt !`; return; }
+      if (gameClosed(game)) { say(`${G.name} est fermé temporairement. Il revient bientôt !`); return; }
       // la partie est datée côté serveur : un score doit coller à sa durée
       traceStart();
       const go = (seed) => { overlay.classList.add('hidden'); running = true; $('[data-score]').textContent = G.timeBase ? fmt(G.timeBase) : '0'; $('[data-earn]').textContent = '+0'; eng.start({ seed }); canvas.focus?.({ preventScroll: true }); playing(true); traceStart(); };
       if (E.seeded) {
         // Serpent : le serveur donne la graine (place des fruits) avant le départ, puis rejoue la partie à l'arrivée
-        $('[data-os]').textContent = 'Lancement…';
+        say('Lancement…');
         const run = cur = { tokenP: null };
         run.tokenP = askToken().then((r) => { if (cur === run) go(r.seed); return r.token; })
-          .catch((e) => { $('[data-os]').textContent = e?.message || 'Impossible de lancer la partie. Réessaie.'; return null; });
+          .catch((e) => { say(e?.message || 'Impossible de lancer la partie. Réessaie.'); return null; });
         return;
       }
       const run = cur = { tokenP: null };
@@ -227,7 +260,7 @@ export default {
     if (gameClosed(game)) {
       overlay.classList.add('closed');
       $('[data-ot]').innerHTML = `${icon('lock')} Fermé pour travaux`;
-      $('[data-os]').textContent = `${G.name} fait une petite pause. Il revient bientôt, tes records et classements sont gardés.`;
+      say(`${G.name} fait une petite pause. Il revient bientôt, tes records et classements sont gardés.`); $('[data-how]').classList.add('hidden');
       $('[data-start]').disabled = true;
     }
     const onKey = (e) => {
