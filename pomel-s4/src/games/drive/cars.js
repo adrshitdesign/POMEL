@@ -1,21 +1,30 @@
 // Voitures de Pomel Drive. Modèles 3D Sketchfab (CC-BY 4.0), optimisés dans public/drive/.
 // Noms génériques en jeu (pas de marques), crédits obligatoires affichés dans le garage.
 // Classées par rang, de la moins bonne (D, offerte) à la meilleure (S) : elles s'achètent dans l'ordre (voir SHOP).
-// Réglages physiques : vitesse de pointe (m/s), accélération (m/s²), adhérence, braquage.
+// pov : vue conducteur (voir cockpit.js). Réglages physiques : vitesse de pointe (m/s), accélération (m/s²), adhérence, braquage.
 export const CARS = [
   { id: 'citadine', file: '106.glb', name: 'Citadine Rallye', length: 3.68, paint: /^carclr$/i,
+    pov: { eye: [0.33, 1.07, -0.14], dash: true, wheel: { at: [0.33, 0.785, 0.4], tilt: 0.42, make: 0.18, accent: 0xf5cf4a } },
     rank: 'D', top: 52, accel: 4.7, grip: 1.0, steer: 1.08, hand: 1.0, text: 'Ta première voiture : légère et vive, mais vite à court de souffle.',
     credit: { title: 'Peugeot 106 Rallye', author: 'Ricy', url: 'https://sketchfab.com/3d-models/peugeot-106-rallye-30aac6cc818745878a5b5a0054264c5b' } },
   { id: 'familiale', file: 'passat.glb', name: 'Berline Familiale', length: 4.77, paint: /1018010001/i,
+    pov: { eye: [0.36, 1.16, 0], wheel: { at: [0.36, 0.9, 0.53], r: 0.185, tilt: 0.42 }, cap: [0.034, 0.03],
+      screen: { at: [0.365, 0.944, 0.81], w: 0.29, h: 0.118, tilt: 0.75 }, plate: [-0.027, 0.943, 0.768, 0.07, 0.046] },
     rank: 'C', top: 56, accel: 4.9, grip: 1.02, steer: 0.98, hand: 0.9, text: 'Stable et rassurante, pardonne les erreurs.',
     credit: { title: '2019 Volkswagen Passat 2.0 TSI', author: '007', url: 'https://sketchfab.com/3d-models/2019-volkswagen-passat-20-tsi-a043500349fc4f61973793a5b23984f9' } },
   { id: 'compacte', file: 'focus.glb', name: 'Compacte ST', length: 4.36, paint: /^body1$/i,
+    pov: { eye: [0.33, 1.21, -0.17], wheel: { at: [0.33, 0.935, 0.36], r: 0.19, tilt: 0.45 }, cap: [0.034, 0.03],
+      dials: { at: [[0.449, 0.932, 0.63], [0.228, 0.932, 0.63]], r: [0.053, 0.053], tilt: 0.39 } },
     rank: 'B', top: 60, accel: 5.2, grip: 1.05, steer: 1.04, hand: 1.0, text: 'Sportive polyvalente, bonnes reprises.',
     credit: { title: '2013 Ford Focus ST', author: '007', url: 'https://sketchfab.com/3d-models/2013-ford-focus-st-3895f5de52254c73b34ffe295990ec54' } },
   { id: 'limousine', file: 'classe-s.glb', name: 'Limousine', length: 5.11, paint: /^paint$/i,
+    pov: { eye: [0.395, 1.2, -0.14], wheel: { at: [0.395, 0.93, 0.465], r: 0.205, tilt: 0.16 }, light: 5, cap: [0.036, -0.014],
+      dials: { at: [[0.319, 1.003, 0.683], [0.41, 1.006, 0.683]], r: [0.036, 0.05], tilt: 0.12 } },
     rank: 'A', top: 65, accel: 5.5, grip: 1.07, steer: 0.96, hand: 1.0, text: 'Lourde mais très rapide en ligne droite.',
     credit: { title: 'Mercedes S-Class', author: 'dmas', url: 'https://sketchfab.com/3d-models/mercedes-s-class-581e6ce2ba48448a96dc3512d9385bc2' } },
   { id: 'jdm', file: 'celsior.glb', name: 'Berline JDM', length: 5.0, paint: /body_n_matte_unblend(_0)?$/i, noPaint: /^man_|glass|numberplate/i,
+    pov: { eye: [-0.338, 1.1, 0.06], matte: [[-0.8, 0.3, -1.6], [0.8, 1.0, 1.05]], wheel: { at: [-0.338, 0.84, 0.6], r: 0.16, ring: 0.1, back: 0.1, tilt: 0.24, make: 0.165, accent: 0x1fbf7a }, hide: /^man_|^glass/i,
+      screen: { at: [-0.338, 0.893, 0.765], w: 0.2, h: 0.075, tilt: 0.28 } },
     rank: 'S', top: 68, accel: 5.9, grip: 1.1, steer: 1.06, hand: 1.25, text: 'La meilleure : préparée pour la glisse, frein à main redoutable.',
     credit: { title: 'Toyota Celsior UCF10 SS Mach', author: 'Nieve5677', url: 'https://sketchfab.com/3d-models/toyota-celsior-ucf10-ss-mach-inital-d-wangan-b456a5df085a4dfc8486bf89ad03e71f' } },
 ];
