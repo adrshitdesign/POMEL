@@ -14,6 +14,7 @@ import { mountCockpit } from './cockpit.js';
 import { createRadio } from './radio.js';
 import { vehicle, driveStep, resetDrive } from './physics.js';
 import { createDriveAudio } from './audio.js';
+import { createMixer, loadVolumes, gainOf } from './mixer.js';
 import { smokeFx, sparkFx, tailLights } from './fx.js';
 import { createPost } from './post.js';
 import { floraDispose } from './flora.js';
@@ -197,7 +198,7 @@ const ENGINE = {
       <div data-h="title" class="dh-title"></div>
       <div data-h="fin" class="dh-fin" role="status"></div>
       <button data-h="fs" class="dh-fs" title="Plein écran" aria-label="Plein écran">⤢</button>
-      <button data-h="snd" class="dh-snd" title="Couper le son (M)" aria-label="Couper le son" aria-pressed="false"></button>
+      <button data-h="snd" class="dh-snd" title="Réglages du son" aria-label="Réglages du son" aria-haspopup="dialog"></button>
       <button data-h="radio" class="dh-snd dh-radio" title="Autoradio (T)" aria-label="Autoradio" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></button>
       <button data-h="next" class="dh-snd dh-next" title="Morceau suivant (N)" aria-label="Morceau suivant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l10 7-10 7zM19 5v14"/></svg></button>
       <div data-h="now" class="dh-now dh-box" role="status"></div>
@@ -444,7 +445,7 @@ const ENGINE = {
       if (!gp) return;
       const hit = (i) => { const on = !!gp.buttons[i]?.pressed; const e = on && !padMenuBtn[i]; padMenuBtn[i] = on; return e; };
       const start = hit(9), back = hit(8), a = hit(0);
-      if (garage) return;
+      if (garage || mixer.open) return;
       const lr = hit(14) || hit(15);
       if (st.phase === 'idle' || (st.phase === 'done' && (st.doneT || 0) > 1)) { if (lr) cycleGhost(); if (start || a) { padOn = true; api.restart?.(); } }
       else if (start || back) restart();
@@ -734,7 +735,7 @@ const ENGINE = {
     let muted = (() => { try { return localStorage.getItem('pomel-drive-mute') === '1'; } catch { return false; } })();
     const SND_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
     const SND_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>';
-    const syncSnd = () => { const b = $h('snd'); if (!b) return; b.innerHTML = muted ? SND_OFF : SND_ON; b.classList.toggle('off', muted); b.setAttribute('aria-pressed', String(muted)); b.title = muted ? 'Remettre le son (M)' : 'Couper le son (M)'; b.setAttribute('aria-label', b.title); };
+    const syncSnd = () => { const b = $h('snd'); if (!b) return; b.innerHTML = muted ? SND_OFF : SND_ON; b.classList.toggle('off', muted); b.title = `Réglages du son${muted ? ' (coupé)' : ''} · M coupe tout`; b.setAttribute('aria-label', b.title); };
     // Autoradio (radio.js) : allumé ou éteint, retenu sur cet appareil
     let nowT = 0;
     const radio = createRadio((t) => { const n = $h('now'); n.textContent = `♪ ${t}`; n.classList.add('show'); clearTimeout(nowT); nowT = setTimeout(() => n.classList.remove('show'), 4000); });
@@ -751,7 +752,30 @@ const ENGINE = {
       syncSnd();
     }
     syncSnd();
-    $h('snd').addEventListener('click', (e) => { e.stopPropagation(); setMuted(!muted); });
+    $h('snd').addEventListener('click', (e) => { e.stopPropagation(); openMixer(); });
+    // Réglages du son (mixer.js) : la course se met en pause, chaque curseur fait entendre son bruit, puis on repart après un court délai
+    const vols = loadVolumes(), demo = { k: null, until: 0, bipT: 0, by: 0 };
+    let resumeT = 0;
+    const applyVols = () => { const g = Object.fromEntries(Object.entries(vols).map(([k, v]) => [k, gainOf(v)])); sound.volumes(g); radio.volume(g.master * g.radio); };
+    applyVols();
+    const resume = () => { clearTimeout(resumeT); resumeT = 0; if (demo.by) { demo.by = 0; paused = false; flash('', 0.01); api.paused?.(false); } };
+    const mixer = createMixer({
+      volumes: vols, muted: () => muted, setMuted: (m) => setMuted(m), radioOn: () => radio.on, toggleRadio: () => toggleRadio(),
+      change(k) {
+        audioStart(); applyVols();
+        if (k === 'radio') { demo.until = 0; return; }
+        demo.k = k; demo.until = performance.now() + 1300;
+        if (k === 'fx' && !demo.bipT) demo.bipT = setTimeout(() => { demo.bipT = 0; if (!mixer.open) return; beep(880, 0.16); thump(9); }, 220);
+      },
+      closed() { demo.until = 0; if (demo.by) { flash('ON REPART…', 9); resumeT = setTimeout(resume, 1200); } },
+    });
+    function openMixer() {
+      if (mixer.open) return;
+      clearTimeout(resumeT); resumeT = 0;
+      Object.keys(keys).forEach((k) => (keys[k] = false));
+      if (!paused && ['intro', 'count', 'race'].includes(st.phase)) { paused = true; demo.by = 1; flash('PAUSE', 9999); api.paused?.(true); }
+      audioStart(); mixer.show();
+    }
     const thump = (v) => { if (!muted) sound.thump(v); };
     const beep = (f, d) => { if (!muted) sound.beep(f, d); };
     const pop = (t, go) => { const c = H$.center; c.textContent = t; c.className = 'dh-center'; void c.offsetWidth; c.className = `dh-center pop${go ? ' go' : ''}`; };
@@ -764,8 +788,12 @@ const ENGINE = {
       st.shifted = 0;
       if (carStatsCur) sound.setCar(carStatsCur.id);
       const on = (st.phase === 'count' || st.phase === 'race' || st.phase === 'done') && !muted && !paused;
-      sound.update({ on, duck: radio.on && pov.on, rpm: (st.erpm || 0) * 60 / (2 * Math.PI), rpmN: rn, load: st.load || 0, thr: st.thr || 0, boost: st.boost || 0, speed: st.vl || 0, slip: st.slip || 0, spin: st.spin || 0, curb: !!st.curb, hand: !!st.inp?.hand });
-      radio.update((on || st.phase === 'intro') && !muted && !paused, pov.on); car?.pov?.radio(radio.on ? radio.title() : '', st.t);
+      // réglages ouverts : le bruit du curseur touché, seul
+      const show = mixer.open && !muted && performance.now() < demo.until ? demo.k : null;
+      if (show !== demo.last) { demo.last = show; sound.solo(show === 'master' ? null : show); }
+      if (show) sound.update({ on: true, duck: false, rpm: show === 'fx' ? 0 : 4200, rpmN: 0.6, load: 0.8, thr: 1, boost: 0.6, speed: 32, slip: show === 'tyres' ? 0.3 : 0, spin: 0, curb: show === 'road', hand: false });
+      else sound.update({ on, duck: radio.on && pov.on, rpm: (st.erpm || 0) * 60 / (2 * Math.PI), rpmN: rn, load: st.load || 0, thr: st.thr || 0, boost: st.boost || 0, speed: st.vl || 0, slip: st.slip || 0, spin: st.spin || 0, curb: !!st.curb, hand: !!st.inp?.hand });
+      radio.update(mixer.open ? !muted : (on || st.phase === 'intro') && !muted && !paused, pov.on); car?.pov?.radio(radio.on ? radio.title() : '', st.t);
     }
 
     // ── Boucle ──
@@ -863,7 +891,7 @@ const ENGINE = {
     }
     return {
       idle() { st.phase = 'idle'; place(4); showRaceHud(false); showTouch(); H$.title.className = 'dh-title'; },
-      start() { if (document.activeElement?.tagName === 'SELECT') document.activeElement.blur(); audioStart(); Object.keys(keys).forEach((k) => (keys[k] = false)); paused = false; if (ready) begin(); else wantStart = true; },
+      start() { mixer.close(); clearTimeout(resumeT); resumeT = 0; demo.by = 0; if (document.activeElement?.tagName === 'SELECT') document.activeElement.blur(); audioStart(); Object.keys(keys).forEach((k) => (keys[k] = false)); paused = false; if (ready) begin(); else wantStart = true; },
       refresh() { setupCar(); },
       // écran de départ : choix du fantôme (mon record ou le n°1 de la semaine)
       mountExtra(el) {
@@ -921,10 +949,10 @@ const ENGINE = {
         if (k === 'KeyN' && !e.repeat) radio.next();
         audioStart();
       },
-      pause() { if (!paused) { paused = true; flash('PAUSE · P POUR REPRENDRE', 9999); } }, togglePause() { paused = !paused; flash(paused ? 'PAUSE' : '', paused ? 9999 : 0.01); },
+      pause() { if (resumeT) { clearTimeout(resumeT); resumeT = 0; demo.by = 0; flash('PAUSE · P POUR REPRENDRE', 9999); } if (!paused) { paused = true; flash('PAUSE · P POUR REPRENDRE', 9999); } }, togglePause() { if (demo.by) { resume(); return false; } paused = !paused; flash(paused ? 'PAUSE' : '', paused ? 9999 : 0.01); },
       dispose() {
         disposed = true; cancelAnimationFrame(raf); ro.disconnect(); ro2.disconnect(); hud.remove();
-        sound.close(); radio.close(); clearTimeout(nowT);
+        clearTimeout(resumeT); clearTimeout(demo.bipT); demo.by = 0; mixer.dispose(); sound.close(); radio.close(); clearTimeout(nowT);
         if (document.fullscreenElement === frame) document.exitFullscreen?.();
         scene.traverse((o) => { o.geometry?.dispose?.(); [].concat(o.material || []).forEach((m) => { Object.values(m).forEach((v) => v?.isTexture && v.dispose()); m.dispose?.(); }); });
         scene.environment?.dispose(); post.dispose(); floraDispose();

@@ -162,6 +162,7 @@ export default {
     const eng = E.create(canvas, {
       owned: () => store.me?.owned || [],
       restart: () => start(), // recommencer tout de suite (Pomel Drive : bouton, Entrée, manette)
+      paused: (on) => tracePause(on), // pause demandée par le jeu (réglages du son de Pomel Drive)
       call: (fn, args) => api.call(fn, args), meId: () => store.me?.id, // Pomel Drive : fantôme du n°1
       toggleFs: () => { autoFs = false; setFs(!stage.classList.contains('fs')); }, // bouton plein écran dans l'image du jeu
       score: (n) => { if (tr && !G.timeBase && tr.pts.length < 400) tr.pts.push(Math.round((now() - tr.t0) / 100) / 10); $('[data-score]').textContent = G.timeBase ? fmt(n) : nf(n); $('[data-earn]').textContent = '+' + nf(Math.floor(gameReward(game, n) / (msToLaunch() > 0 ? 2 : 1))); }, // avant l'ouverture : gains / 2 (comme le serveur)
@@ -286,7 +287,7 @@ export default {
       if (!running) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
       // pause : seulement à l'appui (sinon le relâchement la remettait aussitôt, et la partie avançait image par image)
-      if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { if (e.type === 'keydown' && !e.repeat) { eng.togglePause?.(); tracePause(!tr?.pausedAt); } return; }
+      if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { if (e.type === 'keydown' && !e.repeat) { const p = eng.togglePause?.(); tracePause(typeof p === 'boolean' ? p : !tr?.pausedAt); } return; }
       if (tr && e.type === 'keydown' && !e.repeat) tr.keys++;
       eng.key?.(e, e.type === 'keydown');
     };

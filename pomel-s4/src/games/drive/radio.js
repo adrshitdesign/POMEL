@@ -30,7 +30,7 @@ async function jingle() {
 }
 
 export function createRadio(onTitle) {
-  let on = false, ctx = null, el = null, loop = null, nodes = null, playing = false, inside = null, fails = 0, wait = 0, closed = false, blessed = false;
+  let on = false, ctx = null, el = null, loop = null, nodes = null, playing = false, inside = null, fails = 0, wait = 0, closed = false, blessed = false, vol = 1;
   try { on = localStorage.getItem(KEY) === '1'; } catch {}
   const order = FILES.map((_, i) => i); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
   let pos = 0;
@@ -64,6 +64,7 @@ export function createRadio(onTitle) {
     toggle() {
       on = !on; if (on && ctx && FILES.length > 1) { pos = (pos + 1) % order.length; load(); } // rallumée : morceau suivant
       try { localStorage.setItem(KEY, on ? '1' : '0'); } catch {} if (on) { this.wake(); onTitle(title()); } return on; },
+    volume(v) { vol = v; inside = null; }, // réglé dans mixer.js ; update() l'applique
     next(d = 1) { if (on) skip(d); },
     update(active, cabin) { // chaque image : active = partie en cours, son non coupé
       const want = on && active && !document.hidden; if (!ctx) return;
@@ -72,7 +73,7 @@ export function createRadio(onTitle) {
         playing = want; clearTimeout(wait);
         if (want) { run(); inside = null; } else { nodes.out.gain.setTargetAtTime(0, t, 0.05); wait = setTimeout(halt, 250); }
       }
-      if (want && cabin !== inside) { inside = cabin; nodes.lp.frequency.setTargetAtTime(cabin ? 9000 : 900, t, 0.08); nodes.out.gain.setTargetAtTime(cabin ? 0.95 : 0.4, t, 0.08); }
+      if (want && cabin !== inside) { inside = cabin; nodes.lp.frequency.setTargetAtTime(cabin ? 9000 : 900, t, 0.08); nodes.out.gain.setTargetAtTime((cabin ? 0.95 : 0.4) * vol, t, 0.08); }
     },
     close() { closed = true; document.removeEventListener('visibilitychange', hide); clearTimeout(wait); if (el) { el.pause(); el.removeAttribute('src'); el.load(); } ctx?.close?.(); ctx = null; },
   };

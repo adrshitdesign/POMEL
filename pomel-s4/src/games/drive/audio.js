@@ -67,7 +67,7 @@ const PROFILES = {
 };
 
 export function createDriveAudio() {
-  let ac = null, out = null, eng = null, amb = null, prof = PROFILES.citadine, carId = null, workletOk = null;
+  let ac = null, out = null, master = null, bus = null, vol = null, solo = null, eng = null, amb = null, prof = PROFILES.citadine, carId = null, workletOk = null;
   let crackT = 0, lastThr = 0, lastT = 0;
   const noiseBuf = () => {
     const b = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = b.getChannelData(0);
@@ -84,21 +84,29 @@ export function createDriveAudio() {
     ws.curve = c; ws.oversample = '2x'; return ws;
   };
 
+  // Volumes des voies (0 à 1) ; solo : une seule voie, pour l'écouter pendant qu'on la règle
+  function mix(smooth = 0.03) {
+    if (!ac || !vol) return;
+    const set = (g, x) => (smooth ? g.gain.setTargetAtTime(x, ac.currentTime, smooth) : (g.gain.value = x));
+    set(master, vol.master);
+    for (const k in bus) { const c = k === 'beep' ? 'fx' : k; set(bus[k], solo && solo !== c ? 0 : vol[c]); }
+  }
+
   // Pneus, route, vent : ne dépendent pas de la voiture
   function buildAmbient() {
     const sq = gain(), sq1 = filt('bandpass', 820, 14), sq2 = filt('bandpass', 1450, 10), sqn = noise();
-    sqn.connect(sq1).connect(sq); sqn.connect(sq2).connect(sq); sq.connect(out);
-    const scrub = gain(), scn = noise(); scn.connect(filt('lowpass', 650, 0.7)).connect(scrub).connect(out);
-    const road = gain(), rdn = noise(); rdn.connect(filt('lowpass', 150, 0.8)).connect(road).connect(out);
-    const curbO = ac.createOscillator(), curbG = gain(); curbO.type = 'square'; curbO.frequency.value = 30; curbO.connect(filt('lowpass', 260, 1)).connect(curbG).connect(out); curbO.start();
-    const wind = gain(), wn = noise(), wf = filt('bandpass', 900, 0.6); wn.connect(wf).connect(wind).connect(out);
+    sqn.connect(sq1).connect(sq); sqn.connect(sq2).connect(sq); sq.connect(bus.tyres);
+    const scrub = gain(), scn = noise(); scn.connect(filt('lowpass', 650, 0.7)).connect(scrub).connect(bus.tyres);
+    const road = gain(), rdn = noise(); rdn.connect(filt('lowpass', 150, 0.8)).connect(road).connect(bus.road);
+    const curbO = ac.createOscillator(), curbG = gain(); curbO.type = 'square'; curbO.frequency.value = 30; curbO.connect(filt('lowpass', 260, 1)).connect(curbG).connect(bus.road); curbO.start();
+    const wind = gain(), wn = noise(), wf = filt('bandpass', 900, 0.6); wn.connect(wf).connect(wind).connect(bus.road);
     return { sq, sq1, sq2, scrub, road, curbO, curbG, wind, wf };
   }
 
   function buildEngine() {
     if (eng) { try { eng.node.disconnect(); eng.mix.disconnect(); eng.turboO?.stop(); } catch {} eng = null; }
     const p = prof, mix = gain(p.gain);
-    mix.connect(out);
+    mix.connect(bus.engine);
     let node, rpmP, loadP, crP;
     if (workletOk) {
       node = new AudioWorkletNode(ac, 'pomel-engine', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { cyl: p.cyl, pattern: p.pattern, rough: p.rough, width: p.width } });
@@ -134,7 +142,10 @@ export function createDriveAudio() {
       try {
         ac = new AudioContext(); NB = noiseBuf();
         const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.15;
-        out = gain(0); out.connect(comp).connect(ac.destination);
+        out = gain(0); master = gain(1); out.connect(comp).connect(master).connect(ac.destination);
+        bus = { engine: gain(1), tyres: gain(1), road: gain(1), fx: gain(1), beep: gain(1) }; // une voie par curseur (mixer.js) ; les bips évitent le compresseur
+        for (const k of ['engine', 'tyres', 'road', 'fx']) bus[k].connect(out); bus.beep.connect(master);
+        mix(0);
         amb = buildAmbient();
         carId = id; prof = PROFILES[id] || PROFILES.citadine;
         if (ac.audioWorklet) {
@@ -143,6 +154,8 @@ export function createDriveAudio() {
         } else { workletOk = false; buildEngine(); }
       } catch { ac = null; }
     },
+    volumes(v) { vol = v; mix(); },
+    solo(k) { solo = k; mix(); },
     setCar(id) {
       if (id === carId) return;
       carId = id; prof = PROFILES[id] || PROFILES.citadine;
@@ -195,7 +208,7 @@ export function createDriveAudio() {
     clunk() {
       if (!ac || !out) return;
       const t = ac.currentTime, s = noise(), g = gain(0);
-      s.connect(filt('bandpass', 260, 2)).connect(g).connect(out);
+      s.connect(filt('bandpass', 260, 2)).connect(g).connect(bus.fx);
       g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.07); s.stop(t + 0.1);
     },
     // choc contre le muret
@@ -203,10 +216,10 @@ export function createDriveAudio() {
       if (!ac || !out) return;
       const t = ac.currentTime, k = Math.min(1, v / 18);
       const o = ac.createOscillator(), og = gain(0); o.type = 'sine'; o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.25);
-      o.connect(og).connect(out); og.gain.setValueAtTime(0.9 * k, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.3); o.start(t); o.stop(t + 0.32);
-      const s = noise(), sg = gain(0); s.connect(filt('lowpass', 900, 0.7)).connect(sg).connect(out);
+      o.connect(og).connect(bus.fx); og.gain.setValueAtTime(0.9 * k, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.3); o.start(t); o.stop(t + 0.32);
+      const s = noise(), sg = gain(0); s.connect(filt('lowpass', 900, 0.7)).connect(sg).connect(bus.fx);
       sg.gain.setValueAtTime(0.7 * k, t); sg.gain.exponentialRampToValueAtTime(0.001, t + 0.22); s.stop(t + 0.25);
-      const m = noise(), mg = gain(0); m.connect(filt('bandpass', 2400, 3)).connect(mg).connect(out); // tôle
+      const m = noise(), mg = gain(0); m.connect(filt('bandpass', 2400, 3)).connect(mg).connect(bus.fx); // tôle
       mg.gain.setValueAtTime(0.25 * k, t); mg.gain.exponentialRampToValueAtTime(0.001, t + 0.12); m.stop(t + 0.15);
     },
     // bips du compte à rebours (direct, hors compresseur)
@@ -214,7 +227,7 @@ export function createDriveAudio() {
       if (!ac) return;
       const t = ac.currentTime, o = ac.createOscillator(), g = gain(0);
       o.type = 'square'; o.frequency.value = f; g.gain.setValueAtTime(0.07, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
-      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + 0.02);
+      o.connect(g).connect(bus.beep); o.start(t); o.stop(t + d + 0.02);
     },
     close() { try { ac?.close(); } catch {} ac = null; },
   };
