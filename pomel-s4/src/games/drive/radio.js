@@ -39,10 +39,10 @@ export function createRadio(onTitle) {
   function ensure() {
     if (ctx) return;
     ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const hp = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter(), comp = ctx.createDynamicsCompressor(), out = ctx.createGain();
-    hp.type = 'highpass'; hp.frequency.value = 70; lp.type = 'lowpass'; lp.frequency.value = 9000; out.gain.value = 0;
-    comp.threshold.value = -20; comp.ratio.value = 4; // rapproche les volumes d'un morceau à l'autre
-    hp.connect(lp).connect(comp).connect(out).connect(ctx.destination); nodes = { hp, lp, out };
+    const hp = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter(), comp = ctx.createDynamicsCompressor(), out = ctx.createGain(), lim = ctx.createDynamicsCompressor();
+    hp.type = 'highpass'; hp.frequency.value = 40; lp.type = 'lowpass'; lp.frequency.value = 9000; out.gain.value = 0;
+    comp.threshold.value = -20; comp.ratio.value = 4; lim.threshold.value = -4; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.08; // limiteur : pas de saturation ; comp : rapproche les volumes d'un morceau à l'autre
+    hp.connect(lp).connect(comp).connect(out).connect(lim).connect(ctx.destination); nodes = { hp, lp, out };
     if (FILES.length) {
       el = new Audio(); el.preload = 'auto'; load(); ctx.createMediaElementSource(el).connect(hp);
       el.addEventListener('ended', () => skip(1)); el.addEventListener('playing', () => { fails = 0; });
@@ -72,7 +72,7 @@ export function createRadio(onTitle) {
         playing = want; clearTimeout(wait);
         if (want) { run(); inside = null; } else { nodes.out.gain.setTargetAtTime(0, t, 0.05); wait = setTimeout(halt, 250); }
       }
-      if (want && cabin !== inside) { inside = cabin; nodes.lp.frequency.setTargetAtTime(cabin ? 9000 : 900, t, 0.08); nodes.out.gain.setTargetAtTime(cabin ? 0.5 : 0.28, t, 0.08); }
+      if (want && cabin !== inside) { inside = cabin; nodes.lp.frequency.setTargetAtTime(cabin ? 9000 : 900, t, 0.08); nodes.out.gain.setTargetAtTime(cabin ? 0.95 : 0.4, t, 0.08); }
     },
     close() { closed = true; document.removeEventListener('visibilitychange', hide); clearTimeout(wait); if (el) { el.pause(); el.removeAttribute('src'); el.load(); } ctx?.close?.(); ctx = null; },
   };

@@ -762,7 +762,7 @@ const ENGINE = {
       st.shifted = 0;
       if (carStatsCur) sound.setCar(carStatsCur.id);
       const on = (st.phase === 'count' || st.phase === 'race' || st.phase === 'done') && !muted && !paused;
-      sound.update({ on, rpm: (st.erpm || 0) * 60 / (2 * Math.PI), rpmN: rn, load: st.load || 0, thr: st.thr || 0, boost: st.boost || 0, speed: st.vl || 0, slip: st.slip || 0, spin: st.spin || 0, curb: !!st.curb, hand: !!st.inp?.hand });
+      sound.update({ on, duck: radio.on && pov.on, rpm: (st.erpm || 0) * 60 / (2 * Math.PI), rpmN: rn, load: st.load || 0, thr: st.thr || 0, boost: st.boost || 0, speed: st.vl || 0, slip: st.slip || 0, spin: st.spin || 0, curb: !!st.curb, hand: !!st.inp?.hand });
       radio.update((on || st.phase === 'intro') && !muted && !paused, pov.on); car?.pov?.radio(radio.on ? radio.title() : '', st.t);
     }
 

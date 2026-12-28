@@ -136,8 +136,9 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
         <button class="dg-sw ${!(preview ?? cur) ? 'on' : ''}" data-paint="" title="Couleur d’origine" aria-label="Couleur d’origine" style="background:repeating-linear-gradient(45deg,#333 0 4px,#555 4px 8px)"></button>
         ${paints.map((i) => { const has = owned.includes(i.id); return `<button class="dg-sw ${(preview ?? cur) === i.id ? 'on' : ''}" data-paint="${i.id}" title="${esc(i.name)}${has ? '' : ' · ' + nf(i.price) + ' Pomels'}" aria-label="${esc(i.name)}${has ? '' : ', ' + nf(i.price) + ' Pomels'}" style="background:${i.value}">${has ? '' : lock}</button>`; }).join('')}
       </div></div>` : ''}
-      <details class="dg-credits"><summary>Crédits des modèles 3D</summary>
-        <ul>${CARS.map((c) => `<li>« ${esc(c.credit.title)} » par <a href="${c.credit.url}" target="_blank" rel="noopener">${esc(c.credit.author)}</a>, CC-BY 4.0 (en jeu : ${esc(c.name)})</li>`).join('')}
+      <details class="dg-credits"><summary>Crédits : musique et modèles 3D</summary>
+        <ul><li>Musique de l’autoradio : @pas2reponse</li>
+        ${CARS.map((c) => `<li>« ${esc(c.credit.title)} » par <a href="${c.credit.url}" target="_blank" rel="noopener">${esc(c.credit.author)}</a>, CC-BY 4.0 (en jeu : ${esc(c.name)})</li>`).join('')}
         ${SCENERY_CREDITS.map((c) => `<li>« ${esc(c.title)} » par <a href="${c.url}" target="_blank" rel="noopener">${esc(c.author)}</a>, ${esc(c.license)}</li>`).join('')}</ul>
         <p style="margin:6px 0 0">Modèles optimisés pour le web. Logos de marques masqués.</p></details>`;
   };
