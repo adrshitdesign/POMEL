@@ -152,7 +152,7 @@ export function createDriveAudio() {
     update(s) {
       if (!ac || !amb) return;
       const t = ac.currentTime, dtt = Math.min(0.1, t - lastT || 0.016); lastT = t;
-      out.gain.setTargetAtTime(s.on ? 0.42 : 0, t, 0.08);
+      out.gain.setTargetAtTime(s.on ? (s.duck ? 0.27 : 0.42) : 0, t, 0.08); // duck : autoradio allumée dans l'habitacle
       const v = Math.abs(s.speed), rn = Math.max(0, Math.min(1.05, s.rpmN));
       if (eng) {
         const lp = Math.max(0, Math.min(1.3, s.load));

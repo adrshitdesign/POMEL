@@ -74,6 +74,8 @@ const axleCap = (V, mu, Fz, dF) => {
 };
 
 // Un pas de calcul. st : état (x, z, head, vx, vz, yaw, steer…), inp : commandes, env : { racing, curb, rev }
+// Relief (facultatif) : env.gx, env.gz = poids qui tire la voiture dans la pente (m/s²) ; env.load = poids apparent
+// (1 à plat, moins en haut d'une bosse, plus dans un creux) : les pneus tiennent selon ce qui appuie dessus.
 export function driveStep(st, inp, V, dt, env) {
   const c = V.c, racing = env.racing;
   const fx = Math.sin(st.head), fz = Math.cos(st.head), rx = fz, rz = -fx;
@@ -155,7 +157,8 @@ export function driveStep(st, inp, V, dt, env) {
   st.thr = thr; st.load = Te / V.Tref;
 
   // ── Charges sur les roues (avec le retard des suspensions) ──
-  const FzF = Math.max(0.12 * m * G, (m * G * lb - m * st.axF * V.h) / L), FzR = Math.max(0.12 * m * G, m * G - FzF);
+  const Wt = m * G * (env.load ?? 1);
+  const FzF = Math.max(0.12 * m * G, (Wt * lb - m * st.axF * V.h) / L), FzR = Math.max(0.12 * m * G, Wt - FzF);
   const dF = (m * st.ayF * V.h) / V.track;
   const capF = axleCap(V, mu, FzF, dF * V.rollF), capR = axleCap(V, mu * 1.03, FzR, dF * (1 - V.rollF));
 
@@ -211,7 +214,8 @@ export function driveStep(st, inp, V, dt, env) {
   // plus un rappel doux vers la trajectoire quand ça glisse. Coupée au frein à main et pendant la glisse qui suit, pour laisser drifter.
   st.handT = inp.hand ? 0.7 : Math.max(0, (st.handT || 0) - dt);
   if (!st.handT) { const lim = (mu * G) / Math.max(speed, 2), rk = Math.max(-lim, Math.min(lim, (u * Math.tan(st.sd)) / L)) + 0.8 * beta * (u < 0 ? -1 : 1); dr += (rk - r) * ((3.2 * V.esc) / c.hand); }
-  u += (axB + v * r) * dt; v += (ayB - u * r) * dt; r += dr * dt;
+  const gu = env.gx ? env.gx * fx + env.gz * fz : 0, gv = env.gx ? env.gx * rx + env.gz * rz : 0; // pente
+  u += (axB + gu + v * r) * dt; v += (ayB + gv - u * r) * dt; r += dr * dt;
   if (thr < 0.02 && Math.abs(u) < 0.3 && !(st.gi === -1 && inp.brake)) u = 0;
   if (brake > 0 && Math.abs(u) < 0.6 && sgU !== 0 && Math.sign(u) !== sgU) u = 0; // les freins ne font pas reculer
   // À basse vitesse, le modèle dynamique laisse la place à une géométrie simple (pas de dérive à l'arrêt)

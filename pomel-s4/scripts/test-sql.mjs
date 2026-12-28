@@ -395,8 +395,40 @@ await as('Zeste', 'lb_game', { game: 'drivedefi', period: 'day' }).then((r) => o
 await run(`update profiles set scores = jsonb_set(scores, '{drivedefi,day}', '"2000-01-01"') where id = '${ids.Zeste}'`);
 await as('Zeste', 'lb_game', { game: 'drivedefi', period: 'day' }).then((r) => ok(!r.some((x) => x.id === ids.Zeste), 'défi du jour : remis à zéro le lendemain'));
 await as('Zeste', 'lb_game', { game: 'drivedefi', period: 'all' }).then((r) => ok(r[0]?.score === 5500, 'défi du jour : record de saison gardé'));
+// Records par circuit, entraînement, choix du fantôme
+{
+  const fr = (n) => Array.from({ length: n }, (_, i) => [i, 0, 0, i]);
+  const lap = async (n, mode, track, score, err = null, car = 'citadine') => { const g = await as(n, 'game_start', { game: mode === 'libre' ? 'drive' : mode }); await run(`update game_sessions set started_at = now() - interval '5 minutes' where id = '${g.token}'`); return as(n, 'drive_submit', { mode, track, car, score, token: g.token }, err); };
+  const money = async (n) => +(await db.query(`select balance from profiles where id = '${ids[n]}'`)).rows[0].balance;
+  ok((await db.query(`select count(*)::int n from drive_tracks`)).rows[0].n === 24, 'circuits : 24 en base');
+  const m0 = await money('Moka'), wk0 = JSON.stringify((await db.query(`select scores -> 'drive' s from profiles where id = '${ids.Moka}'`)).rows[0].s);
+  await lap('Moka', 'libre', 'dunes', 5000).then((r) => ok(r.track_record === true && r.track_best === 5000 && r.track_rank === 1 && r.reward === 0, 'entraînement : record du circuit'));
+  ok(await money('Moka') === m0 && JSON.stringify((await db.query(`select scores -> 'drive' s from profiles where id = '${ids.Moka}'`)).rows[0].s) === wk0, 'entraînement : ni Pomels ni classement de la semaine');
+  await lap('Moka', 'libre', 'dunes', 4800).then((r) => ok(r.track_record === false && r.track_best === 5000, 'entraînement : un moins bon tour ne remplace pas le record'));
+  await as('Moka', 'drive_record_ghost', { track: 'dunes', score: 5000, frames: fr(500) }).then((r) => ok(r.saved === false, 'record : tracé refusé si la durée ne colle pas'));
+  await as('Moka', 'drive_record_ghost', { track: 'dunes', score: 5000, frames: fr(700) }).then((r) => ok(r.saved === true, 'record : tracé gardé'));
+  await as('Zeste', 'drive_record_ghost', { track: 'dunes', score: 5000, frames: fr(700) }).then((r) => ok(r.saved === false, 'record : pas de tracé pour le record d’un autre'));
+  await lap('Zeste', 'libre', 'dunes', 5200, null, 'familiale').then((r) => ok(r.track_rank === 1, 'record : nouveau n°1'));
+  await as('Zeste', 'drive_lb', { track: 'dunes' }).then((r) => ok(r.length === 2 && r[0].id === ids.Zeste && r[0].car === 'familiale' && r[1].score === 5000, 'classement du circuit'));
+  await as('Moka', 'drive_records_all').then((r) => ok(r.dunes?.me === 5000 && r.dunes.top === 5200 && r.dunes.pseudo === 'Zeste', 'tous les circuits : mon record et le n°1'));
+  await as('Zeste', 'drive_ghost_list', { track: 'dunes', game: 'libre' }).then((r) => ok(r.length === 2 && r[0].has === false && r[1].has === true && !('f' in r[1]), 'fantômes : liste sans les tracés'));
+  await as('Zeste', 'drive_ghost_of', { user: ids.Moka, track: 'dunes', game: 'libre' }).then((r) => ok(r?.f?.length === 700 && r.score === 5000, 'fantômes : tracé d’un joueur choisi'));
+  await as('Moka', 'drive_ghost_list', { track: 'verger' }).then((r) => ok(r[0]?.id === ids.Zeste && r[0].has === true, 'fantômes : liste de la semaine'));
+  await lap('Zeste', 'drive', 'dunesinv', 6100).then((r) => ok(r.week_best === 6100 && r.reward >= 0 && r.track_record === true, 'course de la semaine : compte aussi pour le circuit'));
+  await lap('Moka', 'libre', 'lune', 5000, 'Circuit inconnu'); await lap('Moka', 'libre', 'dunes', 9500).then((r) => ok(r.cheat === true, 'entraînement : tour sous 30 s refusé'));
+  { const g = await as('Moka', 'game_start', { game: 'drive' }); await as('Moka', 'drive_submit', { mode: 'libre', track: 'dunes', car: 'citadine', score: 5000, token: g.token }).then((r) => ok(/durée/.test(r?.error || ''), 'entraînement : chrono envoyé trop tôt refusé')); await run(`update game_sessions set started_at = now() - interval '5 minutes' where id = '${g.token}'`); }
+  await as('Moka', 'drive_submit', { mode: 'libre', track: 'dunes', car: 'citadine', score: 5000 }).then((r) => ok(/inconnue/.test(r?.error || ''), 'entraînement : jeton obligatoire'));
+  await run(`update profiles set banned = true where id = '${ids.Zeste}'`);
+  await as('Moka', 'drive_lb', { track: 'dunes' }).then((r) => ok(r.length === 1 && r[0].id === ids.Moka, 'classement du circuit : sans les suspendus'));
+  await run(`update profiles set banned = false where id = '${ids.Zeste}'`);
+}
 // Administration
 await run(`update profiles set is_admin = true where id = '${ids.Adr}'`);
+{ // effacer les scores Drive efface aussi les records de circuit
+  await run(`insert into drive_records (track, user_id, score, car) values ('cimes', '${ids.Moka}', 4000, 'citadine')`); const keep = (await db.query(`select scores from profiles where id = '${ids.Moka}'`)).rows[0].scores;
+  await as('Adr', 'admin_score_reset', { user: ids.Moka, game: 'drive' }); ok((await db.query(`select count(*)::int n from drive_records where user_id = '${ids.Moka}'`)).rows[0].n === 0, 'triche : records de circuit effacés avec les scores');
+  await db.query(`update profiles set scores = $1 where id = $2`, [JSON.stringify(keep), ids.Moka]);
+}
 await as('Zeste', 'admin_stats', {}, 'Réservé');
 await as('Adr', 'admin_stats').then((r) => ok(r.players >= 2 && r.flags_week >= 3, 'admin : statistiques'));
 await as('Adr', 'admin_users', { q: 'zes' }).then((r) => ok(r.length === 1 && r[0].flags >= 3, 'admin : recherche de joueurs'));

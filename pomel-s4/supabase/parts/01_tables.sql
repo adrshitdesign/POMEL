@@ -190,7 +190,14 @@ create table if not exists incidents (idx int primary key, kind text not null, l
 -- Pomel Drive : tracé du meilleur tour de chaque joueur, pour la semaine (fantôme du n°1). Une ligne par joueur et par semaine.
 create table if not exists drive_ghosts (week text not null, user_id uuid not null references profiles(id) on delete cascade, track text not null, score bigint not null, car text not null, frames jsonb not null, at timestamptz not null default now(), primary key (week, user_id));
 
+-- Pomel Drive : liste des circuits (générée depuis tracks.js) et meilleur tour de chaque joueur sur chaque circuit,
+-- avec son tracé (fantôme). Toutes les courses comptent : semaine, défi et entraînement.
+create table if not exists drive_tracks (id text primary key, name text not null);
+create table if not exists drive_records (track text not null, user_id uuid not null references profiles(id) on delete cascade, score bigint not null, car text not null, frames jsonb, at timestamptz not null default now(), primary key (track, user_id));
+
 -- ═══ Sécurité : lecture seule depuis le navigateur, écriture par fonctions ═══
+alter table drive_tracks enable row level security;
+alter table drive_records enable row level security; -- aucune lecture directe : passer par drive_lb, drive_records_all et drive_ghost_of
 alter table drive_ghosts enable row level security; -- aucune lecture directe : passer par drive_ghost_top
 alter table profiles enable row level security;
 alter table tx enable row level security;

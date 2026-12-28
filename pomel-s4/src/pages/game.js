@@ -15,6 +15,8 @@ import { avatarHtml, nameHtml } from '../lib/people.js';
 import { GAMES, gameReward, WEEKLY_PRIZES, scoreText } from '../data/catalog.js';
 import { isPrelaunch, msToLaunch, gameClosed } from '../lib/features.js';
 import { earnStatus, meterHtml } from '../lib/earn.js';
+import { CARS } from '../games/drive/cars.js';
+import { mountPicker, medalDot, medalOfScore } from '../games/drive/circuits.js';
 
 const ENGINES = {
   snake: () => import('../games/snake.js'),
@@ -25,19 +27,20 @@ const ENGINES = {
   drive: () => import('../games/drive/engine.js'),
   drivedefi: () => import('../games/drive/engine.js'),
 };
-// Pomel Drive : course libre et défi du jour, deux pages reliées par des onglets
-const MODES = { drive: [['pomel-drive', 'drive', 'Course libre'], ['pomel-drive-defi', 'drivedefi', 'Défi du jour']] };
+// Pomel Drive : course de la semaine, défi du jour et entraînement, trois pages reliées par des onglets
+const MODES = { drive: [['pomel-drive', 'drive', 'Semaine'], ['pomel-drive-defi', 'drivedefi', 'Défi du jour'], ['pomel-drive-libre', 'libre', 'Entraînement']] };
 MODES.drivedefi = MODES.drive;
 
 export default {
-  async mount(el, { game }) {
+  async mount(el, { game, mode = null, arg = null }) {
+    const libre = mode === 'libre'; // Pomel Drive, entraînement : ni gains ni classement de la semaine
     const G = GAMES[game];
-    const M = (await ENGINES[game]()).default, E0 = M.variant ? M.variant(game) : M;
+    const M = (await ENGINES[game]()).default, E0 = M.variant ? M.variant(game, mode, arg) : M;
     const fmt = (n) => scoreText(game, n);
     // Certains jeux ont un cadre plus étroit sur téléphone
     const E = E0.mobileWidth && innerWidth < 600 ? { ...E0, width: E0.mobileWidth } : E0;
-    const PERIODS = game === 'drivedefi' ? [['day', 'Aujourd’hui'], ['week', 'Semaine'], ['all', 'Saison']] : [['week', 'Semaine'], ['all', 'Saison']];
-    let lbPeriod = PERIODS[0][0], bp = null, running = false;
+    const PERIODS = libre ? [['track', 'Ce circuit']] : game === 'drive' ? [['week', 'Semaine'], ['track', 'Ce circuit'], ['all', 'Saison']] : game === 'drivedefi' ? [['day', 'Aujourd’hui'], ['week', 'Semaine'], ['all', 'Saison']] : [['week', 'Semaine'], ['all', 'Saison']];
+    let picker = null, lbPeriod = PERIODS[0][0], bp = null, running = false;
     // Touches tactiles : l = pouce gauche, r = pouce droit (voir games/common.js)
     const PAD = E.pad || (E.dpad ? { kind: 'free', l: E.dpad } : null);
     const PADSZ = { cross: [112, 206, 182], tetris: [120, 140, 152], rer: [64, 80, 118], free: [120, 140, 190] }[PAD?.kind] || [0, 0, 112];
@@ -46,12 +49,13 @@ export default {
     const playing = (on) => document.documentElement.classList.toggle('game-run', on);
     const isLefty = () => { try { return localStorage.getItem('pomel-gaucher') === '1'; } catch { return false; } };
     el.innerHTML = `<div class="page" style="gap:32px">
-      <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">${esc(E.kicker || 'Arcade')}</span><h1 class="h2 gn-hide">${E.title}</h1>${MODES[game] ? `<div class="pills" role="tablist">${MODES[game].map(([r, g, l]) => `<a class="pill ${g === game ? 'on' : ''}" role="tab" aria-selected="${g === game}" href="#/${r}">${l}</a>`).join('')}</div>` : ''}</div><div data-bpslot></div></div>
+      <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">${esc(E.kicker || 'Arcade')}</span><h1 class="h2 gn-hide">${E.title}</h1>${MODES[game] ? `<div class="pills game-modes" role="tablist">${MODES[game].map(([r, g, l]) => `<a class="pill ${g === (mode || game) ? 'on' : ''}" role="tab" aria-selected="${g === (mode || game)}" href="#/${r}">${l}</a>`).join('')}</div>` : ''}</div><div data-bpslot></div></div>
+      ${libre ? '<section data-circuits></section>' : ''}
       <div class="game-layout">
         <div class="game-stage ${E.immersive ? 'immersive' : ''} ${E.width / E.height >= 1.5 ? 'wide' : ''} ${PAD ? 'has-pad' : 'no-pad'} ${isLefty() ? 'lefty' : ''}" style="--gw:${E.width}px;--ar:${(E.width / E.height).toFixed(4)};--padh:${PADSZ[0]}px;--padf:${PADSZ[1]}px;--side:${PADSZ[2]}px">
           <div class="game-hud">
             <div class="kpi"><span class="label">${esc(G.unit)}</span><span class="v" data-score>${G.timeBase ? fmt(G.timeBase) : '0'}</span></div>
-            <div class="kpi"><span class="label">Pomels</span><span class="v leaf" data-earn>+0</span></div>
+            <div class="kpi ${libre ? 'hidden' : ''}"><span class="label">Pomels</span><span class="v leaf" data-earn>+0</span></div>
             <div class="kpi"><span class="label">Record</span><span class="v" data-best>—</span></div>
             ${swapable ? `<button class="game-fsbtn game-swap" data-swap aria-pressed="${isLefty()}" aria-label="Inverser les touches (gaucher)" title="Inverser les touches (gaucher)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h13M17 20l4-4-4-4M21 16H8"/></svg></button>` : ''}
             <button class="game-fsbtn" data-fs aria-label="Plein écran" title="Plein écran">${icon('expand')}</button>
@@ -75,7 +79,7 @@ export default {
           ${PAD ? `<div class="dpad k-${PAD.kind}" data-dpad><div class="dp-g dp-l">${PAD.l || ''}</div><div class="dp-g dp-r">${PAD.r || ''}</div></div>` : ''}
         </div>
         <aside class="game-side">
-          <div class="card pad-sm"><span class="label">Gains</span><p class="small muted">${isPrelaunch() ? '<b>Avant-première : gains divisés par deux jusqu’à l’ouverture.</b> ' : ''}${esc(E.rewardText || '')} Plafond : ${nf(G.cap)} Pomels par jour. Classement hebdo : ${WEEKLY_PRIZES.map(nf).join(' / ')} Pomels lundi.</p><div data-meter></div></div>
+          <div class="card pad-sm"><span class="label">${libre ? 'Entraînement' : 'Gains'}</span><p class="small muted">${libre ? esc(E.rewardText) : `${isPrelaunch() ? '<b>Avant-première : gains divisés par deux jusqu’à l’ouverture.</b> ' : ''}${esc(E.rewardText || '')} Plafond : ${nf(G.cap)} Pomels par jour. Classement hebdo : ${WEEKLY_PRIZES.map(nf).join(' / ')} Pomels lundi.`}</p><div data-meter></div></div>
           <div class="row-between"><span class="eyebrow">Classement</span><div class="pills">${PERIODS.map(([k, l]) => `<button class="pill ${k === lbPeriod ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div></div>
           <ol class="list" data-lb></ol>
         </aside>
@@ -89,7 +93,19 @@ export default {
     if (innerWidth <= 760 && $('.game-stage').classList.contains('wide')) $('.game-frame').after($('[data-how]'));
     let lbRows = [];
     $('[data-lb]').addEventListener('click', (e) => { const b = e.target.closest('[data-lbduel]'); if (b) openDuel(lbRows.find((p) => p.id === b.dataset.lbduel), game); });
+    // Pomel Drive : classement du circuit affiché, avec la voiture et la médaille de chacun
+    const loadTrackLb = async () => {
+      const rows = await api.call('drive_lb', { track: E.track.id }).catch(() => []);
+      if (lbPeriod !== 'track') return rows;
+      $('[data-lb]').innerHTML = rows.slice(0, 12).map((p, i) => `<li class="${p.id === store.me.id ? 'me' : ''}"><span class="rank r${i + 1}">${i + 1}</span>${avatarHtml(p, 'sm')}<span class="li-main">${nameHtml(p)}<span class="muted xsmall">${esc(CARS.find((c) => c.id === p.car)?.name || '')}</span></span>${medalDot(medalOfScore(E.track.id, p.score))}<b class="tnum">${fmt(p.score)}</b></li>`).join('') || '<li class="muted small">Personne n’a encore couru ici. À toi.</li>';
+      return rows;
+    };
     const loadLb = async () => {
+      if (lbPeriod === 'track') {
+        const rows = await loadTrackLb();
+        if (libre) { const m = rows.find((r) => r.id === store.me.id); $('[data-best]').textContent = m ? fmt(m.score) : '—'; picker?.reload(); }
+        return;
+      }
       const rows = lbRows = await api.call('lb_game', { game, period: lbPeriod }).catch(() => []);
       $('[data-lb]').innerHTML = rows.slice(0, 12).map((p, i) => `<li class="${p.id === store.me.id ? 'me' : ''}"><span class="rank r${i + 1}">${i + 1}</span>${avatarHtml(p, 'sm')}<span class="li-main">${nameHtml(p)}</span><b class="tnum">${fmt(p.score)}</b>${p.id !== store.me.id ? `<button class="btn btn-quiet btn-icon btn-sm" data-lbduel="${esc(p.id)}" title="Défier" aria-label="Défier ${esc(p.pseudo)}">${icon('trophy')}</button>` : ''}</li>`).join('') || `<li class="muted small">Personne ${lbPeriod === 'day' ? 'aujourd’hui' : 'cette semaine'}. À toi.</li>`;
       const all = lbPeriod === 'all' ? rows : await api.call('lb_game', { game, period: 'all' }).catch(() => []);
@@ -102,9 +118,10 @@ export default {
     // Fin de partie : gain, place, joueur juste devant et écart (calculés ici d'après le classement affiché partout)
     const showEnd = async (r, score, run) => {
       const end = $('[data-end]'), more = $('[data-end2]');
-      const chips = [r.capped ? 'plafond du jour atteint' : '', r.record ? 'nouveau record perso' : '', r.bp ? `Battle Pass : palier ${r.bp.palier}` : ''].filter(Boolean);
+      const chips = [r.capped ? 'plafond du jour atteint' : '', r.record ? 'nouveau record perso' : '', r.track_rank && (libre || r.track_record) ? `${r.track_record ? 'ton meilleur tour sur ce circuit' : `ton record ici : ${fmt(r.track_best)}`} (${r.track_rank === 1 ? '1er' : `${r.track_rank}e`})` : '', r.bp ? `Battle Pass : palier ${r.bp.palier}` : ''].filter(Boolean);
       const top = `${r.reward ? `<b class="end-gain">+${nf(r.reward)} Pomels</b>` : ''}${chips.map((c) => `<span class="tag ${c.startsWith('plafond') ? '' : 'zest'}">${c}</span>`).join('')}`;
       end.innerHTML = `<div class="end-top">${top || '<span class="muted">Score enregistré.</span>'}</div>`; end.classList.remove('hidden'); say('');
+      if (libre) return; // entraînement : ni défi, ni partage, ni classement de la semaine
       const best = r.best || score, canShare = score > 0;
       more.innerHTML = `<div class="row"><button class="btn btn-ghost btn-sm" data-e-duel>${icon('trophy')}Défier</button>${canShare ? `<button class="btn btn-ghost btn-sm" data-e-share>${icon('chat')}Partager ce score</button>` : ''}</div>${pinHtml(r.reward)}`;
       more.classList.remove('hidden');
@@ -119,12 +136,12 @@ export default {
         : `Encore ${gap(rows.at(-1).score, Math.min(best, score))} pour entrer dans le classement.`;
       end.insertAdjacentHTML('beforeend', `<p class="end-rank">${line}</p>`);
     };
-    const loadMeter = async (force = false) => { const st = await earnStatus(force); const box = $('[data-meter]'); if (box) box.innerHTML = gameClosed(game) ? '' : meterHtml(st, game); };
+    const loadMeter = async (force = false) => { const st = await earnStatus(force); const box = $('[data-meter]'); if (box) box.innerHTML = libre || gameClosed(game) ? '' : meterHtml(st, game); };
     loadMeter(true);
     const loadBp = async () => {
       bp = await api.call('bp_state').catch(() => null);
       const slot = $('[data-bpslot]');
-      if (bp && bp.today.game === game && !bp.today.done && bp.palier < 100) slot.innerHTML = `<span class="tag zest" style="height:36px;font-size:12px">${icon('star')}Défi Battle Pass : ${G.timeBase ? 'moins de ' + fmt(bp.today.threshold) : nf(bp.today.threshold) + ' ' + esc(G.unit)}</span>`;
+      if (!libre && bp && bp.today.game === game && !bp.today.done && bp.palier < 100) slot.innerHTML = `<span class="tag zest" style="height:36px;font-size:12px">${icon('star')}Défi Battle Pass : ${G.timeBase ? 'moins de ' + fmt(bp.today.threshold) : nf(bp.today.threshold) + ' ' + esc(G.unit)}</span>`;
       else slot.innerHTML = '';
     };
 
@@ -161,7 +178,7 @@ export default {
         if (score <= 0) { say('Pas de score cette fois. Retente.'); return; }
         const tk = run ? await run.tokenP : null;
         if (!tk) { say('Partie non enregistrée : la connexion a coupé au lancement. Vérifie ton réseau et relance.'); return; }
-        const r = await act('score_submit', { game, score, token: tk, trace, ...(moves ? { moves } : {}) }).catch(() => null);
+        const r = await (eng.submit ? eng.submit(act, { score, token: tk, trace }) : act('score_submit', { game, score, token: tk, trace, ...(moves ? { moves } : {}) })).catch(() => null);
         // une nouvelle partie a déjà commencé : on ne touche pas à son écran, juste le gain et les classements
         if (r && !r.error) eng.afterScore?.(r, score);
         if (cur !== run) { if (r?.reward) toastGain(r.reward, G.name); else if (r?.error) toast(esc(r.error), { ico: 'info' }); loadLb(); loadMeter(true); return; }
@@ -171,7 +188,7 @@ export default {
         showEnd(r, score, run);
         if (r.reward) sfx('coin');
         if (r.bp) { zestBurst(); loadBp(); }
-        else if (r.record) zestBurst();
+        else if (r.record || (r.track_record && r.track_rank === 1)) zestBurst();
         loadLb(); loadMeter(true); afterGame();
       },
     });
@@ -284,6 +301,7 @@ export default {
       if (document.hidden) { tr.hides++; tr.hiddenAt = now(); } else if (tr.hiddenAt) { tr.hiddenMs += now() - tr.hiddenAt; tr.hiddenAt = 0; }
     };
     document.addEventListener('visibilitychange', vis);
+    if (libre) picker = mountPicker($('[data-circuits]'), { call: (fn, args) => api.call(fn, args), current: E.track });
     loadLb(); loadBp(); eng.idle?.(); eng.mountExtra?.($('[data-extra]'));
     // Garage (Pomel Drive) : salle d'exposition dans l'image du jeu, ouverte depuis l'écran de départ
     const garage = E.garage ? await E.garage($('[data-garage]'), {

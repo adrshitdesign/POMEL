@@ -85,6 +85,7 @@ const CLOUDS = {
   matin: { cover: 0.34, bright: 1.1, sunCol: 0xfff4e0, skyCol: 0xa9c2de, horizon: 0xc9d6e2 },
   heureBleue: { cover: 0.5, bright: 0.32, sunCol: 0xff8f7a, skyCol: 0x4a5a8a, horizon: 0x5a6890, dark: 0.4 },
   nuit: { cover: 0.38, bright: 0.07, sunCol: 0x6a78a8, skyCol: 0x1a2240, horizon: 0x1a1a38, dark: 1 },
+  zenith: { cover: 0.16, bright: 1.15, sunCol: 0xfff6e6, skyCol: 0xb8cfe6, horizon: 0xecd9b4 },
   brume: { cover: 0.78, bright: 0.85, sunCol: 0xf0f0ec, skyCol: 0xb8bcc0, horizon: 0xa9adb0 },
 };
 

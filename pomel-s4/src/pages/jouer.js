@@ -12,7 +12,7 @@ import { earnStatus, meterHtml } from '../lib/earn.js';
 const TILES = [
   { to: 'carriere', icon: 'career', color: 'var(--flesh)', label: 'NOUVEAU · CLASSÉ', title: 'Carrière <b>du jour</b>', text: 'L’évaluation annuelle, même graine pour tout le monde. Tes choix, ton score.', big: true },
   { to: 'conquete', icon: 'train', color: 'var(--leaf)', label: 'NOUVEAU · PAR ÉQUIPES', title: 'Conquête <b>du réseau</b>', text: 'RER C, L, N, U et V : rachète les gares, tiens Versailles-Chantiers.', big: true },
-  { to: 'pomel-drive', icon: 'car', color: 'var(--zest)', label: 'NOUVEAU · 3D', title: 'Pomel <b>Drive</b>', text: 'Contre-la-montre dans la ville. Un circuit par semaine, cinq voitures à débloquer, un défi du jour à armes égales.', game: 'drive', big: true },
+  { to: 'pomel-drive', icon: 'car', color: 'var(--zest)', label: 'NOUVEAU · 3D', title: 'Pomel <b>Drive</b>', text: 'Contre-la-montre sur douze circuits, dans les deux sens. Une course par semaine, un défi du jour à armes égales, des médailles à décrocher.', game: 'drive', big: true },
   { to: 'pokepom', icon: 'pokepom', color: 'var(--flesh)', label: 'AVENTURE', title: 'Poke<b>Pom</b>', text: 'Une histoire en trois chapitres, 85 créatures, arènes, ligue et PvP.', big: true },
   { to: 'battle-pass', icon: 'star', label: 'PROGRESSION', title: 'Battle <b>Pass</b>', text: '100 paliers, un défi par jour.', prog: true },
   { to: 'missions', icon: 'target', label: 'PROGRESSION', title: '<b>Missions</b>', text: 'Une nouvelle mission chaque jour, à valider quand c’est fait.', prog: true },

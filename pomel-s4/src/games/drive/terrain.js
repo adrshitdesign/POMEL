@@ -1,4 +1,4 @@
-// Relief de Pomel Drive : la piste reste plate (la physique est en 2D) ; autour, le terrain se soulève en
+// Relief de Pomel Drive : au bord de la piste, le terrain suit l'altitude de la route (`liftField`) ; autour, il se soulève en
 // collines puis en montagnes au loin. Un seul maillage polaire (dense près du circuit, lâche à l'horizon),
 // une grande texture « vue du ciel » (champs, sous-bois, chemins) et une texture de détail qui se répète.
 import * as THREE from 'three';
@@ -56,6 +56,27 @@ export function distField(track, R, cell = 3) {
   return { get };
 }
 
+// ── Altitude du terrain autour d'une route en relief ── à hauteur de la chaussée près d'elle (le point le plus
+// proche), puis une moyenne pondérée de toute la route : les coteaux se raccordent d'un bout du circuit à l'autre.
+export function liftField(track, df, clear, R, cell = 10) {
+  const { P, H, T } = track, L = P.length, cx = track.center.x, cz = track.center.z, x0 = cx - R, z0 = cz - R, n = Math.ceil((2 * R) / cell) + 1;
+  const A = new Float32Array(n * n), I = new Int16Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = x0 + i * cell, z = z0 + j * cell; let sw = 0, sh = 0, b = 1e12, bi = 0;
+    for (let k = 0; k < L; k += 7) { const d = (P[k].x - x) ** 2 + (P[k].z - z) ** 2, w = 1 / (d + 300) ** 2; sw += w; sh += w * H[k]; if (d < b) { b = d; bi = k; } }
+    A[j * n + i] = sh / sw; I[j * n + i] = bi;
+  }
+  return (x, z) => {
+    const fx = Math.max(0, Math.min(n - 1.001, (x - x0) / cell)), fz = Math.max(0, Math.min(n - 1.001, (z - z0) / cell)), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * n + i;
+    const far = (A[k] * (1 - u) + A[k + 1] * u) * (1 - v) + (A[k + n] * (1 - u) + A[k + n + 1] * u) * v, d = df.get(x, z);
+    const w = 1 - THREE.MathUtils.smoothstep(d, clear + 6, clear + 45);
+    if (w <= 0) return far;
+    let b = 1e12, bi = 0; const c0 = I[Math.round(fz) * n + Math.round(fx)];
+    for (let q = -28; q <= 28; q++) { const m = (c0 + q + L) % L, e = (P[m].x - x) ** 2 + (P[m].z - z) ** 2; if (e < b) { b = e; bi = m; } }
+    return far + (track.roadY(bi, x, z) - far) * w;
+  };
+}
+
 // ── Textures procédurales ──
 const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 // Bruit fractal qui se raccorde aux bords (tuile) : S × S valeurs entre 0 et 1, `cells` mailles par tuile
@@ -110,16 +131,17 @@ export function buildTerrain(o) {
   const Rn = maxR + 650, Rfar = 5200;
   const noise = o.noise || makeNoise(o.seed || 7);
   const df = o.df || distField(track, Rn + 60, 3);
-  const flat = o.clear + 4;
+  const flat = o.clear + 4, lift = o.lift || null;
   // hauteur du sol : 0 près de la piste (un peu en dessous sous la chaussée), collines plus loin, montagnes à l'horizon
   const height = (x, z) => {
     const d = df.get(x, z), r = Math.hypot(x - cx, z - cz);
-    if (d < o.clear - 2) { const v = d < 9.5 ? -0.12 : -0.04; return o.shape ? o.shape(v, x, z, r, d) : v; }
+    if (d < o.clear - 2) { const v = lift ? lift(x, z) - (d < 8.6 ? 0.5 : 0.05) : d < 9.5 ? -0.12 : -0.04; return o.shape ? o.shape(v, x, z, r, d) : v; }
     const ramp = THREE.MathUtils.smoothstep(d, flat, flat + 70);
     let h = (noise.fbm(x / o.hillScale, z / o.hillScale) - 0.35) * o.heightAmp;
     h = Math.max(h, -0.25 * o.heightAmp) * ramp;
     const m = THREE.MathUtils.smoothstep(r, maxR + 260, maxR + 1400);
     if (m > 0 && o.mountains) h += m * o.mountains * (0.35 + 0.65 * noise.ridge(x / 700, z / 700)) * (o.mountainMask ? o.mountainMask(Math.atan2(z - cz, x - cx)) : 1);
+    if (lift) h += lift(x, z);
     if (o.shape) h = o.shape(h, x, z, r, d);
     return h;
   };

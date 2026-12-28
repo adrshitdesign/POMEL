@@ -10,12 +10,15 @@ import { GAMES, SHOP, scoreText } from '../../data/catalog.js';
 import { CARS, loadSetup, carStats } from './cars.js';
 import { buildTrack, buildWorld, loadScenery, HW, CURB, N } from './world.js';
 import { loadCar, ghostOf } from './car.js';
+import { mountCockpit } from './cockpit.js';
+import { createRadio } from './radio.js';
 import { vehicle, driveStep, resetDrive } from './physics.js';
 import { createDriveAudio } from './audio.js';
 import { smokeFx, sparkFx, tailLights } from './fx.js';
 import { createPost } from './post.js';
 import { floraDispose } from './flora.js';
-import { trackOfWeek, nextChange, AMBIANCES, defiOfDay, TRACKS } from './tracks.js';
+import { trackOfWeek, nextChange, AMBIANCES, defiOfDay, ALL_TRACKS, trackById, climbOf, medalOf, medalTimes, MEDAL_NAMES } from './tracks.js';
+import { targetsHtml } from './circuits.js';
 let raceHudExtra = null;
 
 // Une course = un seul tour, coupé en 3 secteurs chronométrés (temps intermédiaires comparés au fantôme)
@@ -44,7 +47,7 @@ const ENGINE = {
   controls: '↑ ACCÉLÉRER · ↓ FREINER · ← → DIRIGER · ESPACE FREIN À MAIN (GLISSE PUIS RÉACCÉLÈRE : RELANCE) · R REPLACER · ENTRÉE RECOMMENCER · C CAMÉRA · M SON · P PAUSE · MANETTE : START POUR LANCER OU RECOMMENCER',
   rewardText: 'Plus ton chrono est bas, plus tu gagnes (environ 3,6 Pomels par seconde gagnée sur 2 minutes).',
   fmt: (score) => scoreText('drive', score),
-  overTitle: () => (lastResult ? `<b>${fmt(lastResult.time)}</b>${lastResult.best ? ' · record perso' : lastResult.delta != null ? ` · ${fmtD(lastResult.delta)}` : ''}` : 'Course <b>abandonnée</b>'),
+  overTitle: () => (lastResult ? `<b>${fmt(lastResult.time)}</b>${lastResult.best ? ' · record perso' : lastResult.delta != null ? ` · ${fmtD(lastResult.delta)}` : ''}${lastResult.medal ? ` · ${MEDAL_NAMES[lastResult.medal].toLowerCase()}` : ''}` : 'Course <b>abandonnée</b>'),
   garage: (host, ctx) => import('./garage.js').then((m) => m.mountGarage(host, ctx)),
 
   create(canvas, api) {
@@ -60,14 +63,15 @@ const ENGINE = {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(60, W / H, 0.1, 6000);
     const D = api.defi ? defiOfDay() : null;
-    const TRK = D ? D.track : trackOfWeek(), amb = AMBIANCES[TRK.amb];
+    const TRK = D ? D.track : api.libre || trackOfWeek(), amb = AMBIANCES[TRK.amb];
     GHOST_KEY = D ? `pomel-drive-defi-${D.key}-v4` : ghostKey(TRK.id);
     // les fantômes des défis passés ne servent plus
     if (D) try { Object.keys(localStorage).filter((k) => k.startsWith('pomel-drive-defi-') && k !== GHOST_KEY).forEach((k) => localStorage.removeItem(k)); } catch {}
     const track = buildTrack(TRK.ctrl, TRK.len);
-    const { P, T, NR } = track;
+    track.wet = !!TRK.wet;
+    const { P, T, NR, H: ALT, SL, KV, roadY } = track;
     // Signature de la forme du circuit : un fantôme enregistré sur un tracé qui a changé depuis est jeté
-    const SIG = `${N}:${Math.round(track.length)}:${Math.round(P[0].x)}:${Math.round(P[0].z)}:${Math.round(P[(N / 3) | 0].x)}:${Math.round(P[(N / 2) | 0].z)}`;
+    const SIG = `${N}:${Math.round(track.length)}:${Math.round(P[0].x)}:${Math.round(P[0].z)}:${Math.round(P[(N / 3) | 0].x)}:${Math.round(P[(N / 2) | 0].z)}${TRK.grip ? `:g${TRK.grip}` : ''}${track.alt ? `:a${TRK.ctrl.map((c) => c[2] || 0).join('.')}` : ''}`;
     const GDT = 0.05; // fantôme enregistré 20 fois par seconde (10 avant déc. 2026)
     const okGhost = (g) => {
       if (!g || !Array.isArray(g.f) || !g.f.length) return null;
@@ -133,6 +137,8 @@ const ENGINE = {
       .dh-fin.show { display: grid; animation: dhFade .4s ease both; }
       .dh-fin b { font: 800 clamp(30px, 6vw, 68px)/1 var(--font, sans-serif); letter-spacing: -.02em; font-style: italic; }
       .dh-fin .t { font: 700 clamp(22px, 3.4vw, 38px) var(--font, sans-serif); font-variant-numeric: tabular-nums; margin-top: 10px; }
+      .dh-fin .m { display: none; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; font: 700 15px var(--font, sans-serif); }
+      .dh-fin .m.on { display: flex; } .dh-fin .m small { font: 500 12px var(--mono, monospace); opacity: .75; }
       .dh-fin .s { font-size: 12px; letter-spacing: .16em; margin-top: 10px; }
       .dh-fin .s.good { color: #4fe08a; } .dh-fin .s.bad { color: #ff8a96; } .dh-fin .s.rec { color: #F5CF4A; }
       .dh-fs { position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .12); background: rgba(8, 10, 14, .62); color: #F4EFE6; pointer-events: auto; cursor: pointer; font-size: 16px; }
@@ -167,6 +173,13 @@ const ENGINE = {
       .dh-snd svg { width: 18px; height: 18px; } .dh-snd.off { color: #ff8a95; border-color: rgba(255, 124, 134, .45); }
       .dh.compact .dh-snd { top: 8px; right: 50px; }
       .dh.compact .dh-rs { right: 92px; }
+      /* autoradio : ♪ et morceau suivant à gauche des autres boutons (2e rangée en petit cadre), titre affiché quelques secondes */
+      .dh-snd.dh-radio { right: 144px; } .dh-snd.dh-next { right: 188px; } .dh-snd.dh-radio.on { color: #F5CF4A; border-color: rgba(245, 207, 74, .5); }
+      .dh.compact .dh-snd.dh-radio { top: 50px; right: 8px; } .dh.compact .dh-snd.dh-next { top: 50px; right: 50px; }
+      .dh.compact.touch :is(.dh-fs, .dh-snd) { width: 34px; height: 34px; right: 6px; } .dh.compact.touch .dh-snd { right: 43px; } .dh.compact.touch .dh-rs { right: 80px; }
+      .dh.compact.touch .dh-snd.dh-radio { top: 8px; right: 117px; } .dh.compact.touch .dh-next { display: none !important; } /* éteindre puis rallumer change de morceau */
+      .dh-now { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); max-width: 46%; padding: 6px 14px; border-radius: 999px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .35s; }
+      .dh-now.show { opacity: 1; } .dh.compact .dh-now { top: 92px; font-size: 11px; max-width: 70%; }
       @keyframes dhPop { 0% { transform: scale(1.9); opacity: 0; } 30% { transform: scale(1); opacity: 1; } 80% { opacity: 1; } 100% { transform: scale(.9); opacity: 0; } }
       @keyframes dhIn { from { opacity: 0; transform: translateX(-50%) skewX(-10deg) translateY(-10px); } }
       @keyframes dhFade { from { opacity: 0; } }
@@ -185,15 +198,18 @@ const ENGINE = {
       <div data-h="fin" class="dh-fin" role="status"></div>
       <button data-h="fs" class="dh-fs" title="Plein écran" aria-label="Plein écran">⤢</button>
       <button data-h="snd" class="dh-snd" title="Couper le son (M)" aria-label="Couper le son" aria-pressed="false"></button>
+      <button data-h="radio" class="dh-snd dh-radio" title="Autoradio (T)" aria-label="Autoradio" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></button>
+      <button data-h="next" class="dh-snd dh-next" title="Morceau suivant (N)" aria-label="Morceau suivant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l10 7-10 7zM19 5v14"/></svg></button>
+      <div data-h="now" class="dh-now dh-box" role="status"></div>
       <button data-h="rs" class="dh-fs dh-rs" title="Recommencer (Entrée · Start sur la manette)" aria-label="Recommencer la course">↻</button>
       <div data-h="loading" class="dh-load">CHARGEMENT DU CIRCUIT…</div>`;
     frame.appendChild(hud);
     // Essais en local uniquement (jamais en ligne) : choisir n'importe quel circuit
     raceHudExtra = null;
-    if (import.meta.env.DEV && !api.defi) {
+    if (import.meta.env.DEV && !api.defi && !api.libre) {
       const pick = document.createElement('select');
       pick.style.cssText = 'position:absolute;top:12px;left:50%;transform:translateX(-50%);pointer-events:auto;z-index:2;padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(8,10,14,.8);color:#F4EFE6;font:600 12px var(--mono, monospace)';
-      pick.innerHTML = TRACKS.map((t) => `<option value="${t.id}"${t.id === TRK.id ? ' selected' : ''}>Essai · ${t.name}</option>`).join('');
+      pick.innerHTML = ALL_TRACKS.map((t) => `<option value="${t.id}"${t.id === TRK.id ? ' selected' : ''}>Essai · ${t.name}</option>`).join('');
       pick.addEventListener('change', () => { globalThis.__driveTrack = pick.value; const h = location.hash; location.hash = '#/jouer'; setTimeout(() => (location.hash = h), 50); });
       pick.addEventListener('keydown', (e) => e.stopPropagation());
       hud.appendChild(pick);
@@ -284,7 +300,7 @@ const ENGINE = {
     let car = null, carStatsCur = null, VP = null, ghostMesh = null, carToken = 0;
     const keys = { gas: false, brake: false, left: false, right: false, hand: false };
     const st = { phase: 'idle', x: 0, z: 0, head: 0, vx: 0, vz: 0, vl: 0, yaw: 0, steer: 0, idx: 4, prog: 0, cps: new Set(), sec: [], t: 0, prevF: 0, count: 3.5, roll: 0, pitch: 0, along: 0, shake: 0, gear: 'N', frames: [], frameT: 0, ghost: readGhost(), orbit: 0, introT: 0 };
-    if (import.meta.env.DEV) { window.__drive = st; window.__driveDbg = { camera, scene, renderer, post, get car() { return car; } }; } // inspection (tests en local)
+    if (import.meta.env.DEV) { window.__drive = st; window.__driveDbg = { track, camera, scene, renderer, post, get car() { return car; } }; } // inspection (tests en local)
     // bandeau de message (secteurs, alertes) : kind = 'good' | 'bad' | 'warn'
     const flash = (text, s = 1.6, kind = '') => { const m = H$.msg; m.firstElementChild.textContent = text; m.className = 'dh-msg'; if (text) { void m.offsetWidth; m.classList.add('show'); if (kind) m.classList.add(kind); } msgT = s; };
     const sectorFlash = (k, t, d) => {
@@ -292,6 +308,13 @@ const ENGINE = {
       const bar = H$[`s${k - 1}`]; if (bar) bar.className = d == null ? 'on' : d < 0 ? 'good' : 'bad';
     };
     const INTRO = 3.2; // survol du circuit avant le compte à rebours (passable)
+    // Voiture posée sur la route : altitude, nez dans la pente, caisse qui suit quand elle est en travers
+    const sit = (o, i, x, z, head) => {
+      o.position.set(x, roadY(i, x, z), z); o.rotation.order = 'YXZ';
+      if (!track.alt) { o.rotation.set(0, head, 0); return; }
+      const c = Math.cos(head), sn = Math.sin(head), t = T[i];
+      o.rotation.set(-Math.atan(SL[i] * (t.x * sn + t.z * c)), head, Math.atan(SL[i] * (t.x * c - t.z * sn)));
+    };
     const place = (i) => { const e = st.erpm; resetDrive(st); Object.assign(st, { x: P[i].x, z: P[i].z, head: Math.atan2(T[i].x, T[i].z), vx: 0, vz: 0, vl: 0, yaw: 0, steer: 0, idx: i, erpm: e || 0 }); };
     place(4);
 
@@ -304,10 +327,12 @@ const ENGINE = {
     function skidMarks() {
       if (!(st.slip > 0.13) || st.phase === 'idle') { skidLast = null; return; }
       if (skidLast && Math.hypot(st.x - skidLast.x, st.z - skidLast.z) < 0.4) return;
-      skidLast = { x: st.x, z: st.z };
+      skidLast = { x: st.x, z: st.z }; skidO.rotation.order = 'YXZ';
+      const pit = -Math.atan(SL[st.idx] * (T[st.idx].x * st.vx + T[st.idx].z * st.vz) / Math.max(0.1, Math.hypot(st.vx, st.vz)));
       const c = carStatsCur || CARS[0], back = (c.length || 4.2) * 0.3, fx = Math.sin(st.head), fz = Math.cos(st.head), dir = Math.atan2(st.vx, st.vz);
       for (const sd of [0.75, -0.75]) {
-        skidO.position.set(st.x - fx * back + fz * sd, 0.035, st.z - fz * back - fx * sd); skidO.rotation.set(0, dir, 0); skidO.updateMatrix();
+        const sx = st.x - fx * back + fz * sd, sz = st.z - fz * back - fx * sd;
+        skidO.position.set(sx, 0.035 + roadY(st.idx, sx, sz), sz); skidO.rotation.set(pit, dir, 0); skidO.updateMatrix();
         skid.setMatrixAt(skidK, skidO.matrix); skidK = (skidK + 1) % SKID; skid.count = Math.max(skid.count, skidK || SKID);
       }
       skid.instanceMatrix.needsUpdate = true;
@@ -319,19 +344,19 @@ const ENGINE = {
     let tails = null;
     function effects(dt) {
       const c = carStatsCur || CARS[0], back = (c.length || 4.2) * 0.32, fx = Math.sin(st.head), fz = Math.cos(st.head);
-      const racing = st.phase === 'race' || st.phase === 'done';
+      const racing = st.phase === 'race' || st.phase === 'done', gy = roadY(st.idx, st.x, st.z);
       const spin = racing ? Math.min(1, (st.spin || 0) * 1.2) : 0; // patinage (départ arraché, propulsion)
       const s = Math.max(spin, racing ? Math.min(1, ((st.slip || 0) - 0.16) * 3) : 0);
       if (s > 0 && (st.smokeAcc = (st.smokeAcc || 0) + dt * 70 * s) >= 1) {
         for (; st.smokeAcc >= 1; st.smokeAcc--) for (const sd of [0.75, -0.75]) {
-          smoke.emit(st.x - fx * back + fz * sd + (Math.random() - 0.5) * 0.3, 0.25, st.z - fz * back - fx * sd + (Math.random() - 0.5) * 0.3,
+          smoke.emit(st.x - fx * back + fz * sd + (Math.random() - 0.5) * 0.3, gy + 0.25, st.z - fz * back - fx * sd + (Math.random() - 0.5) * 0.3,
             st.vx * 0.25 + (Math.random() - 0.5) * 1.5, 0.6 + Math.random() * 0.8, st.vz * 0.25 + (Math.random() - 0.5) * 1.5,
-            { life: 1.4 + Math.random() * 0.9, size: 0.9, grow: 3.4, alpha: 0.16 + 0.22 * s });
+            { floor: gy - 0.3, life: 1.4 + Math.random() * 0.9, size: 0.9, grow: 3.4, alpha: 0.16 + 0.22 * s });
         }
       }
       if (st.scrape > 0) {
         const n = st.scrape, k = Math.ceil(dt * 160 * Math.min(1, n));
-        for (let i = 0; i < k; i++) sparks.emit(st.scrapeX, 0.5 + Math.random() * 0.4, st.scrapeZ, st.vx * 0.6 + (Math.random() - 0.5) * 6, 1.5 + Math.random() * 3, st.vz * 0.6 + (Math.random() - 0.5) * 6, { life: 0.25 + Math.random() * 0.3, size: 0.14, grow: -0.1, alpha: 1 });
+        for (let i = 0; i < k; i++) sparks.emit(st.scrapeX, gy + 0.5 + Math.random() * 0.4, st.scrapeZ, st.vx * 0.6 + (Math.random() - 0.5) * 6, 1.5 + Math.random() * 3, st.vz * 0.6 + (Math.random() - 0.5) * 6, { floor: gy - 0.2, life: 0.25 + Math.random() * 0.3, size: 0.14, grow: -0.1, alpha: 1 });
         st.scrape = 0;
       }
       smoke.update(dt, 1.3, -0.15); sparks.update(dt, 2.5, 9.81);
@@ -349,14 +374,16 @@ const ENGINE = {
       const pid = garage ? garage.paint : setup.paint?.[cfg.id];
       const item = pid && (garage || owned.includes(pid)) ? SHOP.find((i) => i.id === pid) : null; // peinture achetée (sinon d'origine)
       const sig = `${cfg.id}|${item?.id || ''}`;
-      carStatsCur = carStats(cfg.id === setup.car ? setup : { car: cfg.id, tune: ZERO }); VP = vehicle(carStatsCur);
+      carStatsCur = carStats(cfg.id === setup.car ? setup : { car: cfg.id, tune: ZERO });
+      if (TRK.grip) carStatsCur = { ...carStatsCur, grip: carStatsCur.grip * TRK.grip }; // chaussée enneigée ou humide
+      VP = vehicle(carStatsCur);
       if (!force && car?.sig === sig) return;
       const token = ++carToken;
       const next = await loadCar(loader, cfg, BASE + cfg.file);
       if (disposed || token !== carToken) return;
       if (car) scene.remove(car.root);
       if (ghostMesh) { scene.remove(ghostMesh); ghostMesh = null; }
-      car = next; car.id = cfg.id; car.sig = sig;
+      car = next; car.id = cfg.id; car.sig = sig; mountCockpit(car, cfg, amb.night || amb.headlights);
       car.paints.forEach((m, k) => m.color.copy(item ? new THREE.Color(item.value) : car.defaultColors[k]));
       if (amb.headlights) { // phares : un seul projecteur, sans ombre (léger)
         const hl = new THREE.SpotLight(0xfff2d8, 60, 70, 0.5, 0.55, 1.2);
@@ -392,7 +419,7 @@ const ENGINE = {
 
     // ── Physique ──
     // Manette (Xbox, PlayStation…) : stick gauche pour diriger, gâchettes pour accélérer / freiner (dosables),
-    // A ou RB frein à main, Y replacer, X caméra. Prend la main dès qu'on la touche ; le clavier la reprend pareil.
+    // A ou RB frein à main, Y replacer, X caméra, croix haut autoradio, croix gauche / droite morceau. Prend la main dès qu'on la touche ; le clavier la reprend pareil.
     const padBtn = {};
     let padOn = false;
     function gamepad() {
@@ -404,6 +431,7 @@ const ENGINE = {
       const edge = (i, fn) => { const on = b(i) > 0.5; if (on && !padBtn[i]) fn(); padBtn[i] = on; };
       edge(3, () => { if (st.phase === 'race') { place(st.idx); flash('VOITURE REPLACÉE', 1); } });
       edge(2, () => (camMode = (camMode + 1) % 3));
+      if (st.phase === 'race' || st.phase === 'count') { edge(12, toggleRadio); edge(15, () => radio.next()); edge(14, () => radio.next(-1)); }
       if (thr > 0.05 || brk > 0.05 || steer || b(0) || b(5)) padOn = true;
       if (!padOn) return null;
       if (st.phase === 'intro' && (thr > 0.3 || b(0) > 0.5)) st.introT = 0;
@@ -418,7 +446,7 @@ const ENGINE = {
       const start = hit(9), back = hit(8), a = hit(0);
       if (garage) return;
       const lr = hit(14) || hit(15);
-      if (st.phase === 'idle' || (st.phase === 'done' && (st.doneT || 0) > 1)) { if (lr) setGhostMode(gMode === 'top' ? 'me' : 'top'); if (start || a) { padOn = true; api.restart?.(); } }
+      if (st.phase === 'idle' || (st.phase === 'done' && (st.doneT || 0) > 1)) { if (lr) cycleGhost(); if (start || a) { padOn = true; api.restart?.(); } }
       else if (start || back) restart();
     }
     const input = () => {
@@ -439,6 +467,8 @@ const ENGINE = {
       const V = VP || (VP = vehicle(carStatsCur || CARS[0]));
       // compte à rebours : l'accélérateur fait monter le régime à l'arrêt
       const env = { racing, curb: st.curb, rev: st.phase === 'count' ? !!(live?.gas || keys.gas) : st.phase === 'race' || st.phase === 'done' ? undefined : false };
+      // relief : le poids tire dans la pente ; en haut d'une bosse la voiture s'allège, dans un creux elle s'écrase
+      if (track.alt && st.phase !== 'count') { const k = st.idx, g = -9.81 * SL[k]; env.gx = g * T[k].x; env.gz = g * T[k].z; env.load = Math.max(0.55, Math.min(1.4, 1 + KV[k] * st.vl * st.vl / 9.81)); }
       driveStep(st, inp, V, dt / 2, env); driveStep(st, inp, V, dt / 2, env);
       const speed = Math.abs(st.vl);
       // Muret (déc. 2026) : le choc coûte d'autant plus cher qu'il est de face, frotter freine fort,
@@ -522,11 +552,14 @@ const ENGINE = {
       const time = st.t, prev = readGhost(), vs = st.ghost?.top ? st.ghost : null; // record perso (sur cet appareil) ; vs : fantôme du n°1
       const best = !prev || time < prev.time;
       if (best) { try { localStorage.setItem(GHOST_KEY, JSON.stringify({ time, car: car?.id, sec: st.sec, f: st.frames, dt: GDT, sig: SIG })); } catch {} }
-      lastResult = { time, best: best && !!prev, first: !prev, delta: prev ? time - prev.time : null, sec: st.sec.slice(), ghostSec: prev?.sec || null, ghostTime: prev?.time ?? null };
+      lastResult = { time, best: best && !!prev, first: !prev, delta: prev ? time - prev.time : null, sec: st.sec.slice(), ghostSec: prev?.sec || null, ghostTime: prev?.time ?? null, medal: medalOf(TRK.id, time) };
       // arrivée : ralenti, caméra qui tourne autour de la voiture, bandeau avec le temps
       const sub = !prev ? ['', 'PREMIER CHRONO · TON FANTÔME T’ATTEND'] : best ? ['rec', `NOUVEAU RECORD · ${fmtD(time - prev.time)}`] : ['bad', `RECORD ${fmt(prev.time)} · ${fmtD(time - prev.time)}`];
-      if (vs && !vs.me) sub[1] += ` · ${TOPW.toUpperCase()} ${fmtD(time - vs.time)}`;
-      H$.fin.innerHTML = `<div><b>ARRIVÉE</b><div class="t">${fmt(time)}</div><div class="s ${sub[0]}">${sub[1]}</div></div>`; H$.fin.className = 'dh-fin show';
+      if (vs && !vs.me) sub[1] += ` · ${esc(vs.name.toUpperCase())} ${fmtD(time - vs.time)}`;
+      // médaille du tour, et ce qu'il manque pour la suivante
+      const md = lastResult.medal, next = medalTimes(TRK.id).filter(([, t]) => time > t).pop();
+      const mdHtml = `<div class="m on">${md ? `<i class="medal ${md}"></i>${MEDAL_NAMES[md]}` : ''}${next ? `<small>${MEDAL_NAMES[next[0]].replace('Médaille ', '').replace('de ', '').replace('d’', '')} à ${fmtD(next[1] - time)} s</small>` : ''}</div>`;
+      H$.fin.innerHTML = `<div><b>ARRIVÉE</b><div class="t">${fmt(time)}</div><div class="s ${sub[0]}">${sub[1]}</div>${mdHtml}</div>`; H$.fin.className = 'dh-fin show';
       flash('', 0.01); H$.delta.style.display = 'none'; H$.center.className = 'dh-center'; H$.center.textContent = '';
       H$.s2.className = !prev ? 'on' : time < prev.time ? 'good' : 'bad';
       beep(880, 0.16); setTimeout(() => beep(1320, 0.4), 160);
@@ -535,22 +568,41 @@ const ENGINE = {
       api.score(score);
       const rid = st.rid; setTimeout(() => { if (!disposed && st.rid === rid) { H$.fin.className = 'dh-fin'; api.over(score); } }, 2700);
     }
-    // ── Fantôme : mon record (sur cet appareil) ou celui du n°1 (serveur) : de la semaine en course libre, du jour au défi ──
-    const GGAME = D ? 'drivedefi' : 'drive', TOPW = D ? 'N°1 du jour' : 'N°1';
+    // ── Fantôme : mon record (sur cet appareil), le n°1, le joueur juste devant moi, ou n'importe quel joueur ──
+    // (classement de la semaine en course libre, du jour au défi, du circuit à l'entraînement)
+    const GGAME = D ? 'drivedefi' : api.libre ? 'libre' : 'drive', TOPW = D ? 'N°1 du jour' : 'N°1';
     const GMODE = D ? 'pomel-drive-defi-ghost-mode' : 'pomel-drive-ghost-mode';
-    let gMode = (() => { try { return localStorage.getItem(GMODE) === 'top' ? 'top' : 'me'; } catch { return 'me'; } })();
-    let topInfo = null, extraEl = null, lastRun = null, ghostTok = 0;
-    const ghostModels = new Map();
+    let gMode = (() => { try { const m = localStorage.getItem(GMODE); return ['me', 'top', 'next'].includes(m) || /^p:/.test(m) ? m : 'me'; } catch { return 'me'; } })();
+    let gList = null, extraEl = null, lastRun = null, ghostTok = 0;
+    const ghostModels = new Map(), ghostRuns = new Map(); // tracés déjà reçus : « joueur:score »
+    const runKey = (g) => `${g.id}:${g.score}`;
+    // le joueur visé par un mode ; rien s'il n'a pas de tracé
+    function target(m = gMode) {
+      const L = gList || [], my = L.findIndex((g) => g.id === api.meId?.());
+      if (m === 'top') return L[0]?.has ? L[0] : null;
+      if (m === 'next') { for (let i = (my < 0 ? L.length : my) - 1; i >= 0; i--) if (L[i].has) return L[i]; return null; }
+      return m.startsWith('p:') ? L.find((g) => g.id === m.slice(2) && g.has) || null : null;
+    }
     async function loadTop() {
       if (!api.call) return;
-      try { topInfo = await api.call('drive_ghost_top', { track: TRK.id, game: GGAME }); } catch { topInfo = null; }
-      if (!disposed) renderExtra();
+      try { gList = await api.call('drive_ghost_list', { track: TRK.id, game: GGAME }) || []; } catch { gList = null; }
+      if (!disposed) { renderExtra(); fetchGhost(); }
+    }
+    // le tracé n'est demandé que pour le fantôme choisi ; s'il arrive avant le départ, il prend sa place
+    async function fetchGhost() {
+      const g = target();
+      if (!g || ghostRuns.has(runKey(g))) return;
+      const run = await api.call('drive_ghost_of', { user: g.id, track: TRK.id, game: GGAME }).catch(() => null);
+      if (!run?.f?.length || disposed) return;
+      ghostRuns.set(`${g.id}:${run.score}`, run);
+      if (['intro', 'count'].includes(st.phase) && target() === g) { st.ghost = pickGhost(); recText(); buildGhostMesh(); }
     }
     function pickGhost() {
-      const g = topInfo?.ghost;
-      if (gMode === 'top' && g?.f?.length && Math.hypot(g.f[0][0] - P[4].x, g.f[0][1] - P[4].z) < 8) return { time: (TIME_BASE - g.score) / 100, car: g.car, f: g.f, sec: null, top: true, name: topInfo.leader.pseudo, me: topInfo.leader.id === api.meId?.() };
+      const g = target(), run = g && ghostRuns.get(runKey(g));
+      if (run && Math.hypot(run.f[0][0] - P[4].x, run.f[0][1] - P[4].z) < 8) return { time: (TIME_BASE - run.score) / 100, car: run.car, f: run.f, sec: null, top: true, name: g.pseudo, me: g.id === api.meId?.() };
       return readGhost();
     }
+    const recText = () => { H$.rec.textContent = st.ghost?.top ? `FANTÔME ${st.ghost.me ? 'TOI' : st.ghost.name.toUpperCase()} ${fmt(st.ghost.time)}` : st.ghost ? `RECORD ${fmt(st.ghost.time)}` : 'PREMIER ESSAI'; };
     // fantôme translucide, avec la voiture du tour enregistré
     async function buildGhostMesh() {
       const tok = ++ghostTok;
@@ -566,16 +618,21 @@ const ENGINE = {
       ghostMesh = ghostOf(src); ghostMesh.visible = false; scene.add(ghostMesh);
     }
     function setGhostMode(m) {
-      if (m === 'top' && !topInfo?.ghost) return;
+      if (m !== 'me' && !target(m)) return;
       gMode = m; try { localStorage.setItem(GMODE, m); } catch {}
-      renderExtra();
+      renderExtra(); fetchGhost();
     }
+    // manette : flèches gauche / droite pour passer d'un fantôme à l'autre
+    function cycleGhost() { const M = ['me', 'top', 'next'].filter((m) => m === 'me' || target(m)); setGhostMode(M[(M.indexOf(gMode) + 1) % M.length]); }
     function renderExtra() {
       if (!extraEl) return;
-      const mine = readGhost(), L = topInfo?.leader, G = topInfo?.ghost, meTop = L && L.id === api.meId?.();
-      const topLbl = !L ? `${TOPW} : personne encore` : !G ? `${TOPW} ${esc(L.pseudo)} : pas encore de fantôme` : `${TOPW} · ${meTop ? 'toi' : esc(L.pseudo)} · ${fmt((TIME_BASE - G.score) / 100)}`;
-      const on = gMode === 'top' && G ? 'top' : 'me';
-      extraEl.innerHTML = `<span class="mono xsmall faint">FANTÔME</span><div class="pills"><button class="pill ${on === 'me' ? 'on' : ''}" data-g="me">Mon record${mine ? ` · ${fmt(mine.time)}` : ''}</button><button class="pill ${on === 'top' ? 'on' : ''}" data-g="top"${G ? '' : ' disabled'}>${topLbl}</button></div>`;
+      const mine = readGhost(), L = gList || [], me = api.meId?.(), top = target('top'), next = target('next'), on = target() ? gMode : 'me';
+      const lbl = (g) => `${g.id === me ? 'toi' : esc(g.pseudo)} · ${fmt((TIME_BASE - g.score) / 100)}`;
+      const topLbl = !L.length ? `${TOPW} : personne encore` : !top ? `${TOPW} ${esc(L[0].pseudo)} : pas encore de fantôme` : `${TOPW} · ${lbl(top)}`;
+      const others = L.filter((g) => g.has && g.id !== me);
+      extraEl.innerHTML = `<span class="mono xsmall faint">FANTÔME</span><div class="pills"><button class="pill ${on === 'me' ? 'on' : ''}" data-g="me">Mon record${mine ? ` · ${fmt(mine.time)}` : ''}</button><button class="pill ${on === 'top' ? 'on' : ''}" data-g="top" ${top ? '' : 'disabled style="opacity:.5"'}>${topLbl}</button>${next && next !== top ? `<button class="pill ${on === 'next' ? 'on' : ''}" data-g="next">Juste devant · ${lbl(next)}</button>` : ''}</div>
+        ${others.length > 1 ? `<select class="input ghost-pick" data-gsel aria-label="Choisir le fantôme d’un joueur"><option value="">Autre joueur…</option>${others.map((g) => `<option value="p:${esc(g.id)}" ${on === `p:${g.id}` ? 'selected' : ''}>${lbl(g)}</option>`).join('')}</select>` : ''}
+        <span class="drive-goals">${targetsHtml(TRK.id)}</span>`;
     }
 
     // Pilote automatique (tests) : vise un point plus loin et module sa vitesse selon le virage
@@ -596,36 +653,61 @@ const ENGINE = {
 
     // ── Caméra ──
     const camPos = new THREE.Vector3(), look = new THREE.Vector3();
+    const povQ = new THREE.Quaternion(), povE = new THREE.Euler(0, 0, 0, 'YXZ'), povL = new THREE.Quaternion(), pov = { on: false, yaw: 0, side: 0, fore: 0 };
+    // Vue conducteur : les yeux sont fixés à la voiture (elle penche, monte et plonge avec toi) ; la tête se tourne
+    // un peu vers la sortie du virage ou de la glisse, et bouge avec les accélérations.
+    function povCamera(dt, snap) {
+      const k = snap ? 1 : 1 - Math.exp(-dt * 5), cl = (v, m) => Math.max(-m, Math.min(m, v)), sp = Math.hypot(st.vx, st.vz);
+      let slide = st.vl > 3 ? Math.atan2(st.vx, st.vz) - st.head : 0; slide = Math.atan2(Math.sin(slide), Math.cos(slide));
+      pov.yaw += (cl(cl(slide, 0.7) * 0.55 + st.steer * 0.3, 0.42) - pov.yaw) * k;
+      pov.side += (cl(-st.yaw * sp * 0.0035, 0.045) - pov.side) * k; pov.fore += (cl(-(st.axF || 0) * 0.005, 0.05) - pov.fore) * k;
+      car.body.updateWorldMatrix(true, false); car.body.getWorldQuaternion(povQ);
+      const e = car.pov.eye, bump = (st.curb ? 0.006 : 0.0012) * Math.min(1, sp / 25) + (st.shake || 0) * 0.05;
+      camera.position.set(e.x + pov.side, e.y + (Math.random() - 0.5) * bump, e.z + pov.fore); car.body.localToWorld(camera.position);
+      camera.quaternion.copy(povQ).multiply(povL.setFromEuler(povE.set(-0.1, Math.PI + pov.yaw, 0)));
+      camera.fov = 60 + Math.min(6, sp * 0.1); camera.updateProjectionMatrix();
+      camPos.copy(camera.position); st.camYaw = st.head;
+      keyLight.position.set(0, e.y + 0.1, e.z - 0.25); car.body.localToWorld(keyLight.position);
+    }
     function updateCamera(dt, snap) {
-      const fx = Math.sin(st.head), fz = Math.cos(st.head);
+      const inside = camMode === 2 && !!car?.pov && !garage && !st.devCam && (st.phase === 'count' || st.phase === 'race');
+      if (inside !== pov.on) { pov.on = inside; pov.yaw = pov.side = pov.fore = 0; if (!garage) keyLight.intensity = inside ? (amb.night || amb.headlights ? 0.25 : 0.5) * car.pov.light : 0; }
+      car?.pov?.show(inside);
+      if (inside) povCamera(dt, snap); else outsideCamera(dt, snap);
+      sunLight.position.set(st.x + sun.x * 160, roadY(st.idx, st.x, st.z) + sun.y * 160, st.z + sun.z * 160);
+      sunLight.target.position.set(st.x, roadY(st.idx, st.x, st.z), st.z);
+    }
+    function outsideCamera(dt, snap) {
+      const fx = Math.sin(st.head), fz = Math.cos(st.head), gy = roadY(st.idx, st.x, st.z);
+      const slope = track.alt ? SL[st.idx] * (T[st.idx].x * fx + T[st.idx].z * fz) : 0; // pente devant la voiture
       if (import.meta.env.DEV && st.devCam) { // caméra libre pour les captures en local : [x, y, z, visée x, y, z]
         const [x, y, z, lx, ly, lz] = st.devCam; camera.position.set(x, y, z); camera.lookAt(lx, ly, lz); camera.fov = 55; camera.updateProjectionMatrix(); camPos.copy(camera.position);
       } else if (garage) {
         drag.t = Math.max(0, drag.t - dt);
         if (!drag.on && !drag.t) st.orbit += dt * 0.16;
         const R = (carStatsCur?.length || 4.4) * 1.05 + 3.4;
-        camera.position.set(st.x + Math.sin(st.orbit) * R, 1.35, st.z + Math.cos(st.orbit) * R);
-        camera.lookAt(st.x, 0.62, st.z); camera.fov = 34; camera.updateProjectionMatrix();
+        camera.position.set(st.x + Math.sin(st.orbit) * R, gy + 1.35, st.z + Math.cos(st.orbit) * R);
+        camera.lookAt(st.x, gy + 0.62, st.z); camera.fov = 34; camera.updateProjectionMatrix();
         camPos.copy(camera.position);
-        keyLight.position.set(st.x + Math.sin(st.orbit + 0.7) * 4, 4.2, st.z + Math.cos(st.orbit + 0.7) * 4);
+        keyLight.position.set(st.x + Math.sin(st.orbit + 0.7) * 4, gy + 4.2, st.z + Math.cos(st.orbit + 0.7) * 4);
       } else if (st.phase === 'intro') { // survol : de haut et devant, la caméra plonge derrière la voiture
         const k = 1 - Math.max(0, st.introT) / INTRO, e = k * k * (3 - 2 * k), i = (st.idx + 80) % N, j = st.idx;
-        const A = [P[i].x + NR[i].x * 30, 26, P[i].z + NR[i].z * 30], M = [P[j].x + NR[j].x * 16 + fx * 14, 7, P[j].z + NR[j].z * 16 + fz * 14], B = [st.x - fx * 6.6, 2.35, st.z - fz * 6.6];
+        const A = [P[i].x + NR[i].x * 30, Math.max(ALT[i], gy) + 26, P[i].z + NR[i].z * 30], M = [P[j].x + NR[j].x * 16 + fx * 14, gy + 7, P[j].z + NR[j].z * 16 + fz * 14], B = [st.x - fx * 6.6, gy + 2.35, st.z - fz * 6.6];
         const q = (a, m, b) => (1 - e) * (1 - e) * a + 2 * (1 - e) * e * m + e * e * b;
         camera.position.set(q(A[0], M[0], B[0]), q(A[1], M[1], B[1]), q(A[2], M[2], B[2]));
-        camera.lookAt(st.x + fx * 3 * e, 1 + (1 - e) * 0.5, st.z + fz * 3 * e); camera.fov = 50 + 8 * e; camera.updateProjectionMatrix();
+        camera.lookAt(st.x + fx * 3 * e, gy + 1 + (1 - e) * 0.5, st.z + fz * 3 * e); camera.fov = 50 + 8 * e; camera.updateProjectionMatrix();
         camPos.copy(camera.position); st.camYaw = st.head;
       } else if (st.phase === 'done' && (st.doneT || 0) < 2.7) { // arrivée : la caméra tourne autour de la voiture
         const a = st.head + 2.2 + (st.doneT || 0) * 0.55, R = 8;
-        camPos.lerp(new THREE.Vector3(st.x + Math.sin(a) * R, 1.9, st.z + Math.cos(a) * R), snap ? 1 : 1 - Math.exp(-dt * 5));
-        camera.position.copy(camPos); camera.lookAt(st.x, 0.8, st.z); camera.fov = 48; camera.updateProjectionMatrix();
+        camPos.lerp(new THREE.Vector3(st.x + Math.sin(a) * R, gy + 1.9, st.z + Math.cos(a) * R), snap ? 1 : 1 - Math.exp(-dt * 5));
+        camera.position.copy(camPos); camera.lookAt(st.x, gy + 0.8, st.z); camera.fov = 48; camera.updateProjectionMatrix();
       } else if (st.phase === 'idle') { // vitrine : la caméra tourne autour de la voiture
         st.orbit += dt * 0.25;
-        camera.position.set(st.x + Math.sin(st.orbit) * 7.5, 2.2, st.z + Math.cos(st.orbit) * 7.5);
-        camera.lookAt(st.x, 0.8, st.z); camera.fov = 45; camera.updateProjectionMatrix();
+        camera.position.set(st.x + Math.sin(st.orbit) * 7.5, gy + 2.2, st.z + Math.cos(st.orbit) * 7.5);
+        camera.lookAt(st.x, gy + 0.8, st.z); camera.fov = 45; camera.updateProjectionMatrix();
         camPos.copy(camera.position);
       } else {
-        const [back, up, ahead] = [[6.6, 2.35, 3], [4.8, 1.75, 3], [-0.3, 1.05, 12]][camMode];
+        const [back, up, ahead] = [[6.6, 2.35, 3], [4.8, 1.75, 3]][camMode] || [4.8, 1.75, 3]; // 3e vue : povCamera
         // Caméra poursuite : elle suit le cap avec un léger retard et glisse vers la trajectoire réelle
         // quand la voiture dérape (on voit l'angle de la glisse au lieu d'une caméra collée au capot).
         const sp = Math.hypot(st.vx, st.vz), velYaw = sp > 3 ? Math.atan2(st.vx, st.vz) : st.head;
@@ -633,18 +715,17 @@ const ENGINE = {
         const target = st.head + (st.vl > 0 ? Math.max(-0.5, Math.min(0.5, slideA)) * 0.55 : 0);
         if (snap || st.camYaw == null) st.camYaw = st.head;
         let dy = target - st.camYaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
-        st.camYaw += dy * (camMode === 2 ? 1 : 1 - Math.exp(-dt * 6));
-        const cfx = camMode === 2 ? fx : Math.sin(st.camYaw), cfz = camMode === 2 ? fz : Math.cos(st.camYaw);
-        const want = new THREE.Vector3(st.x - cfx * back, up, st.z - cfz * back);
-        if (snap) camPos.copy(want); else camPos.lerp(want, camMode === 2 ? 1 : 1 - Math.exp(-dt * 10));
+        st.camYaw += dy * (1 - Math.exp(-dt * 6));
+        const cfx = Math.sin(st.camYaw), cfz = Math.cos(st.camYaw);
+        const want = new THREE.Vector3(st.x - cfx * back, gy + up - slope * back * 0.5, // la caméra ne suit la pente qu'à moitié : on voit la côte se dresser et la descente plonger
+         st.z - cfz * back);
+        if (snap) camPos.copy(want); else camPos.lerp(want, 1 - Math.exp(-dt * 10));
         camera.position.copy(camPos);
         if (st.shake) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * st.shake * 0.25, (Math.random() - 0.5) * st.shake * 0.2, 0));
-        look.set(st.x + fx * ahead, camMode === 2 ? 1.0 : 1.1, st.z + fz * ahead);
+        look.set(st.x + fx * ahead, gy + slope * ahead * 0.6 + 1.1, st.z + fz * ahead);
         camera.lookAt(look);
         camera.fov = 58 + Math.min(14, Math.abs(st.vl) * 0.28); camera.updateProjectionMatrix();
       }
-      sunLight.position.set(st.x + sun.x * 160, sun.y * 160, st.z + sun.z * 160);
-      sunLight.target.position.set(st.x, 0, st.z);
     }
 
     // ── Son (audio.js : moteur cylindre par cylindre, pneus, route, vent) ──
@@ -654,7 +735,15 @@ const ENGINE = {
     const SND_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
     const SND_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>';
     const syncSnd = () => { const b = $h('snd'); if (!b) return; b.innerHTML = muted ? SND_OFF : SND_ON; b.classList.toggle('off', muted); b.setAttribute('aria-pressed', String(muted)); b.title = muted ? 'Remettre le son (M)' : 'Couper le son (M)'; b.setAttribute('aria-label', b.title); };
-    const audioStart = () => { if (!muted) sound.start(carStatsCur?.id || CARS[0].id); };
+    // Autoradio (radio.js) : allumé ou éteint, retenu sur cet appareil
+    let nowT = 0;
+    const radio = createRadio((t) => { const n = $h('now'); n.textContent = `♪ ${t}`; n.classList.add('show'); clearTimeout(nowT); nowT = setTimeout(() => n.classList.remove('show'), 4000); });
+    const syncRadio = () => { const b = $h('radio'); b.classList.toggle('on', radio.on); b.setAttribute('aria-pressed', String(radio.on)); $h('next').style.display = radio.on && radio.many ? '' : 'none'; if (!radio.on) $h('now').classList.remove('show'); };
+    const toggleRadio = () => { if (radio.toggle() && muted) setMuted(false); syncRadio(); };
+    syncRadio();
+    $h('radio').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); toggleRadio(); });
+    $h('next').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); radio.next(); });
+    const audioStart = () => { if (!muted) { sound.start(carStatsCur?.id || CARS[0].id); radio.wake(); } };
     function setMuted(m) {
       muted = m;
       try { localStorage.setItem('pomel-drive-mute', m ? '1' : '0'); } catch {}
@@ -675,7 +764,8 @@ const ENGINE = {
       st.shifted = 0;
       if (carStatsCur) sound.setCar(carStatsCur.id);
       const on = (st.phase === 'count' || st.phase === 'race' || st.phase === 'done') && !muted && !paused;
-      sound.update({ on, rpm: (st.erpm || 0) * 60 / (2 * Math.PI), rpmN: rn, load: st.load || 0, thr: st.thr || 0, boost: st.boost || 0, speed: st.vl || 0, slip: st.slip || 0, spin: st.spin || 0, curb: !!st.curb, hand: !!st.inp?.hand });
+      sound.update({ on, duck: radio.on && pov.on, rpm: (st.erpm || 0) * 60 / (2 * Math.PI), rpmN: rn, load: st.load || 0, thr: st.thr || 0, boost: st.boost || 0, speed: st.vl || 0, slip: st.slip || 0, spin: st.spin || 0, curb: !!st.curb, hand: !!st.inp?.hand });
+      radio.update((on || st.phase === 'intro') && !muted && !paused, pov.on); car?.pov?.radio(radio.on ? radio.title() : '', st.t);
     }
 
     // ── Boucle ──
@@ -692,11 +782,12 @@ const ENGINE = {
         let steps = 0;
         while (acc >= 1 / 120 && steps < 2400) { physics(1 / 120); race(1 / 120); acc -= 1 / 120; steps++; }
       }
-      car.root.position.set(st.x, 0, st.z); car.root.rotation.y = st.head;
+      sit(car.root, st.idx, st.x, st.z, st.head);
       car.body.rotation.set(st.pitch, 0, st.roll);
       skidMarks();
       if (!paused) { effects(dt); sceneryUpdate?.(dt); }
       for (const w of car.wheels) { w.spin.rotation.x = st.along / car.radius; if (w.front) w.steer.rotation.y = st.steer; }
+      car.pov?.update(st.steer, st.rpmN || 0, String(st.gear), Math.abs(st.vl) * 3.6, (st.erpm || 0) * 0.00955);
       if (ghostMesh) {
         // Fantôme lissé : on glisse entre deux images enregistrées (position et cap par le plus court chemin)
         const f = st.ghost.f, gdt = st.ghost.dt || 0.1, on = st.phase === 'race' || st.phase === 'done';
@@ -706,10 +797,10 @@ const ENGINE = {
         if (on && A) {
           let dh = B[2] - A[2]; dh = Math.atan2(Math.sin(dh), Math.cos(dh));
           const gx = A[0] + (B[0] - A[0]) * k, gz = A[1] + (B[1] - A[1]) * k;
-          ghostMesh.position.set(gx, 0, gz); ghostMesh.rotation.set(0, A[2] + dh * k, 0); // les 3 axes : la copie d'une voiture tournée de plus de 90° arrive avec x et z à 180° (fantôme en miroir)
+          sit(ghostMesh, (((4 + (A[3] || 0)) % N) + N) % N, gx, gz, A[2] + dh * k); // les 3 axes : la copie d'une voiture tournée de plus de 90° arrive avec x et z à 180° (fantôme en miroir)
           // tout près de toi il s'efface presque au lieu de clignoter
           const d = Math.hypot(gx - st.x, gz - st.z), mat = ghostMesh.userData.mat;
-          if (mat) mat.opacity = 0.28 * Math.min(1, Math.max(0.15, (d - 1.5) / 4));
+          if (mat) mat.opacity = 0.28 * Math.min(1, Math.max(pov.on ? 0 : 0.15, (d - (pov.on ? 4 : 1.5)) / 4)); // vue conducteur : pas de fantôme dans l'habitacle
         }
       }
       padMenu();
@@ -736,7 +827,7 @@ const ENGINE = {
       }
       if (st.phase === 'race' && (scoreT += dt) > 0.1) { scoreT = 0; api.score(Math.max(0, TIME_BASE - Math.round(st.t * 100))); }
       sky.update(dt, camera.position);
-      post.render(dt, Math.abs(st.vl) / ((carStatsCur || CARS[0]).top || 60));
+      post.render(dt, Math.abs(st.vl) / ((carStatsCur || CARS[0]).top || 60) * (pov.on ? 0.5 : 1)); // vue conducteur : moins de flou, le tableau de bord reste net
       // Qualité automatique : on allège si l'ordinateur peine
       // (on ignore les 2 premières mesures, faussées par le chargement, et il faut 2 mesures lentes de suite)
       if (document.hidden) { fpsN = 0; fpsT = 0; } else { fpsN++; fpsT += dt; }
@@ -752,6 +843,7 @@ const ENGINE = {
     };
     loop();
     updateCamera(0, true);
+    if (import.meta.env.DEV) window.__driveCam = (m) => { camMode = m; updateCamera(0, true); };
     if (import.meta.env.DEV) window.__drivePlace = (i) => { place(i); st.stun = 0; st.stuckT = 0; };
     if (import.meta.env.DEV) window.__driveSetStats = (o) => { carStatsCur = { ...(carStatsCur || CARS[0]), ...o }; return carStatsCur; };
     if (import.meta.env.DEV) window.__driveSim = (sec) => { for (let i = 0; i < sec * 120 && st.phase !== 'done'; i++) { physics(1 / 120); race(1 / 120); } return { phase: st.phase, t: st.t, sec: st.sec }; }; // tests : simule sans attendre l'affichage
@@ -761,9 +853,9 @@ const ENGINE = {
       buildGhostMesh();
       st.rid = (st.rid || 0) + 1;
       Object.assign(st, { phase: 'intro', introT: INTRO, count: 3.5, lastN: 0, cps: new Set(), sec: [], t: 0, prevF: 0, prog: 0, frames: [], frameT: 0, wrongT: 0, doneT: 0, stun: 0, stuckT: 0 });
-      H$.title.innerHTML = `<b>${TRK.name}</b><span>${AMBIANCES[TRK.amb].name.toUpperCase()} · ${(track.length / 1000).toFixed(2).replace('.', ',')} KM · 1 TOUR</span><small>${touch.on ? 'TOUCHE L’IMAGE' : 'UNE TOUCHE'} POUR PASSER</small>`;
+      H$.title.innerHTML = `<b>${TRK.name}</b><span>${AMBIANCES[TRK.amb].name.toUpperCase()} · ${(track.length / 1000).toFixed(2).replace('.', ',')} KM${track.alt ? ` · ▲ ${climbOf(TRK)} M` : ' · 1 TOUR'}</span><small>${touch.on ? 'TOUCHE L’IMAGE' : 'UNE TOUCHE'} POUR PASSER</small>`;
       H$.title.className = 'dh-title show'; H$.fin.className = 'dh-fin'; H$.center.className = 'dh-center'; H$.center.textContent = '';
-      H$.rec.textContent = st.ghost?.top ? `${TOPW.toUpperCase()} ${st.ghost.me ? 'TOI' : st.ghost.name.toUpperCase()} ${fmt(st.ghost.time)}` : st.ghost ? `RECORD ${fmt(st.ghost.time)}` : 'PREMIER ESSAI';
+      recText();
       for (let k = 0; k < 3; k++) H$[`s${k}`].className = '';
       if (garage) { garage = null; podium.visible = false; keyLight.intensity = 0; $h('fs').style.display = ''; viewOffset(); setupCar(false); }
       place(4); lastResult = null; skid.count = skidK = 0; showRaceHud(true); showTouch(); updateCamera(0, true);
@@ -778,22 +870,35 @@ const ENGINE = {
         if (!el) return;
         extraEl = el;
         el.addEventListener('click', (e) => { const b = e.target.closest('[data-g]'); if (b && !b.disabled) setGhostMode(b.dataset.g); });
+        el.addEventListener('change', (e) => { if (e.target.matches('[data-gsel]')) setGhostMode(e.target.value || 'me'); });
+        el.addEventListener('keydown', (e) => e.stopPropagation()); // Entrée dans la liste ne lance pas la course
         renderExtra(); loadTop();
       },
-      // score accepté par le serveur : si c'est le meilleur tour de la semaine, on envoie son tracé (fantôme du n°1)
+      // envoi du chrono : avec le circuit et la voiture, pour les records par circuit
+      async submit(act, { score, token, trace }) {
+        const car = lastRun?.car || CARS[0].id;
+        try { return await act('drive_submit', { mode: GGAME, track: TRK.id, car, score, token, trace }, { quiet: true }); }
+        catch (e) { // base pas encore à jour : la course compte quand même pour la semaine ou le défi
+          if (api.libre || !/could not find the function|schema cache/i.test(e?.message || '')) throw e;
+          return act('score_submit', { game: GGAME, score, token, trace });
+        }
+      },
+      // score accepté : on envoie le tracé s'il est le meilleur de la période (fantômes) ou un record du circuit
       afterScore(r, score) {
         if (!api.call || !lastRun || lastRun.score !== score) return;
         const run = lastRun; lastRun = null;
+        const frames = run.frames.filter((_, i) => i % 2); // 20 images/s ici, 10 au serveur
+        const jobs = [];
+        if (r?.track_record) jobs.push(api.call('drive_record_ghost', { track: run.track, score, frames }));
         // course libre : meilleur tour de la semaine (le serveur le dit) ; défi : record du jour sur cet appareil
-        if (D ? !run.best : r?.week_best !== score) { loadTop(); return; }
-        const { best: _b, ...send } = run;
-        api.call('drive_ghost_save', { ...send, frames: run.frames.filter((_, i) => i % 2), game: GGAME }) /* 20 images/s ici, 10 au serveur */.then(loadTop, () => {});
+        if (D ? run.best : !api.libre && r?.week_best === score) jobs.push(api.call('drive_ghost_save', { track: run.track, car: run.car, score, frames, game: GGAME }));
+        Promise.allSettled(jobs).then(loadTop);
       },
       // garage : sel = { car, paint } montre cette voiture sur le podium ; null referme la salle d'exposition
       showroom(sel) {
         const was = !!garage; garage = sel || null;
         if (garage && !was) { st.phase = 'idle'; hud.classList.remove('survol'); place(4); showRaceHud(false); st.orbit = 0.95; }
-        podium.visible = !!garage; podium.position.set(st.x, 0, st.z);
+        podium.visible = !!garage; podium.position.set(st.x, roadY(st.idx, st.x, st.z), st.z);
         keyLight.intensity = garage ? (amb.night || amb.headlights ? 22 : 6) : 0;
         if (raceHudExtra) raceHudExtra.style.display = garage ? 'none' : '';
         $h('fs').style.display = garage ? 'none' : '';
@@ -812,12 +917,14 @@ const ENGINE = {
         if (k === 'Enter' || k === 'NumpadEnter' || k === 'Backspace') { restart(); return; }
         if (k === 'KeyC') camMode = (camMode + 1) % 3;
         if (k === 'KeyM') setMuted(!muted);
+        if (k === 'KeyT' && !e.repeat) toggleRadio();
+        if (k === 'KeyN' && !e.repeat) radio.next();
         audioStart();
       },
       pause() { if (!paused) { paused = true; flash('PAUSE · P POUR REPRENDRE', 9999); } }, togglePause() { paused = !paused; flash(paused ? 'PAUSE' : '', paused ? 9999 : 0.01); },
       dispose() {
         disposed = true; cancelAnimationFrame(raf); ro.disconnect(); ro2.disconnect(); hud.remove();
-        sound.close();
+        sound.close(); radio.close(); clearTimeout(nowT);
         if (document.fullscreenElement === frame) document.exitFullscreen?.();
         scene.traverse((o) => { o.geometry?.dispose?.(); [].concat(o.material || []).forEach((m) => { Object.values(m).forEach((v) => v?.isTexture && v.dispose()); m.dispose?.(); }); });
         scene.environment?.dispose(); post.dispose(); floraDispose();
@@ -839,5 +946,15 @@ const DEFI = {
   garage: null,
   create: (canvas, api) => ENGINE.create(canvas, { ...api, defi: true }),
 };
-ENGINE.variant = (game) => (game === 'drivedefi' ? DEFI : ENGINE);
+// Entraînement (#/pomel-drive-libre/<circuit>) : n'importe quel circuit, dans les deux sens. Ni Pomels ni classement
+// de la semaine, mais le tour compte pour le record du circuit et les médailles.
+const libre = (t) => ({
+  ...ENGINE,
+  title: 'Drive · <b>entraînement</b>', kicker: `Entraînement · ${t.name}`, track: t,
+  intro: `<b>${t.name}</b> (${AMBIANCES[t.amb].name.toLowerCase()}). ${t.text}`,
+  rewardText: 'Entraînement : pas de Pomels et rien pour la semaine, mais tes records de circuit et tes médailles comptent.',
+  create: (canvas, api) => ENGINE.create(canvas, { ...api, libre: t }),
+});
+Object.defineProperty(ENGINE, 'track', { get: () => trackOfWeek() });
+ENGINE.variant = (game, mode, arg) => (mode === 'libre' ? libre(trackById(arg) || trackOfWeek()) : game === 'drivedefi' ? { ...DEFI, track: defiOfDay().track } : ENGINE);
 export default ENGINE;

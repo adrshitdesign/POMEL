@@ -854,3 +854,41 @@ html.game-fs-on, html.game-fs-on body { overflow: hidden; overscroll-behavior: n
   .today-row .tr-ico { width: 30px; height: 30px; }
 }
 @media (max-width: 760px) { .today-sec { order: -1; } }
+
+/* ── Pomel Drive : choix du circuit, médailles, fantôme (janv. 2027) ── */
+.medal { display: inline-block; flex: none; width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .35), inset 0 -4px 6px rgba(0, 0, 0, .25); }
+.medal.or { background: #F5CF4A; } .medal.argent { background: #C9D3DC; } .medal.bronze { background: #C98350; }
+.medal.none { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line-3); }
+.medal-goals { display: inline-flex; align-items: center; gap: 12px; font: 600 12px var(--mono); font-variant-numeric: tabular-nums; }
+.medal-goals > span { display: inline-flex; align-items: center; gap: 5px; }
+.drive-goals { flex-basis: 100%; display: flex; justify-content: center; }
+.ghost-pick { width: auto; max-width: 220px; height: 38px; padding: 0 12px; font-size: 13px; }
+.circuits { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.circuit { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 8px 8px 12px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); color: var(--text); text-decoration: none; transition: border-color .2s, transform .2s var(--ease); }
+.circuit:hover { border-color: var(--line-3); transform: translateY(-2px); }
+.circuit.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.circuit > span:not(.c-map) { padding: 0 4px; }
+.c-map { position: relative; display: block; border-radius: 12px; overflow: hidden; background: #2b3a35; }
+.c-map svg { display: block; width: 100%; height: auto; }
+.c-map .tk-b { fill: none; stroke: rgba(0, 0, 0, .35); stroke-width: 7; stroke-linejoin: round; }
+.c-map .tk { fill: none; stroke: #F4EFE6; stroke-width: 3.6; stroke-linejoin: round; }
+.c-map .tk-go { fill: #0D1712; stroke: #F5CF4A; stroke-width: 1.6; paint-order: stroke; }
+.c-map.amb-couchant { background: linear-gradient(#7a4a63, #c8744a); } .c-map.amb-matin { background: linear-gradient(#54809f, #7f9f9c); }
+.c-map.amb-heureBleue { background: linear-gradient(#27345f, #51588c); } .c-map.amb-nuit { background: linear-gradient(#0c1130, #3a1c4c); }
+.c-map.amb-brume { background: linear-gradient(#59636a, #79827f); } .c-map.amb-zenith { background: linear-gradient(#4683a6, #bb8547); }
+.c-week { position: absolute; left: 6px; top: 6px; padding: 2px 7px; border-radius: 999px; background: var(--zest); color: #0D1712; font: 700 10px var(--font); }
+.c-name { display: flex; align-items: center; gap: 7px; font-size: 14px; line-height: 1.2; }
+.c-name b { min-width: 0; }
+.c-sub, .c-rec { font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.c-rec { margin-top: auto; font-variant-numeric: tabular-nums; } .c-rec b { color: var(--text); }
+@media (max-width: 1100px) { .circuits { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  .circuits { display: flex; overflow-x: auto; scroll-snap-type: x proximity; margin: 14px calc(var(--gutter) * -1) 0; padding: 2px var(--gutter) 6px; scrollbar-width: none; }
+  .circuits::-webkit-scrollbar { display: none; }
+  .circuit { flex: 0 0 150px; scroll-snap-align: center; }
+  .game-modes .pill { padding: 0 11px; letter-spacing: .02em; }
+  .game-stage:not(.fs) .drive-goals, .game-stage:not(.fs) .ghost-pick { display: none; }
+  .game-stage.wide:not(.fs) .game-overlay .icon-tile { display: none; }
+  .game-stage.wide:not(.fs) .game-overlay p { flex: none; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}
+@media (prefers-reduced-motion: reduce) { .circuit { transition: none; } .circuit:hover { transform: none; } }

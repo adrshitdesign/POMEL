@@ -53,6 +53,7 @@ const GRADE = {
   matin: { bloom: 0.3, threshold: 1.8, contrast: 1.05, saturation: 1.06, lift: [0.01, 0.018, 0.03], gain: [1.0, 1.0, 0.99], vignette: 0.28 },
   heureBleue: { bloom: 0.62, threshold: 1.0, contrast: 1.08, saturation: 1.1, lift: [0.01, 0.02, 0.05], gain: [0.98, 0.99, 1.05], vignette: 0.38 },
   nuit: { bloom: 0.85, threshold: 0.8, contrast: 1.1, saturation: 1.15, lift: [0.015, 0.01, 0.045], gain: [1.0, 0.98, 1.06], vignette: 0.42 },
+  zenith: { bloom: 0.26, threshold: 1.9, contrast: 1.07, saturation: 1.1, lift: [0.022, 0.014, 0.012], gain: [1.03, 1.0, 0.95], vignette: 0.26 },
   brume: { bloom: 0.3, threshold: 1.5, contrast: 1.02, saturation: 0.94, lift: [0.03, 0.032, 0.035], gain: [0.99, 1.0, 1.0], vignette: 0.3 },
 };
 
