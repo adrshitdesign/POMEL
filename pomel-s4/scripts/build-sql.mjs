@@ -4,13 +4,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { SHOP, GROUP_SHOP, ROULETTE_PRIZES, GAMES } from '../src/data/catalog.js';
 import { STATIONS, EDGES, TEAMS, INCIDENTS, LINES } from '../src/data/network.js';
 import { ALL_TRACKS } from '../src/games/drive/tracks.js';
+import { ECONOMY as TCG } from '../src/games/tcg/collection.js';
 import { FEATURES, COLLECTIVE_EXCLUDED } from '../src/data/roadmap.js';
 
+const TCG_CARDS = JSON.parse(readFileSync(new URL('../src/games/tcg/cards.json', import.meta.url), 'utf8'));
 const q = (v) => (v == null ? 'null' : typeof v === 'number' ? String(v) : `'${String(v).replace(/'/g, "''")}'`);
 const j = (v) => `'${JSON.stringify(v).replace(/'/g, "''")}'::jsonb`;
 
 let data = `-- ═══ Données du catalogue (générées par scripts/build-sql.mjs) ═══
-truncate catalog, group_catalog, roulette_prizes, games, drive_tracks, stations, edges, teams, incidents, features;
+truncate catalog, group_catalog, roulette_prizes, games, drive_tracks, tcg_cards, stations, edges, teams, incidents, features;
 insert into catalog (id, type, name, price, hidden, bp, req, req_game, req_score, until) values
 ${SHOP.map((i) => `  (${q(i.id)}, ${q(i.type)}, ${q(i.name)}, ${i.price}, ${!!i.hidden}, ${i.bp ?? 'null'}, ${q(i.req || null)}, ${q(i.reqGame || null)}, ${i.reqScore ?? 'null'}, ${i.until ? q(i.until) + '::date' : 'null'})`).join(',\n')};
 insert into group_catalog (id, cat, name, price) values
@@ -21,6 +23,8 @@ insert into games (id, name, unit, per_point, cap, time_base, max_score, feature
 ${Object.entries(GAMES).map(([k, g]) => `  (${q(k)}, ${q(g.name)}, ${q(g.unit)}, ${g.perPoint}, ${g.cap}, ${g.timeBase ?? 'null'}, ${g.max ?? 'null'}, ${q(g.feature || null)})`).join(',\n')};
 insert into drive_tracks (id, name) values
 ${ALL_TRACKS.map((t) => `  (${q(t.id)}, ${q(t.name)})`).join(',\n')};
+insert into tcg_cards (id, rarity, faction, kind, hors, shred, craft) values
+${TCG_CARDS.map((c) => `  (${q(c.id)}, ${q(c.rarete)}, ${q(c.faction)}, ${q(c.type)}, ${!!c.horsBooster}, ${TCG.shred[c.rarete]}, ${TCG.craft[c.rarete]})`).join(',\n')};
 insert into stations (id, name, lines, hub, terminus) values
 ${STATIONS.map((s) => `  (${q(s.id)}, ${q(s.name)}, array[${s.lines.map(q).join(',')}], ${!!s.hub}, ${!!s.terminus})`).join(',\n')};
 insert into edges (a, b, line) values

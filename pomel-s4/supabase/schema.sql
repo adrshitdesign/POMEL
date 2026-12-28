@@ -269,8 +269,16 @@ exception when others then null; end $$;
 -- Chat : dernier passage sur le chat, pour la pastille des messages non lus
 alter table profiles add column if not exists chat_seen timestamptz;
 
+-- TCG Pomel : catalogue des cartes, collection de chaque joueur (state = même forme que newState() dans collection.js), journal des boosters
+create table if not exists tcg_cards (id text primary key, rarity text not null, faction text not null, kind text not null, hors boolean not null default false, shred int not null, craft int not null);
+create table if not exists tcg_state (user_id uuid primary key references profiles(id) on delete cascade, state jsonb not null, duel_at timestamptz, updated_at timestamptz not null default now());
+create table if not exists tcg_openings (id bigint generated always as identity primary key, user_id uuid not null references profiles(id) on delete cascade, kind text not null, price int not null, cards jsonb not null, at timestamptz not null default now());
+alter table tcg_cards enable row level security;
+alter table tcg_state enable row level security;
+alter table tcg_openings enable row level security;
+
 -- ═══ Données du catalogue (générées par scripts/build-sql.mjs) ═══
-truncate catalog, group_catalog, roulette_prizes, games, drive_tracks, stations, edges, teams, incidents, features;
+truncate catalog, group_catalog, roulette_prizes, games, drive_tracks, tcg_cards, stations, edges, teams, incidents, features;
 insert into catalog (id, type, name, price, hidden, bp, req, req_game, req_score, until) values
   ('t_rerc', 'title', 'Usager du RER C', 2000, false, null, null, null, null, null),
   ('t_pepin', 'title', 'Petit pépin', 2000, false, null, null, null, null, null),
@@ -531,6 +539,146 @@ insert into drive_tracks (id, name) values
   ('dockinv', 'Dock 13 (inversé)'),
   ('cimesinv', 'Station des Cimes (inversé)'),
   ('vignesinv', 'Clos des Vignes (inversé)');
+insert into tcg_cards (id, rarity, faction, kind, hors, shred, craft) values
+  ('l-operateur-production', 'Commune', 'Prod', 'Personnage', false, 1, 5),
+  ('la-file-d-attente-pomdoc', 'Commune', 'Prod', 'Tâche', false, 1, 5),
+  ('la-table-des-matieres-qui-saute', 'Commune', 'Prod', 'Événement', false, 1, 5),
+  ('le-fichier-corrompu', 'Commune', 'Prod', 'Événement', false, 1, 5),
+  ('le-pot-de-depart', 'Commune', 'Prod', 'Événement', false, 1, 5),
+  ('operateur-debutant', 'Commune', 'Prod', 'Personnage', false, 1, 5),
+  ('la-periode-d-essai', 'Peu commune', 'Prod', 'Personnage', false, 2, 10),
+  ('le-pic-de-charge', 'Peu commune', 'Prod', 'Événement', false, 2, 10),
+  ('l-ancien-de-la-prod', 'Rare', 'Prod', 'Personnage', false, 5, 20),
+  ('le-chef-d-equipe-prod', 'Rare', 'Prod', 'Personnage', false, 5, 20),
+  ('le-doc-bollore-a-caler', 'Rare', 'Prod', 'Tâche', false, 5, 20),
+  ('le-relecteur-de-nuit', 'Rare', 'Prod', 'Personnage', false, 5, 20),
+  ('le-burn-out-silencieux', 'Épique', 'Prod', 'Événement', false, 20, 80),
+  ('le-depot-de-8-h', 'Épique', 'Prod', 'Événement', false, 20, 80),
+  ('l-expert-pomdoc', 'Légendaire', 'Prod', 'Personnage', false, 75, 300),
+  ('le-developpeur', 'Commune', 'SSI/Dev', 'Personnage', false, 1, 5),
+  ('le-redemarrage', 'Commune', 'SSI/Dev', 'Événement', false, 1, 5),
+  ('le-stagiaire', 'Commune', 'SSI/Dev', 'Personnage', false, 1, 5),
+  ('ticket-freshdesk', 'Commune', 'SSI/Dev', 'Tâche', false, 1, 5),
+  ('ticket-plus-de-souris', 'Commune', 'SSI/Dev', 'Tâche', false, 1, 5),
+  ('ticket-ecran-noir', 'Commune', 'SSI/Dev', 'Tâche', false, 1, 5),
+  ('la-mise-a-jour-forcee', 'Peu commune', 'SSI/Dev', 'Événement', false, 2, 10),
+  ('le-mot-de-passe-expire', 'Peu commune', 'SSI/Dev', 'Événement', false, 2, 10),
+  ('le-lead-dev', 'Rare', 'SSI/Dev', 'Personnage', false, 5, 20),
+  ('le-ticket-resolu-mais-pas-vraiment', 'Rare', 'SSI/Dev', 'Événement', false, 5, 20),
+  ('le-vpn-qui-saute', 'Rare', 'SSI/Dev', 'Piège', false, 5, 20),
+  ('les-bruits-de-mickey', 'Rare', 'SSI/Dev', 'Personnage', false, 5, 20),
+  ('interdiction-du-six-seven', 'Épique', 'SSI/Dev', 'Événement', false, 20, 80),
+  ('l-admin-reseau', 'Épique', 'SSI/Dev', 'Personnage', false, 20, 80),
+  ('le-dev-qui-pousse-en-prod-le-vendredi', 'Légendaire', 'SSI/Dev', 'Personnage', false, 75, 300),
+  ('la-reunion-de-lancement-du-lancement', 'Commune', 'Projet', 'Événement', false, 1, 5),
+  ('le-chef-de-projet', 'Commune', 'Projet', 'Personnage', false, 1, 5),
+  ('le-kick-off', 'Commune', 'Projet', 'Événement', false, 1, 5),
+  ('le-point-d-avancement', 'Commune', 'Projet', 'Événement', false, 1, 5),
+  ('le-tunnel-prioritaire', 'Commune', 'Projet', 'Tâche', false, 1, 5),
+  ('tunnel', 'Commune', 'Projet', 'Tâche', false, 1, 5),
+  ('la-deadline', 'Peu commune', 'Projet', 'Événement', false, 2, 10),
+  ('le-diagramme-de-gantt', 'Rare', 'Projet', 'Objet', false, 5, 20),
+  ('le-planning-qui-glisse', 'Rare', 'Projet', 'Événement', false, 5, 20),
+  ('le-retroplanning', 'Rare', 'Projet', 'Événement', false, 5, 20),
+  ('le-chef-de-projet-international', 'Épique', 'Projet', 'Personnage', false, 20, 80),
+  ('le-manager-de-17h58', 'Épique', 'Projet', 'Personnage', false, 20, 80),
+  ('le-comite-de-pilotage', 'Légendaire', 'Projet', 'Personnage', false, 75, 300),
+  ('le-badge-oublie', 'Commune', 'Conformité', 'Événement', false, 1, 5),
+  ('le-charge-de-conformite', 'Commune', 'Conformité', 'Personnage', false, 1, 5),
+  ('le-controle-surprise', 'Commune', 'Conformité', 'Piège', false, 1, 5),
+  ('le-formulaire-en-3-exemplaires', 'Commune', 'Conformité', 'Tâche', false, 1, 5),
+  ('surcharge-de-travail', 'Commune', 'Conformité', 'Événement', false, 1, 5),
+  ('l-anciennete-d-un-an', 'Peu commune', 'Conformité', 'Objet', false, 2, 10),
+  ('la-charte-informatique', 'Peu commune', 'Conformité', 'Objet', false, 2, 10),
+  ('la-direction-qui-tombe-dessus', 'Peu commune', 'Conformité', 'Événement', false, 2, 10),
+  ('la-note-de-service', 'Peu commune', 'Conformité', 'Événement', false, 2, 10),
+  ('la-proposition-de-rc', 'Peu commune', 'Conformité', 'Événement', false, 2, 10),
+  ('le-controleur-en-vadrouille', 'Peu commune', 'Conformité', 'Personnage', false, 2, 10),
+  ('le-jour-de-carence', 'Peu commune', 'Conformité', 'Événement', false, 2, 10),
+  ('l-entretien-de-la-rc', 'Rare', 'Conformité', 'Événement', false, 5, 20),
+  ('le-pointage', 'Rare', 'Conformité', 'Lieu', false, 5, 20),
+  ('le-responsable-conformite', 'Rare', 'Conformité', 'Personnage', false, 5, 20),
+  ('le-tt-cache', 'Rare', 'Conformité', 'Piège', false, 5, 20),
+  ('l-audit', 'Épique', 'Conformité', 'Événement', false, 20, 80),
+  ('la-rc-rupture-conventionnelle', 'Épique', 'Conformité', 'Événement', false, 20, 80),
+  ('le-reglement-interieur', 'Légendaire', 'Conformité', 'Lieu', false, 75, 300),
+  ('la-coquille', 'Commune', 'Créa', 'Événement', false, 1, 5),
+  ('le-bat-final-v14', 'Commune', 'Créa', 'Personnage', false, 1, 5),
+  ('le-fond-perdu', 'Commune', 'Créa', 'Objet', false, 1, 5),
+  ('le-graphiste', 'Commune', 'Créa', 'Personnage', false, 1, 5),
+  ('le-calque-47', 'Peu commune', 'Créa', 'Personnage', false, 2, 10),
+  ('le-client-qui-veut-le-logo-plus-grand', 'Peu commune', 'Créa', 'Personnage', false, 2, 10),
+  ('le-reperage-parfait', 'Peu commune', 'Créa', 'Événement', false, 2, 10),
+  ('la-retouche-miracle', 'Rare', 'Créa', 'Événement', false, 5, 20),
+  ('le-chasseur-de-coquilles', 'Rare', 'Créa', 'Personnage', false, 5, 20),
+  ('le-directeur-artistique', 'Rare', 'Créa', 'Personnage', false, 5, 20),
+  ('le-pantone-introuvable', 'Rare', 'Créa', 'Événement', false, 5, 20),
+  ('imprime-en-quadri', 'Épique', 'Créa', 'Lieu', false, 20, 80),
+  ('le-feedback-de-17h', 'Épique', 'Créa', 'Événement', false, 20, 80),
+  ('le-valideur-absent', 'Légendaire', 'Créa', 'Personnage', false, 75, 300),
+  ('le-badge-de-competence', 'Commune', 'Formation', 'Objet', false, 1, 5),
+  ('le-nouvel-arrivant', 'Commune', 'Formation', 'Personnage', false, 1, 5),
+  ('le-support-de-120-slides', 'Commune', 'Formation', 'Objet', false, 1, 5),
+  ('le-webinaire', 'Commune', 'Formation', 'Événement', false, 1, 5),
+  ('l-attestation-de-formation', 'Peu commune', 'Formation', 'Objet', false, 2, 10),
+  ('le-formateur-patient', 'Peu commune', 'Formation', 'Personnage', false, 2, 10),
+  ('le-quiz-de-fin-de-session', 'Peu commune', 'Formation', 'Événement', false, 2, 10),
+  ('la-formation-obligatoire', 'Rare', 'Formation', 'Événement', false, 5, 20),
+  ('le-mentor', 'Rare', 'Formation', 'Personnage', false, 5, 20),
+  ('le-tuto-obsolete', 'Rare', 'Formation', 'Piège', false, 5, 20),
+  ('le-seminaire-de-cohesion', 'Épique', 'Formation', 'Événement', false, 20, 80),
+  ('le-plan-de-developpement-des-competences', 'Légendaire', 'Formation', 'Objet', false, 75, 300),
+  ('l-alternante-rse', 'Commune', 'RSE', 'Personnage', false, 1, 5),
+  ('la-gourde-reutilisable', 'Commune', 'RSE', 'Objet', false, 1, 5),
+  ('la-demission-de-l-alternante', 'Peu commune', 'RSE', 'Événement', false, 2, 10),
+  ('le-bilan-carbone', 'Peu commune', 'RSE', 'Événement', false, 2, 10),
+  ('le-rapport-rse', 'Peu commune', 'RSE', 'Événement', false, 2, 10),
+  ('le-service-rse', 'Rare', 'RSE', 'Personnage', false, 5, 20),
+  ('la-responsable-rse-service-a-elle-seule', 'Légendaire', 'RSE', 'Personnage', false, 75, 300),
+  ('l-arrivee-de-9-h-30', 'Commune', 'Légendes', 'Événement', false, 1, 5),
+  ('l-odeur-de-moquette', 'Commune', 'Légendes', 'Tâche', false, 1, 5),
+  ('la-canette-de-kongstrong', 'Commune', 'Légendes', 'Objet', false, 1, 5),
+  ('la-pause-clope-en-bas', 'Commune', 'Légendes', 'Événement', false, 1, 5),
+  ('la-reunion-inutile', 'Commune', 'Légendes', 'Événement', false, 1, 5),
+  ('le-bowl-du-cote-fresh', 'Commune', 'Légendes', 'Événement', false, 1, 5),
+  ('le-cafe-renverse', 'Commune', 'Légendes', 'Événement', false, 1, 5),
+  ('le-mug-a-son-nom', 'Commune', 'Légendes', 'Objet', false, 1, 5),
+  ('le-plat-du-monop', 'Commune', 'Légendes', 'Événement', false, 1, 5),
+  ('le-retour-de-14-h', 'Commune', 'Légendes', 'Événement', false, 1, 5),
+  ('le-secret-santa-a-10', 'Commune', 'Légendes', 'Objet', false, 1, 5),
+  ('rer-c-voyageur-impacte', 'Commune', 'Légendes', 'Événement', false, 1, 5),
+  ('salle-latte', 'Commune', 'Légendes', 'Lieu', false, 1, 5),
+  ('l-heure-de-delegation', 'Peu commune', 'Légendes', 'Objet', false, 2, 10),
+  ('la-pause-de-12-h-30', 'Peu commune', 'Légendes', 'Lieu', false, 2, 10),
+  ('la-promo-du-mardi', 'Peu commune', 'Légendes', 'Événement', false, 2, 10),
+  ('la-puff', 'Peu commune', 'Légendes', 'Objet', false, 2, 10),
+  ('la-terrasse-interdite', 'Peu commune', 'Légendes', 'Lieu', false, 2, 10),
+  ('le-chien-de-la-voisine', 'Peu commune', 'Légendes', 'Personnage', false, 2, 10),
+  ('le-frigo-commun', 'Peu commune', 'Légendes', 'Lieu', false, 2, 10),
+  ('le-protocole-preelectoral', 'Peu commune', 'Légendes', 'Lieu', false, 2, 10),
+  ('le-periple-jusqu-au-lidl', 'Peu commune', 'Légendes', 'Événement', false, 2, 10),
+  ('salle-expresso', 'Peu commune', 'Légendes', 'Lieu', false, 2, 10),
+  ('train-supprime', 'Peu commune', 'Légendes', 'Événement', false, 2, 10),
+  ('la-chaussette-parlante', 'Rare', 'Légendes', 'Personnage', false, 5, 20),
+  ('la-journee-courte', 'Rare', 'Légendes', 'Événement', false, 5, 20),
+  ('la-machine-a-cafe', 'Rare', 'Légendes', 'Lieu', false, 5, 20),
+  ('la-voisine-de-la-terrasse', 'Rare', 'Légendes', 'Personnage', false, 5, 20),
+  ('le-gnome-des-moquettes', 'Rare', 'Légendes', 'Personnage', false, 5, 20),
+  ('le-teambuilding-dans-les-rues-de-versailles', 'Rare', 'Légendes', 'Événement', false, 5, 20),
+  ('le-teletravailleur-fantome', 'Rare', 'Légendes', 'Personnage', false, 5, 20),
+  ('les-elections-du-cse', 'Rare', 'Légendes', 'Événement', false, 5, 20),
+  ('olivier-de-la-cgt', 'Rare', 'Légendes', 'Personnage', false, 5, 20),
+  ('repondre-a-tous', 'Rare', 'Légendes', 'Événement', false, 5, 20),
+  ('salle-cappuccino', 'Rare', 'Légendes', 'Lieu', false, 5, 20),
+  ('l-imprimante-maudite', 'Épique', 'Légendes', 'Lieu', false, 20, 80),
+  ('la-danse-de-la-secte', 'Épique', 'Légendes', 'Événement', false, 20, 80),
+  ('le-repas-de-noel', 'Épique', 'Légendes', 'Événement', false, 20, 80),
+  ('terminus-versailles-chateau', 'Épique', 'Légendes', 'Lieu', false, 20, 80),
+  ('le-criminel-des-wc', 'Légendaire', 'Légendes', 'Personnage', false, 75, 300),
+  ('le-pomelo-d-or', 'Légendaire', 'Légendes', 'Objet', false, 75, 300),
+  ('le-vendredi-apres-midi', 'Légendaire', 'Légendes', 'Événement', false, 75, 300),
+  ('mapysse', 'Légendaire', 'Légendes', 'Personnage', false, 75, 300),
+  ('operateur-forme', 'Commune', 'Prod', 'Personnage', true, 1, 5);
 insert into stations (id, name, lines, hub, terminus) values
   ('VCH', 'Versailles-Chantiers', array['C','N','U','V'], true, false),
   ('VRG', 'Versailles-Château', array['C'], true, false),
@@ -623,7 +771,8 @@ insert into features (id, name, day, goal, ord, after) values
   ('marche_noir', 'Marché Noir', 25, 2750000, 10, null),
   ('verger', 'Le Verger', 26, 2850000, 11, null),
   ('pokepom_r3', 'PokePom : la Grande Ceinture', 27, 3000000, 12, 'pokepom'),
-  ('legendaires', 'PokePom : les légendaires', 28, 3100000, 13, 'pokepom_r3');
+  ('legendaires', 'PokePom : les légendaires', 28, 3100000, 13, 'pokepom_r3'),
+  ('tcg', 'TCG Pomel', 3650, 999999999999, 14, null);
 insert into meta (key, value) values ('collective_excluded', '["transfer","welcome","veteran","noel","marche","hotel","coffre"]'::jsonb) on conflict (key) do update set value = excluded.value;
 -- Jour J : fixé au premier passage du script (un admin peut le changer ensuite)
 insert into meta (key, value) values ('launch_at', to_jsonb(now())) on conflict (key) do nothing;
@@ -3315,6 +3464,116 @@ select distinct on (g.track, g.user_id) g.track, g.user_id, g.score, g.car, g.fr
 where (g.week = _week() and _lb_val(p.scores -> 'drive', 'week') = g.score) or (g.week = 'D' || _day()::text and _lb_val(p.scores -> 'drivedefi', 'day') = g.score)
 order by g.track, g.user_id, g.score desc
 on conflict (track, user_id) do nothing;
+
+-- ── TCG Pomel ────────────────────────────────────────────────────
+-- Mêmes règles que src/games/tcg/collection.js. Fermé aux joueurs tant que la nouveauté « tcg » n'est pas ouverte ; un admin peut l'essayer avant.
+create or replace function _tcg_in() returns uuid language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  perform _live();
+  if not coalesce((select is_admin from profiles where id = u), false) then perform _need('tcg'); end if;
+  insert into tcg_state (user_id, state) values (u, '{"v":1,"owned":{},"holo":{},"confettis":0,"pityCount":0,"opened":0,"lastFreeWeek":null,"decks":[],"stats":{"wins":0,"losses":0,"draws":0},"botWins":{"day":null,"n":0},"titles":[]}') on conflict do nothing;
+  return u;
+end $$;
+create or replace function _tcg_n(p jsonb, k text) returns int language sql immutable as $$ select coalesce((p ->> k)::int, 0) $$;
+-- Titres d'album : une faction complète = un titre
+create or replace function _tcg_titles(s jsonb) returns jsonb language sql stable as $$
+  select jsonb_set(s, '{titles}', (s -> 'titles') || coalesce((select jsonb_agg(t.title order by t.f) from (values
+    ('Prod', 'Toute la Prod'), ('SSI/Dev', 'Root du SSI'), ('Projet', 'Maître du Gantt'), ('Conformité', 'Gardien du Règlement'), ('Créa', 'Directeur de Création'),
+    ('Formation', 'Formateur Certifié'), ('RSE', 'Service à Lui Seul'), ('Légendes', 'Légende de la Maison')) t(f, title)
+    where not s -> 'titles' ? t.title and not exists (select 1 from tcg_cards c where c.faction = t.f and not c.hors and _tcg_n(s -> 'owned', c.id) = 0)), '[]'))
+$$;
+create or replace function _tcg_out(u uuid, s jsonb, extra jsonb default '{}') returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  update tcg_state set state = s, updated_at = now() where user_id = u;
+  return jsonb_build_object('state', s, 'balance', (select balance from profiles where id = u)) || extra;
+end $$;
+create or replace function tcg_load() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _tcg_in();
+begin return (select jsonb_build_object('state', t.state, 'balance', p.balance) from tcg_state t join profiles p on p.id = t.user_id where t.user_id = u); end $$;
+create or replace function tcg_open(p_kind text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _tcg_in(); s jsonb; price int; packs jsonb := '[]'; pack jsonb; pity int; r text; x float8; slot int; cid text; h boolean; n int;
+begin
+  if coalesce(p_kind, '') not in ('single', 'box', 'free') then perform _err('Type de booster inconnu.'); end if;
+  select state into s from tcg_state where user_id = u for update;
+  if p_kind = 'free' and s ->> 'lastFreeWeek' = _week() then perform _err('Ton booster gratuit de la semaine est déjà pris.'); end if;
+  price := case p_kind when 'single' then 3000 when 'box' then 13500 else 0 end;
+  if price > 0 then perform _credit(u, -price, 'tcg', case p_kind when 'box' then 'TCG Pomel — coffret de 5 boosters' else 'TCG Pomel — booster' end);
+  else s := s || jsonb_build_object('lastFreeWeek', _week()); end if;
+  pity := _tcg_n(s, 'pityCount'); n := case p_kind when 'box' then 5 else 1 end;
+  for k in 1..n loop
+    pity := pity + 1; pack := '[]';
+    for slot in 1..5 loop
+      if slot <= 2 then r := 'Commune'; elsif slot <= 4 then r := 'Peu commune';
+      else x := random(); r := case when pity >= 30 or x >= 0.95 then 'Légendaire' when x >= 0.75 then 'Épique' else 'Rare' end; if r = 'Légendaire' then pity := 0; end if; end if;
+      select id into cid from tcg_cards where rarity = r and not hors order by random() limit 1;
+      h := random() < 0.02;
+      pack := pack || jsonb_build_object('id', cid, 'rarete', r, 'holo', h, 'isNew', _tcg_n(s -> 'owned', cid) = 0);
+      s := jsonb_set(s, array['owned', cid], to_jsonb(_tcg_n(s -> 'owned', cid) + 1));
+      if h then s := jsonb_set(s, array['holo', cid], to_jsonb(_tcg_n(s -> 'holo', cid) + 1)); end if;
+    end loop;
+    packs := packs || jsonb_build_array(pack);
+  end loop;
+  s := _tcg_titles(s || jsonb_build_object('pityCount', pity, 'opened', _tcg_n(s, 'opened') + n));
+  insert into tcg_openings (user_id, kind, price, cards) values (u, p_kind, price, packs);
+  return _tcg_out(u, s, jsonb_build_object('packs', packs));
+end $$;
+create or replace function tcg_craft(p_card text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _tcg_in(); s jsonb; c tcg_cards;
+begin
+  select state into s from tcg_state where user_id = u for update;
+  select * into c from tcg_cards where id = p_card and not hors;
+  if c.id is null then perform _err('Cette carte ne se fabrique pas.'); end if;
+  if _tcg_n(s, 'confettis') < c.craft then perform _err('Il faut ' || c.craft || ' Confettis.'); end if;
+  s := jsonb_set(s || jsonb_build_object('confettis', _tcg_n(s, 'confettis') - c.craft), array['owned', c.id], to_jsonb(_tcg_n(s -> 'owned', c.id) + 1));
+  return _tcg_out(u, _tcg_titles(s));
+end $$;
+-- Une carte précise (il en reste toujours 1), ou tous les doubles si p_card est vide (il en reste toujours 2). Les holos sont gardées.
+create or replace function tcg_shred(p_card text default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _tcg_in(); s jsonb; c record; k int; n int := 0; gain int := 0;
+begin
+  select state into s from tcg_state where user_id = u for update;
+  for c in select * from tcg_cards where p_card is null or id = p_card loop
+    k := least(_tcg_n(s -> 'owned', c.id) - case when p_card is null then 2 else 1 end, _tcg_n(s -> 'owned', c.id) - _tcg_n(s -> 'holo', c.id));
+    if p_card is not null then k := least(k, 1); end if;
+    if k > 0 then s := jsonb_set(s, array['owned', c.id], to_jsonb(_tcg_n(s -> 'owned', c.id) - k)); n := n + k; gain := gain + k * c.shred; end if;
+  end loop;
+  if p_card is not null and n = 0 then perform _err('Rien à déchiqueter : le dernier exemplaire et les holos se gardent.'); end if;
+  return _tcg_out(u, s || jsonb_build_object('confettis', _tcg_n(s, 'confettis') + gain), jsonb_build_object('cards', n, 'gain', gain));
+end $$;
+-- Decks : 12 au plus, 20 cartes au plus (un deck incomplet se garde comme brouillon), cartes connues, 2 exemplaires et 1 Légendaire au plus
+create or replace function tcg_decks(p_decks jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _tcg_in(); s jsonb; d jsonb; out jsonb := '[]';
+begin
+  if jsonb_typeof(p_decks) is distinct from 'array' or length(p_decks::text) > 20000 then perform _err('Decks invalides.'); end if;
+  if jsonb_array_length(p_decks) > 12 then perform _err('12 decks au maximum.'); end if;
+  for d in select * from jsonb_array_elements(p_decks) loop
+    if jsonb_typeof(d) <> 'object' or jsonb_typeof(d -> 'cards') is distinct from 'array' or jsonb_array_length(d -> 'cards') > 20
+      or exists (select 1 from jsonb_array_elements_text(d -> 'cards') x left join tcg_cards c on c.id = x and not c.hors group by x, c.id having c.id is null or count(*) > 2)
+      or (select count(*) from jsonb_array_elements_text(d -> 'cards') x join tcg_cards c on c.id = x where c.rarity = 'Légendaire') > 1 then perform _err('Deck invalide.'); end if;
+    out := out || jsonb_build_object('name', left(coalesce(nullif(trim(d ->> 'name'), ''), 'Deck'), 30), 'cards', d -> 'cards');
+  end loop;
+  select state into s from tcg_state where user_id = u for update;
+  return _tcg_out(u, s || jsonb_build_object('decks', out));
+end $$;
+-- Duel contre le bot : 5 Confettis par victoire, 3 fois par jour, pour une partie d'au moins 40 secondes lancée par tcg_duel_start
+create or replace function tcg_duel_start() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _tcg_in();
+begin update tcg_state set duel_at = now() where user_id = u; return jsonb_build_object('ok', true); end $$;
+create or replace function tcg_duel_end(p_result text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _tcg_in(); t tcg_state; s jsonb; w int; gain int := 0; k text := case p_result when 'win' then 'wins' when 'loss' then 'losses' when 'draw' then 'draws' end;
+begin
+  if k is null then perform _err('Résultat inconnu.'); end if;
+  select * into t from tcg_state where user_id = u for update; s := t.state;
+  if t.duel_at is null or (p_result = 'win' and t.duel_at > now() - interval '40 seconds') then return _tcg_out(u, s, jsonb_build_object('reward', 0)); end if;
+  update tcg_state set duel_at = null where user_id = u;
+  s := jsonb_set(s, array['stats', k], to_jsonb(_tcg_n(s -> 'stats', k) + 1));
+  if p_result = 'win' then
+    w := case when s -> 'botWins' ->> 'day' = _day()::text then _tcg_n(s -> 'botWins', 'n') else 0 end;
+    if w < 3 then gain := 5; s := s || jsonb_build_object('confettis', _tcg_n(s, 'confettis') + 5, 'botWins', jsonb_build_object('day', _day(), 'n', w + 1)); end if;
+  end if;
+  return _tcg_out(u, s, jsonb_build_object('reward', gain));
+end $$;
 
 -- ── Droits d'exécution ──────────────────────────────────────────
 -- Pomels gagnés : recalculé depuis l'historique (même résultat si on relance)

@@ -100,7 +100,7 @@ export default {
           const mode = f.forced === true ? 'open' : f.forced === false ? 'closed' : 'auto';
           return `<div class="card admin-row ${f.open ? 'open' : ''}">
             <span class="gt-ico">${icon(f.icon)}</span>
-            <div class="stack grow" style="--gap:2px"><b>${esc(f.name)}</b><span class="mono xsmall muted">J+${f.day} · ${new Date(f.opens_at).toLocaleDateString('fr-FR')} · OU ${nf(f.goal)} POMELS${f.after ? ' · APRÈS ' + esc(FEATURES.find((x) => x.id === f.after)?.name.toUpperCase() || '') : ''}</span></div>
+            <div class="stack grow" style="--gap:2px"><b>${esc(f.name)}</b><span class="mono xsmall muted">${f.later ? 'SANS DATE · INVISIBLE TANT QUE TU NE L’OUVRES PAS' : `J+${f.day} · ${new Date(f.opens_at).toLocaleDateString('fr-FR')} · OU ${nf(f.goal)} POMELS`}${f.after ? ' · APRÈS ' + esc(FEATURES.find((x) => x.id === f.after)?.name.toUpperCase() || '') : ''}</span></div>
             <span class="tag ${f.open ? 'leaf' : ''}">${f.open ? 'Ouvert' : 'Fermé'}</span>
             <div class="pills" role="group" aria-label="Mode ${esc(f.name)}">${[['auto', 'Auto'], ['open', 'Ouvert'], ['closed', 'Fermé']].map(([k, l]) => `<button class="pill ${mode === k ? 'on' : ''}" data-id="${f.id}" data-mode="${k}">${l}</button>`).join('')}</div>
           </div>`;

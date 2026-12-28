@@ -10,6 +10,8 @@ import {
 import { STATIONS, EDGES, TEAMS, TEAM_IDS, ACTIONS_PER_DAY, MAX_STRENGTH, INCIDENTS, adjacency, LINES } from '../data/network.js';
 import { FEATURES, FEATURE_BY_ID, COLLECTIVE_EXCLUDED } from '../data/roadmap.js';
 import { rouletteOpenNow, rollPrize, dayKey, weekKey, daysBetween, seeded, bpGameFor } from './rules.js';
+import * as TCG from '../games/tcg/collection.js';
+import TCG_CARDS from '../games/tcg/cards.json';
 import { replay as snakeReplay } from '../games/snake-core.js';
 
 const KEY = 'pomel-s4-demo-v2';
@@ -108,6 +110,8 @@ function featureOpen(id, coll = null) {
   return (coll ?? collective()) >= f.goal;
 }
 function need(id) { if (!featureOpen(id)) err(`${FEATURE_BY_ID[id].name} n’est pas encore ouvert. Patience, ça arrive.`); }
+const tcgOf = (u) => { if (!u.is_admin) need('tcg'); return (u.tcg ||= TCG.newState()); };
+const tcgOut = (u, extra = {}) => ({ state: JSON.parse(JSON.stringify(tcgOf(u))), balance: u.balance, ...extra });
 const PRE_OK = new Set(['game_start', 'score_submit']); // le Serpent est jouable dès la veille de l'ouverture
 const LIVE_ONLY = new Set(['drive_submit', 'gift_send', 'transfer', 'shop_buy', 'shop_mystery', 'game_start', 'score_submit', 'duel_create', 'chat_send', 'chat_react', 'feed_react', 'proverbe_publish', 'proverbe_react']);
 const GATE = {
@@ -1014,6 +1018,27 @@ const H = {
     DB.hotel.unshift(h);
     feed('hotel', ctx.me, `met en vente le titre « ${name} ».`);
     return h;
+  },
+  // ── TCG Pomel (mêmes règles que les fonctions tcg_* en SQL) ──
+  tcg_load: (ctx) => tcgOut(ctx.me),
+  tcg_open: (ctx, { kind }) => {
+    const u = ctx.me, s = tcgOf(u); ensure(['single', 'box', 'free'].includes(kind), 'Type de booster inconnu.');
+    if (kind === 'free') { ensure(s.lastFreeWeek !== weekKey(), 'Ton booster gratuit de la semaine est déjà pris.'); s.lastFreeWeek = weekKey(); }
+    else credit(u, kind === 'box' ? -13500 : -3000, 'tcg', kind === 'box' ? 'TCG Pomel — coffret de 5 boosters' : 'TCG Pomel — booster');
+    const packs = Array.from({ length: kind === 'box' ? 5 : 1 }, () => TCG.addCards(s, TCG.drawBooster(TCG_CARDS, s))); TCG.newTitles(TCG_CARDS, s);
+    return tcgOut(u, { packs });
+  },
+  tcg_craft: (ctx, { card }) => { const s = tcgOf(ctx.me), r = TCG.craft(TCG_CARDS, s, card); ensure(r.ok, r.reason); TCG.newTitles(TCG_CARDS, s); return tcgOut(ctx.me); },
+  tcg_shred: (ctx, { card = null }) => {
+    const s = tcgOf(ctx.me); if (!card) { const r = TCG.shredAllSpares(TCG_CARDS, s); return tcgOut(ctx.me, { cards: r.cards, gain: r.confettis }); }
+    const gain = TCG.shred(TCG_CARDS, s, card); ensure(gain, 'Rien à déchiqueter : le dernier exemplaire et les holos se gardent.'); return tcgOut(ctx.me, { cards: 1, gain });
+  },
+  tcg_decks: (ctx, { decks }) => { ensure(Array.isArray(decks) && decks.length <= 12, '12 decks au maximum.'); tcgOf(ctx.me).decks = decks; return tcgOut(ctx.me); },
+  tcg_duel_start: (ctx) => { tcgOf(ctx.me); ctx.me.tcg_duel = Date.now(); return { ok: true }; },
+  tcg_duel_end: (ctx, { result }) => {
+    const u = ctx.me, s = tcgOf(u), k = { win: 'wins', loss: 'losses', draw: 'draws' }[result]; ensure(k, 'Résultat inconnu.');
+    if (!u.tcg_duel || (result === 'win' && Date.now() - u.tcg_duel < 40000)) return tcgOut(u, { reward: 0 });
+    u.tcg_duel = null; s.stats[k]++; return tcgOut(u, { reward: result === 'win' ? TCG.rewardBotWin(s, dayKey()) : 0 });
   },
   hotel_buy: (ctx, { id }) => {
     const h = DB.hotel.find((x) => x.id === id); ensure(h && Date.now() - new Date(h.created_at).getTime() < 86400000, 'Vente terminée.');

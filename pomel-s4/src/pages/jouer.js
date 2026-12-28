@@ -14,6 +14,7 @@ const TILES = [
   { to: 'conquete', icon: 'train', color: 'var(--leaf)', label: 'NOUVEAU · PAR ÉQUIPES', title: 'Conquête <b>du réseau</b>', text: 'RER C, L, N, U et V : rachète les gares, tiens Versailles-Chantiers.', big: true },
   { to: 'pomel-drive', icon: 'car', color: 'var(--zest)', label: 'NOUVEAU · 3D', title: 'Pomel <b>Drive</b>', text: 'Contre-la-montre sur douze circuits, dans les deux sens. Une course par semaine, un défi du jour à armes égales, des médailles à décrocher.', game: 'drive', big: true },
   { to: 'pokepom', icon: 'pokepom', color: 'var(--flesh)', label: 'AVENTURE', title: 'Poke<b>Pom</b>', text: 'Une histoire en trois chapitres, 85 créatures, arènes, ligue et PvP.', big: true },
+  { to: 'tcg', icon: 'cards', color: 'var(--zest)', label: 'NOUVEAU · CARTES', title: 'TCG <b>Pomel</b>', text: '138 cartes sur la vie de bureau : ouvre des boosters, monte ton deck, bats le bot avant 17h58.', big: true },
   { to: 'battle-pass', icon: 'star', label: 'PROGRESSION', title: 'Battle <b>Pass</b>', text: '100 paliers, un défi par jour.', prog: true },
   { to: 'missions', icon: 'target', label: 'PROGRESSION', title: '<b>Missions</b>', text: 'Une nouvelle mission chaque jour, à valider quand c’est fait.', prog: true },
   { to: 'roulette', icon: 'roulette', label: 'DÉTENTE', title: '<b>Roulette</b>', text: 'Un tirage par jour à partir de 9h15.' },

@@ -41,6 +41,9 @@ export const FEATURES = [
     pitch: 'Une troisième région autour des voies, 22 nouveaux PokePoms et le dernier chapitre de l’affaire Grisaille.' },
   { id: 'legendaires', hint: 'Certains ne sortent qu’à certaines heures.', name: 'PokePom : les légendaires', icon: 'crown', day: 28, goal: 3100000, routes: [], after: 'pokepom_r3',
     pitch: 'Yuzuvolt la nuit, Bergamaris le week-end, Kumquartz à la pause déjeuner. Bonne chasse.' },
+  // later : prêt mais sans date. Invisible pour les joueurs (même dans « La saison ») tant qu'un admin ne l'ouvre pas (Admin, Ouvertures).
+  { id: 'tcg', later: true, hint: 'Cinq cartes, une déchiqueteuse.', name: 'TCG Pomel', icon: 'cards', day: 3650, goal: 999999999999, routes: ['tcg'],
+    pitch: '138 cartes sur la vie de bureau à collectionner, des decks à monter et des duels de cinq minutes.' },
 ];
 // Tant qu'une nouveauté est fermée, on ne montre ni son nom ni sa description
 export const teaserName = (f) => `Nouveauté n°${FEATURES.findIndex((x) => x.id === f.id) + 1}`;

@@ -9,7 +9,7 @@ import { FEATURES } from '../data/roadmap.js';
 export function seasonTrack({ compact = false } = {}) {
   const st = features.state;
   if (!st) return '';
-  const list = FEATURES.map((f) => ({ ...f, ...st.features.find((x) => x.id === f.id) }));
+  const list = FEATURES.filter((f) => !f.later).map((f) => ({ ...f, ...st.features.find((x) => x.id === f.id) }));
   const maxGoal = Math.max(...list.map((f) => f.goal));
   const coll = st.collective || 0;
   const pct = Math.min(100, (coll / maxGoal) * 100);

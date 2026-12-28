@@ -260,3 +260,11 @@ exception when others then null; end $$;
 
 -- Chat : dernier passage sur le chat, pour la pastille des messages non lus
 alter table profiles add column if not exists chat_seen timestamptz;
+
+-- TCG Pomel : catalogue des cartes, collection de chaque joueur (state = même forme que newState() dans collection.js), journal des boosters
+create table if not exists tcg_cards (id text primary key, rarity text not null, faction text not null, kind text not null, hors boolean not null default false, shred int not null, craft int not null);
+create table if not exists tcg_state (user_id uuid primary key references profiles(id) on delete cascade, state jsonb not null, duel_at timestamptz, updated_at timestamptz not null default now());
+create table if not exists tcg_openings (id bigint generated always as identity primary key, user_id uuid not null references profiles(id) on delete cascade, kind text not null, price int not null, cards jsonb not null, at timestamptz not null default now());
+alter table tcg_cards enable row level security;
+alter table tcg_state enable row level security;
+alter table tcg_openings enable row level security;

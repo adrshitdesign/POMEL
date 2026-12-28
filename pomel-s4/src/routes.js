@@ -7,6 +7,7 @@ export const ROUTES = {
   'battle-pass': { u: 'jouer', label: 'Battle Pass', icon: 'star', load: () => import('./pages/battlepass.js') },
   carriere: { u: 'jouer', label: 'Carrière', icon: 'career', load: () => import('./pages/carriere.js') },
   conquete: { u: 'jouer', label: 'Conquête', icon: 'train', load: () => import('./pages/conquete.js') },
+  tcg: { u: 'jouer', label: 'TCG Pomel', icon: 'cards', load: () => import('./pages/tcg.js') },
   pokepom: { u: 'jouer', label: 'PokePom', icon: 'pokepom', load: () => import('./pages/pokepom.js') },
   serpent: { u: 'jouer', label: 'Serpent', icon: 'snake', load: () => import('./pages/game.js'), params: { game: 'snake' } },
   'rer-runner': { u: 'jouer', label: 'RER Runner', icon: 'train', load: () => import('./pages/game.js'), params: { game: 'rer' } },
@@ -61,7 +62,7 @@ export const UNIVERS = [
 // de pastilles en haut de page permet de passer d'une page à l'autre. L'onglet mène à la dernière page visitée du groupe.
 export const GROUPS = {
   arcade: { label: 'Arcade', icon: 'joystick', members: ['serpent', 'rer-runner', 'flappy', 'tetris', 'jeu-2048'], text: 'Parties rapides, classements de la semaine' },
-  aventures: { label: 'Aventures', icon: 'map', members: ['pomel-drive', 'pokepom', 'carriere', 'conquete'], text: 'Les grands jeux' },
+  aventures: { label: 'Aventures', icon: 'map', members: ['pomel-drive', 'pokepom', 'tcg', 'carriere', 'conquete'], text: 'Les grands jeux' },
   progression: { label: 'Progression', icon: 'star', members: ['battle-pass', 'missions'], text: 'Paliers et missions du jour' },
   detente: { label: 'Détente', icon: 'sprout', members: ['roulette', 'verger'], text: 'Roulette du jour et Verger' },
 };

@@ -1,0 +1,176 @@
+/* TCG Pomel — styles. Tout est préfixé .tcgp pour ne pas déborder sur le site hôte. */
+.tcgp {
+  --bg: #15122b; --bg2: #1f1a3d; --panel: #2a2452; --line: #3d3570; --ink: #f4f0ff; --muted: #a59fc9;
+  --gold: #f7cd52; --gold2: #c48412; --green: #35a853; --blue: #2476d6; --purple: #8840d6; --grey: #969ca6; --red: #e0485a;
+  --radius: 14px; --card-ratio: 1.4;
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; color: var(--ink); background: var(--bg);
+  min-height: 100%; position: relative; overflow-x: hidden; -webkit-tap-highlight-color: transparent; line-height: 1.35;
+}
+.tcgp * { box-sizing: border-box; }
+.tcgp button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+.tcgp h1, .tcgp h2, .tcgp h3 { margin: 0; line-height: 1.15; }
+.tcgp .wrap { max-width: 980px; margin: 0 auto; padding: 14px 14px 90px; }
+
+/* barre du haut */
+.tcgp .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: 10px 14px;
+  background: rgba(21, 18, 43, .92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.tcgp .topbar .logo { font-weight: 900; letter-spacing: .5px; color: var(--gold); font-size: 18px; margin-right: auto; display: flex; align-items: center; gap: 8px; }
+.tcgp .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 99px; background: var(--panel); font-weight: 700; font-size: 14px; white-space: nowrap; }
+.tcgp .chip.gold { color: var(--gold); }
+.tcgp .nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 30; display: flex; justify-content: space-around; padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  background: rgba(21, 18, 43, .96); border-top: 1px solid var(--line); }
+.tcgp.embedded .nav { position: sticky; }
+.tcgp .nav button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 10px; border-radius: 10px; font-size: 12px; color: var(--muted); min-width: 64px; }
+.tcgp .nav button .i { font-size: 22px; }
+.tcgp .nav button.on { color: var(--gold); background: var(--panel); }
+
+/* boutons */
+.tcgp .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 16px; border-radius: 12px; font-weight: 800;
+  background: var(--panel); border: 1px solid var(--line); transition: transform .08s, filter .15s; }
+.tcgp .btn:active { transform: scale(.97); }
+.tcgp .btn.primary { background: linear-gradient(180deg, #ffe58a, var(--gold) 45%, var(--gold2)); color: #2a1a00; border-color: #8a5a00; }
+.tcgp .btn.danger { background: #4a1f2a; border-color: #7a2a3a; }
+.tcgp .btn:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.6); }
+.tcgp .btn.small { padding: 7px 11px; font-size: 13px; border-radius: 10px; }
+.tcgp .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.tcgp .muted { color: var(--muted); }
+.tcgp .panel { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+.tcgp .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.tcgp .sectiontitle { margin: 22px 0 10px; font-size: 18px; }
+
+/* accueil */
+.tcgp .hero { padding: 18px; border-radius: 18px; background: radial-gradient(120% 140% at 0% 0%, #4b3aa8 0%, #2a2452 45%, #1f1a3d 100%); border: 1px solid var(--line); display: grid; gap: 12px; }
+.tcgp .hero h1 { font-size: 26px; }
+.tcgp .pack-offer { display: grid; grid-template-columns: 74px 1fr; gap: 12px; align-items: center; }
+.tcgp .pack-mini { width: 74px; height: 100px; border-radius: 10px; background: linear-gradient(160deg, #ffe58a, var(--gold) 30%, #8a40d6 70%, #2a2452); border: 2px solid #2a1a00; position: relative; box-shadow: 0 6px 16px rgba(0,0,0,.4); }
+.tcgp .pack-mini::after { content: "🍊"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 34px; }
+.tcgp .pity { height: 8px; border-radius: 9px; background: var(--panel); overflow: hidden; }
+.tcgp .pity > div { height: 100%; background: linear-gradient(90deg, var(--gold2), var(--gold)); }
+
+/* cartes */
+.tcgp .card { position: relative; aspect-ratio: 1 / var(--card-ratio); border-radius: 7%/5%; overflow: hidden; background: #000; user-select: none; }
+.tcgp .card img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.tcgp .card.off img { filter: grayscale(1) brightness(.35); }
+.tcgp .card .count { position: absolute; right: 5%; top: 4%; background: rgba(0,0,0,.75); color: #fff; font-weight: 900; border-radius: 99px; padding: 1px 7px; font-size: 12px; }
+.tcgp .card .new { position: absolute; left: 50%; transform: translateX(-50%) rotate(-4deg); top: 52%; background: var(--red); color: #fff; font-weight: 900; border-radius: 6px; padding: 1px 6px; font-size: 11px; }
+.tcgp .card.holo::after { content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color-dodge; opacity: .55;
+  background: linear-gradient(115deg, transparent 20%, rgba(255,0,180,.55) 35%, rgba(0,255,230,.55) 45%, rgba(255,255,0,.5) 55%, transparent 70%);
+  background-size: 250% 250%; animation: tcgp-holo 3.5s linear infinite; }
+.tcgp .card.holo .holotag { position: absolute; left: 50%; transform: translateX(-50%); bottom: 2%; font-size: 9px; font-weight: 900; color: #fff; background: rgba(0,0,0,.6); padding: 1px 6px; border-radius: 6px; letter-spacing: .5px; }
+@keyframes tcgp-holo { 0% { background-position: 0% 0%; } 100% { background-position: 250% 250%; } }
+.tcgp .cardgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.tcgp .cardgrid .card { cursor: pointer; transition: transform .12s; }
+.tcgp .cardgrid .card:active { transform: scale(.96); }
+
+/* filtres */
+.tcgp .filters { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
+.tcgp .filters button { padding: 6px 10px; border-radius: 99px; background: var(--panel); font-size: 13px; white-space: nowrap; border: 1px solid transparent; }
+.tcgp .filters button.on { border-color: var(--gold); color: var(--gold); }
+.tcgp .bar { height: 7px; border-radius: 9px; background: var(--panel); overflow: hidden; }
+.tcgp .bar > div { height: 100%; background: var(--green); }
+
+/* fenêtre de détail */
+.tcgp .modal { position: fixed; inset: 0; z-index: 60; background: rgba(8, 6, 20, .82); display: grid; place-items: center; padding: 16px; animation: tcgp-fade .15s; }
+.tcgp .modal .box { width: min(420px, 100%); max-height: 92vh; overflow: auto; display: grid; gap: 12px; justify-items: center; }
+.tcgp .modal .box .card { width: min(330px, 78vw); box-shadow: 0 10px 40px rgba(0,0,0,.6); }
+.tcgp .modal .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.tcgp .modal .note { text-align: center; font-size: 14px; color: var(--muted); max-width: 340px; }
+@keyframes tcgp-fade { from { opacity: 0; } }
+.tcgp .toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 80; background: #0d0b1d; border: 1px solid var(--gold); color: var(--ink);
+  padding: 10px 14px; border-radius: 12px; font-weight: 700; max-width: 90vw; text-align: center; animation: tcgp-fade .2s; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+
+/* ouverture de booster */
+.tcgp .opening { position: fixed; inset: 0; z-index: 70; background: radial-gradient(circle at 50% 40%, #3b2c8a, #0d0b1d 70%); display: grid; place-items: center; padding: 16px; }
+.tcgp .bigpack { width: 190px; height: 270px; border-radius: 16px; background: linear-gradient(160deg, #fff2b3, var(--gold) 28%, #8a40d6 68%, #241e4f); border: 3px solid #2a1a00;
+  box-shadow: 0 0 60px rgba(247,205,82,.45); display: grid; place-items: center; font-size: 80px; cursor: pointer; animation: tcgp-float 2.2s ease-in-out infinite; position: relative; }
+.tcgp .bigpack::before { content: "TCG POMEL"; position: absolute; top: 14px; font-size: 18px; font-weight: 900; color: #2a1a00; letter-spacing: 1px; }
+.tcgp .bigpack.tear { animation: tcgp-tear .5s forwards; }
+@keyframes tcgp-float { 50% { transform: translateY(-8px) rotate(-1.5deg); } }
+@keyframes tcgp-tear { to { transform: scale(1.3) rotate(8deg); opacity: 0; } }
+.tcgp .reveal { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; width: min(900px, 100%); }
+@media (max-width: 640px) { .tcgp .reveal { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.tcgp .flip { perspective: 900px; cursor: pointer; }
+.tcgp .flip .inner { position: relative; transition: transform .55s cubic-bezier(.2,.8,.2,1); transform-style: preserve-3d; aspect-ratio: 1 / 1.4; }
+.tcgp .flip.on .inner { transform: rotateY(180deg); }
+.tcgp .flip .face { position: absolute; inset: 0; backface-visibility: hidden; }
+.tcgp .flip .front { transform: rotateY(180deg); }
+.tcgp .flip.on.r-Rare .front .card { box-shadow: 0 0 22px 4px rgba(36,118,214,.9); }
+.tcgp .flip.on.r-Épique .front .card { box-shadow: 0 0 26px 6px rgba(136,64,214,.95); }
+.tcgp .flip.on.r-Légendaire .front .card { box-shadow: 0 0 36px 10px rgba(247,205,82,1); animation: tcgp-pulse 1.2s ease-in-out infinite; }
+@keyframes tcgp-pulse { 50% { box-shadow: 0 0 50px 16px rgba(247,205,82,.8); } }
+
+/* duel */
+.tcgp .duel { display: grid; gap: 8px; max-width: 760px; margin: 0 auto; padding: 8px 8px 12px; }
+.tcgp .pbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); font-size: 14px; }
+.tcgp .pbar .name { font-weight: 800; margin-right: auto; display: flex; align-items: center; gap: 6px; }
+.tcgp .pbar.active { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
+.tcgp .moral { display: flex; align-items: center; gap: 6px; font-weight: 900; }
+.tcgp .moral .m { width: 90px; height: 9px; border-radius: 9px; background: #3a1622; overflow: hidden; }
+.tcgp .moral .m > div { height: 100%; background: linear-gradient(90deg, #e0485a, #ff8a5b); transition: width .4s; }
+.tcgp .cups { display: flex; gap: 2px; font-size: 15px; }
+.tcgp .cups span { filter: grayscale(1) opacity(.35); }
+.tcgp .cups span.full { filter: none; }
+.tcgp .desks { display: grid; grid-template-columns: repeat(3, min(31%, 15.5vh)); gap: 8px; justify-content: center; }
+.tcgp .desk { position: relative; aspect-ratio: 1 / 1.4; border-radius: 10px; border: 2px dashed var(--line); background: rgba(255,255,255,.02); display: grid; place-items: center; color: var(--muted); font-size: 12px; }
+.tcgp .desk.filled { border: 0; background: none; cursor: pointer; }
+.tcgp .desk .card { width: 100%; border-radius: 9px; }
+.tcgp .desk.target { outline: 3px solid var(--gold); outline-offset: 2px; animation: tcgp-glow 1s ease-in-out infinite; cursor: pointer; border-radius: 10px; }
+@keyframes tcgp-glow { 50% { outline-color: #fff6c8; } }
+.tcgp .desk .stats { position: absolute; left: 4%; right: 4%; bottom: 3%; display: flex; justify-content: space-between; pointer-events: none; }
+.tcgp .desk .stats b { background: rgba(10,8,20,.88); border: 2px solid var(--gold); color: #fff; border-radius: 99px; min-width: 34px; text-align: center; font-size: 15px; padding: 1px 6px; }
+.tcgp .desk .stats b.hurt { border-color: var(--red); color: #ffc2c8; }
+.tcgp .desk .stats b.buff { border-color: #6ee08a; color: #c9ffd5; }
+.tcgp .desk .status { position: absolute; top: 3%; left: 3%; right: 3%; display: flex; gap: 3px; flex-wrap: wrap; pointer-events: none; }
+.tcgp .desk .status i { font-style: normal; background: rgba(10,8,20,.85); border-radius: 7px; padding: 0 5px; font-size: 12px; font-weight: 800; }
+.tcgp .desk .status i.tun { background: #7a2a3a; color: #fff; }
+.tcgp .desk.sick .card img { filter: saturate(.55) brightness(.8); }
+.tcgp .desk.hit { animation: tcgp-shake .35s; }
+@keyframes tcgp-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.tcgp .mid { display: grid; grid-template-columns: 70px 1fr auto; gap: 8px; align-items: center; }
+.tcgp .lieu { width: 70px; aspect-ratio: 1 / 1.4; border-radius: 8px; border: 2px dashed var(--line); display: grid; place-items: center; font-size: 10px; color: var(--muted); text-align: center; cursor: pointer; overflow: hidden; }
+.tcgp .lieu.filled { border: 0; }
+.tcgp .lieu.off .card img { filter: grayscale(1); }
+.tcgp .lastlog { font-size: 13px; color: var(--muted); background: var(--bg2); border-radius: 10px; padding: 6px 9px; height: 52px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; cursor: pointer; }
+.tcgp .lastlog div:last-child { color: var(--ink); }
+.tcgp .hand { display: flex; gap: 6px; overflow-x: auto; padding: 12px 2px 4px; scroll-snap-type: x mandatory; min-height: 136px; }
+.tcgp .hand .card { flex: 0 0 auto; width: 88px; scroll-snap-align: start; cursor: pointer; transition: transform .15s; }
+.tcgp .hand .card.playable { box-shadow: 0 0 0 2px var(--gold); }
+.tcgp .hand .card.sel { transform: translateY(-10px); box-shadow: 0 0 0 3px #fff; }
+.tcgp .hand .card .cost { position: absolute; left: 4%; top: 3%; width: 26px; height: 26px; border-radius: 50%; background: #111; color: #fff; display: grid; place-items: center; font-weight: 900; font-size: 14px; border: 2px solid #fff; }
+.tcgp .hand .card .cost.cheaper { background: #186b32; }
+.tcgp .hand .card .cost.dearer { background: #7a2a3a; }
+.tcgp .traps { display: flex; gap: 3px; }
+.tcgp .traps span { width: 16px; height: 22px; border-radius: 3px; background: linear-gradient(160deg, #6b5bd6, #2a2452); border: 1px solid var(--gold); }
+.tcgp .endbtn { min-width: 150px; }
+.tcgp .banner { position: fixed; inset: 0; z-index: 65; display: grid; place-items: center; background: rgba(8,6,20,.78); animation: tcgp-fade .2s; }
+.tcgp .banner .box { text-align: center; display: grid; gap: 12px; padding: 24px; }
+.tcgp .banner h2 { font-size: 34px; color: var(--gold); text-shadow: 0 4px 30px rgba(247,205,82,.5); }
+.tcgp .logpanel { max-height: 60vh; overflow: auto; width: min(520px, 100%); font-size: 14px; display: grid; gap: 4px; }
+.tcgp .logpanel .turn { color: var(--gold); font-weight: 800; margin-top: 6px; }
+.tcgp .logpanel .hit { color: #ffb3bb; }
+.tcgp .logpanel .trap { color: #c9b6ff; }
+.tcgp .botfeed { position: fixed; left: 50%; top: 34%; transform: translateX(-50%); z-index: 55; width: min(440px, 92vw); background: #0d0b1d; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 14px; display: grid; gap: 3px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+
+/* deck */
+.tcgp .decklist { display: grid; gap: 4px; }
+.tcgp .decklist .line { display: grid; grid-template-columns: 26px 1fr auto auto; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 9px; background: var(--panel); font-size: 14px; }
+.tcgp .decklist .line .c { width: 24px; height: 24px; border-radius: 50%; background: #111; display: grid; place-items: center; font-weight: 900; font-size: 13px; border: 1px solid #fff4; }
+.tcgp .r-Commune { color: #cfd3d9; } .tcgp .r-Peu\ commune { color: #7fe39a; } .tcgp .r-Rare { color: #8cc4ff; } .tcgp .r-Épique { color: #cfa6ff; } .tcgp .r-Légendaire { color: var(--gold); }
+.tcgp .rules { display: grid; gap: 10px; font-size: 15px; }
+.tcgp .rules b { color: var(--gold); }
+.tcgp input[type=text] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; width: 100%; }
+.tcgp select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; }
+@media (min-width: 700px) { .tcgp .hand .card { width: 104px; } .tcgp .cardgrid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .tcgp * { animation: none !important; transition: none !important; } }
+
+/* dans le site : la barre du jeu passe en haut (le site a déjà la sienne en bas), et le fond épouse la page */
+.tcgp.embedded { border-radius: 18px; overflow: clip; display: flex; flex-direction: column; scroll-margin-top: 130px; }
+.tcgp.embedded .topbar { position: static; order: 0; }
+.tcgp.embedded .nav { position: static; order: 1; border: 0; border-bottom: 1px solid var(--line); padding: 6px 4px; }
+.tcgp.embedded .nav button { min-width: 0; flex: 1; padding: 4px 2px; }
+.tcgp.embedded .wrap { order: 2; width: 100%; padding-bottom: 24px; }
+.tcgp.embedded .modal, .tcgp.embedded .opening, .tcgp.embedded .banner { z-index: 300; }
+.tcgp.embedded .toast { z-index: 320; bottom: 110px; }
+.tcgp.embedded .duel { grid-template-columns: minmax(0, 1fr); width: 100%; }
+.tcgp.embedded .mid { grid-template-columns: 60px minmax(0, 1fr) auto; }
+@media (max-width: 480px) { .tcgp.embedded .pbar { flex-wrap: wrap; gap: 4px 8px; } .tcgp.embedded .desks { gap: 6px; } }

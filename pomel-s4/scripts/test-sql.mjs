@@ -855,5 +855,36 @@ ok((await db.query(`select cap from games where id = 'g2048'`)).rows[0].cap === 
   const aw = await as('Nova', 'away_recap'); ok(aw?.since && Date.now() - Date.parse(aw.since) > 2.9 * 864e5 && Array.isArray(aw.records) && Array.isArray(aw.news), 'absence : bilan');
 }
 
+// ── TCG Pomel : fermé aux joueurs, essai par un admin, tirage et récompenses par le serveur
+{
+  const st = async (n) => (await db.query(`select state s from tcg_state where user_id = '${ids[n]}'`)).rows[0].s, set = (n, p) => run(`update tcg_state set state = state || '${JSON.stringify(p)}' where user_id = '${ids[n]}'`);
+  const bal = async (n) => +(await db.query(`select balance from profiles where id = '${ids[n]}'`)).rows[0].balance;
+  ok((await db.query(`select count(*)::int n from tcg_cards where not hors`)).rows[0].n === 138, 'TCG : 138 cartes en booster');
+  await run(`update profiles set is_admin = false, balance = 200000 where id = '${ids.Nova}'`); await run(`update profiles set is_admin = true where id = '${ids.Adr}'`);
+  await as('Adr', 'admin_feature', { id: 'tcg', mode: 'auto' });
+  for (const [f, a] of [['tcg_load', {}], ['tcg_open', { kind: 'free' }], ['tcg_duel_start', {}]]) await as('Nova', f, a, 'pas encore ouvert');
+  await as('Adr', 'tcg_load').then((r) => ok(r?.state?.confettis === 0, 'TCG : un admin peut l’essayer fermé'));
+  await as('Adr', 'admin_feature', { id: 'tcg', mode: 'open' });
+  const f = await as('Nova', 'tcg_open', { kind: 'free' }); ok(f?.packs.length === 1 && f.packs[0].length === 5 && f.balance === 200000, 'TCG : booster gratuit');
+  ok(f.packs[0].map((c) => c.rarete).slice(0, 4).join() === 'Commune,Commune,Peu commune,Peu commune', 'TCG : emplacements'); await as('Nova', 'tcg_open', { kind: 'free' }, 'déjà pris'); await as('Nova', 'tcg_open', { kind: 'x' }, 'inconnu');
+  ok((await as('Nova', 'tcg_open', { kind: 'single' })).balance === 197000, 'TCG : booster débité'); ok((await as('Nova', 'tcg_open', { kind: 'box' })).balance === 183500, 'TCG : coffret débité');
+  let legs = 0, gapMax = 0, gap = 0, rare = {}; await run(`update profiles set balance = 3000000 where id = '${ids.Nova}'`);
+  for (let k = 0; k < 40; k++) for (const p of (await as('Nova', 'tcg_open', { kind: 'box' })).packs) { gap++; rare[p[4].rarete] = (rare[p[4].rarete] || 0) + 1; if (p[4].rarete === 'Légendaire') { legs++; gapMax = Math.max(gapMax, gap); gap = 0; } }
+  ok(legs >= 6 && gapMax <= 30 && rare.Rare > 110 && rare['Épique'] > 15, `TCG : garantie et probabilités (${JSON.stringify(rare)}, écart ${gapMax})`);
+  const s1 = await st('Nova'); ok(Object.values(s1.owned).reduce((a, b) => a + b, 0) === 207 * 5 && s1.opened === 207, 'TCG : toutes les cartes rangées');
+  await run(`update profiles set balance = 100 where id = '${ids.Nova}'`); await as('Nova', 'tcg_open', { kind: 'single' }, 'Solde insuffisant'); ok(await bal('Nova') === 100 && (await st('Nova')).opened === 207, 'TCG : rien donné sans payer');
+  const sh = await as('Nova', 'tcg_shred'); ok(sh.cards > 100 && sh.gain === sh.state.confettis && Object.entries(sh.state.owned).every(([id, n]) => n <= Math.max(2, sh.state.holo[id] || 0)), 'TCG : doubles déchiquetés');
+  await set('Nova', { owned: { 'le-graphiste': 2, 'mapysse': 1, 'l-operateur-production': 3 }, holo: { 'le-graphiste': 1 }, confettis: 12, titles: [] });
+  ok((await as('Nova', 'tcg_shred', { card: 'le-graphiste' })).gain === 1, 'TCG : une carte'); await as('Nova', 'tcg_shred', { card: 'le-graphiste' }, 'Rien à'); await as('Nova', 'tcg_shred', { card: 'mapysse' }, 'Rien à');
+  ok((await as('Nova', 'tcg_craft', { card: 'le-graphiste' })).state.confettis === 8, 'TCG : fabrication'); await as('Nova', 'tcg_craft', { card: 'mapysse' }, '300'); await as('Nova', 'tcg_craft', { card: 'l-operateur-forme' }, 'ne se fabrique');
+  ok((await as('Nova', 'tcg_decks', { decks: [{ name: ' A ', cards: ['mapysse', 'le-graphiste', 'le-graphiste'], x: 1 }] })).state.decks[0].name === 'A', 'TCG : deck gardé');
+  for (const c of [['faux'], ['mapysse', 'le-pomelo-d-or'], ['le-graphiste', 'le-graphiste', 'le-graphiste'], ['l-operateur-forme']]) await as('Nova', 'tcg_decks', { decks: [{ name: 'B', cards: c }] }, 'invalide');
+  const win = async (n = 60) => { await as('Nova', 'tcg_duel_start'); await run(`update tcg_state set duel_at = now() - interval '${n} seconds' where user_id = '${ids.Nova}'`); return (await as('Nova', 'tcg_duel_end', { result: 'win' })).reward; };
+  ok(await win(5) === 0, 'TCG : victoire trop rapide sans gain'); ok([await win(), await win(), await win(), await win()].join() === '5,5,5,0', 'TCG : 3 victoires payées par jour'); ok((await as('Nova', 'tcg_duel_end', { result: 'win' })).reward === 0 && (await st('Nova')).stats.wins === 4, 'TCG : une partie = un résultat');
+  await run(`update tcg_state set state = jsonb_set(state, '{owned}', (select jsonb_object_agg(id, 1) from tcg_cards where faction = 'RSE')) || '{"confettis": 50}' where user_id = '${ids.Nova}'`);
+  ok((await as('Nova', 'tcg_craft', { card: 'le-graphiste' })).state.titles.join() === 'Service à Lui Seul', 'TCG : titre de faction');
+  ok((await db.query(`select count(*)::int n from information_schema.role_table_grants where table_name like 'tcg%' and grantee in ('anon', 'authenticated')`)).rows[0].n === 0, 'TCG : tables fermées au navigateur');
+}
+
 console.log(`\n${passes} vérifications OK, ${fails} échec(s)`);
 process.exit(fails ? 1 : 0);

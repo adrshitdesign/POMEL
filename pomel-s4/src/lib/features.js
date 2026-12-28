@@ -27,7 +27,7 @@ export async function loadFeatures({ celebrate = true } = {}) {
 const row = (id) => features.state?.features.find((f) => f.id === id);
 // Tant que l'état n'est pas chargé, on n'empêche rien (le serveur vérifie de toute façon)
 export const isOpen = (id) => !features.loaded || !!row(id)?.open;
-export const lockedFeatureForRoute = (route) => { const f = FEATURE_BY_ROUTE[route]; return f && !isOpen(f.id) ? f : null; };
+export const lockedFeatureForRoute = (route) => { const f = FEATURE_BY_ROUTE[route]; return f && !isOpen(f.id) && !(f.later && seesAll()) ? f : null; }; // later : un admin peut l'essayer avant tout le monde
 export const isAdmin = () => !!features.state?.is_admin;
 // Jeu fermé temporairement par un admin (onglet Ouvertures)
 export const gameClosed = (g) => !!features.state?.games_closed?.includes(g);
@@ -59,7 +59,7 @@ export const routeAllowed = (name, arg = null) => !isPrelaunch() || PRELAUNCH_RO
 export function roadmap() {
   const st = features.state;
   if (!st) return [];
-  return FEATURES.map((f) => ({ ...f, ...row(f.id) })).sort((a, b) => (a.open === b.open ? a.day - b.day : a.open ? -1 : 1));
+  return FEATURES.map((f) => ({ ...f, ...row(f.id) })).filter((f) => !f.later || f.open).sort((a, b) => (a.open === b.open ? a.day - b.day : a.open ? -1 : 1));
 }
 export function nextFeature() {
   return roadmap().filter((f) => !f.open).sort((a, b) => a.day - b.day)[0] || null;

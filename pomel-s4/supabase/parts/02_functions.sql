@@ -2680,6 +2680,116 @@ where (g.week = _week() and _lb_val(p.scores -> 'drive', 'week') = g.score) or (
 order by g.track, g.user_id, g.score desc
 on conflict (track, user_id) do nothing;
 
+-- ── TCG Pomel ────────────────────────────────────────────────────
+-- Mêmes règles que src/games/tcg/collection.js. Fermé aux joueurs tant que la nouveauté « tcg » n'est pas ouverte ; un admin peut l'essayer avant.
+create or replace function _tcg_in() returns uuid language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  perform _live();
+  if not coalesce((select is_admin from profiles where id = u), false) then perform _need('tcg'); end if;
+  insert into tcg_state (user_id, state) values (u, '{"v":1,"owned":{},"holo":{},"confettis":0,"pityCount":0,"opened":0,"lastFreeWeek":null,"decks":[],"stats":{"wins":0,"losses":0,"draws":0},"botWins":{"day":null,"n":0},"titles":[]}') on conflict do nothing;
+  return u;
+end $$;
+create or replace function _tcg_n(p jsonb, k text) returns int language sql immutable as $$ select coalesce((p ->> k)::int, 0) $$;
+-- Titres d'album : une faction complète = un titre
+create or replace function _tcg_titles(s jsonb) returns jsonb language sql stable as $$
+  select jsonb_set(s, '{titles}', (s -> 'titles') || coalesce((select jsonb_agg(t.title order by t.f) from (values
+    ('Prod', 'Toute la Prod'), ('SSI/Dev', 'Root du SSI'), ('Projet', 'Maître du Gantt'), ('Conformité', 'Gardien du Règlement'), ('Créa', 'Directeur de Création'),
+    ('Formation', 'Formateur Certifié'), ('RSE', 'Service à Lui Seul'), ('Légendes', 'Légende de la Maison')) t(f, title)
+    where not s -> 'titles' ? t.title and not exists (select 1 from tcg_cards c where c.faction = t.f and not c.hors and _tcg_n(s -> 'owned', c.id) = 0)), '[]'))
+$$;
+create or replace function _tcg_out(u uuid, s jsonb, extra jsonb default '{}') returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  update tcg_state set state = s, updated_at = now() where user_id = u;
+  return jsonb_build_object('state', s, 'balance', (select balance from profiles where id = u)) || extra;
+end $$;
+create or replace function tcg_load() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _tcg_in();
+begin return (select jsonb_build_object('state', t.state, 'balance', p.balance) from tcg_state t join profiles p on p.id = t.user_id where t.user_id = u); end $$;
+create or replace function tcg_open(p_kind text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _tcg_in(); s jsonb; price int; packs jsonb := '[]'; pack jsonb; pity int; r text; x float8; slot int; cid text; h boolean; n int;
+begin
+  if coalesce(p_kind, '') not in ('single', 'box', 'free') then perform _err('Type de booster inconnu.'); end if;
+  select state into s from tcg_state where user_id = u for update;
+  if p_kind = 'free' and s ->> 'lastFreeWeek' = _week() then perform _err('Ton booster gratuit de la semaine est déjà pris.'); end if;
+  price := case p_kind when 'single' then 3000 when 'box' then 13500 else 0 end;
+  if price > 0 then perform _credit(u, -price, 'tcg', case p_kind when 'box' then 'TCG Pomel — coffret de 5 boosters' else 'TCG Pomel — booster' end);
+  else s := s || jsonb_build_object('lastFreeWeek', _week()); end if;
+  pity := _tcg_n(s, 'pityCount'); n := case p_kind when 'box' then 5 else 1 end;
+  for k in 1..n loop
+    pity := pity + 1; pack := '[]';
+    for slot in 1..5 loop
+      if slot <= 2 then r := 'Commune'; elsif slot <= 4 then r := 'Peu commune';
+      else x := random(); r := case when pity >= 30 or x >= 0.95 then 'Légendaire' when x >= 0.75 then 'Épique' else 'Rare' end; if r = 'Légendaire' then pity := 0; end if; end if;
+      select id into cid from tcg_cards where rarity = r and not hors order by random() limit 1;
+      h := random() < 0.02;
+      pack := pack || jsonb_build_object('id', cid, 'rarete', r, 'holo', h, 'isNew', _tcg_n(s -> 'owned', cid) = 0);
+      s := jsonb_set(s, array['owned', cid], to_jsonb(_tcg_n(s -> 'owned', cid) + 1));
+      if h then s := jsonb_set(s, array['holo', cid], to_jsonb(_tcg_n(s -> 'holo', cid) + 1)); end if;
+    end loop;
+    packs := packs || jsonb_build_array(pack);
+  end loop;
+  s := _tcg_titles(s || jsonb_build_object('pityCount', pity, 'opened', _tcg_n(s, 'opened') + n));
+  insert into tcg_openings (user_id, kind, price, cards) values (u, p_kind, price, packs);
+  return _tcg_out(u, s, jsonb_build_object('packs', packs));
+end $$;
+create or replace function tcg_craft(p_card text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _tcg_in(); s jsonb; c tcg_cards;
+begin
+  select state into s from tcg_state where user_id = u for update;
+  select * into c from tcg_cards where id = p_card and not hors;
+  if c.id is null then perform _err('Cette carte ne se fabrique pas.'); end if;
+  if _tcg_n(s, 'confettis') < c.craft then perform _err('Il faut ' || c.craft || ' Confettis.'); end if;
+  s := jsonb_set(s || jsonb_build_object('confettis', _tcg_n(s, 'confettis') - c.craft), array['owned', c.id], to_jsonb(_tcg_n(s -> 'owned', c.id) + 1));
+  return _tcg_out(u, _tcg_titles(s));
+end $$;
+-- Une carte précise (il en reste toujours 1), ou tous les doubles si p_card est vide (il en reste toujours 2). Les holos sont gardées.
+create or replace function tcg_shred(p_card text default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _tcg_in(); s jsonb; c record; k int; n int := 0; gain int := 0;
+begin
+  select state into s from tcg_state where user_id = u for update;
+  for c in select * from tcg_cards where p_card is null or id = p_card loop
+    k := least(_tcg_n(s -> 'owned', c.id) - case when p_card is null then 2 else 1 end, _tcg_n(s -> 'owned', c.id) - _tcg_n(s -> 'holo', c.id));
+    if p_card is not null then k := least(k, 1); end if;
+    if k > 0 then s := jsonb_set(s, array['owned', c.id], to_jsonb(_tcg_n(s -> 'owned', c.id) - k)); n := n + k; gain := gain + k * c.shred; end if;
+  end loop;
+  if p_card is not null and n = 0 then perform _err('Rien à déchiqueter : le dernier exemplaire et les holos se gardent.'); end if;
+  return _tcg_out(u, s || jsonb_build_object('confettis', _tcg_n(s, 'confettis') + gain), jsonb_build_object('cards', n, 'gain', gain));
+end $$;
+-- Decks : 12 au plus, 20 cartes au plus (un deck incomplet se garde comme brouillon), cartes connues, 2 exemplaires et 1 Légendaire au plus
+create or replace function tcg_decks(p_decks jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _tcg_in(); s jsonb; d jsonb; out jsonb := '[]';
+begin
+  if jsonb_typeof(p_decks) is distinct from 'array' or length(p_decks::text) > 20000 then perform _err('Decks invalides.'); end if;
+  if jsonb_array_length(p_decks) > 12 then perform _err('12 decks au maximum.'); end if;
+  for d in select * from jsonb_array_elements(p_decks) loop
+    if jsonb_typeof(d) <> 'object' or jsonb_typeof(d -> 'cards') is distinct from 'array' or jsonb_array_length(d -> 'cards') > 20
+      or exists (select 1 from jsonb_array_elements_text(d -> 'cards') x left join tcg_cards c on c.id = x and not c.hors group by x, c.id having c.id is null or count(*) > 2)
+      or (select count(*) from jsonb_array_elements_text(d -> 'cards') x join tcg_cards c on c.id = x where c.rarity = 'Légendaire') > 1 then perform _err('Deck invalide.'); end if;
+    out := out || jsonb_build_object('name', left(coalesce(nullif(trim(d ->> 'name'), ''), 'Deck'), 30), 'cards', d -> 'cards');
+  end loop;
+  select state into s from tcg_state where user_id = u for update;
+  return _tcg_out(u, s || jsonb_build_object('decks', out));
+end $$;
+-- Duel contre le bot : 5 Confettis par victoire, 3 fois par jour, pour une partie d'au moins 40 secondes lancée par tcg_duel_start
+create or replace function tcg_duel_start() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _tcg_in();
+begin update tcg_state set duel_at = now() where user_id = u; return jsonb_build_object('ok', true); end $$;
+create or replace function tcg_duel_end(p_result text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _tcg_in(); t tcg_state; s jsonb; w int; gain int := 0; k text := case p_result when 'win' then 'wins' when 'loss' then 'losses' when 'draw' then 'draws' end;
+begin
+  if k is null then perform _err('Résultat inconnu.'); end if;
+  select * into t from tcg_state where user_id = u for update; s := t.state;
+  if t.duel_at is null or (p_result = 'win' and t.duel_at > now() - interval '40 seconds') then return _tcg_out(u, s, jsonb_build_object('reward', 0)); end if;
+  update tcg_state set duel_at = null where user_id = u;
+  s := jsonb_set(s, array['stats', k], to_jsonb(_tcg_n(s -> 'stats', k) + 1));
+  if p_result = 'win' then
+    w := case when s -> 'botWins' ->> 'day' = _day()::text then _tcg_n(s -> 'botWins', 'n') else 0 end;
+    if w < 3 then gain := 5; s := s || jsonb_build_object('confettis', _tcg_n(s, 'confettis') + 5, 'botWins', jsonb_build_object('day', _day(), 'n', w + 1)); end if;
+  end if;
+  return _tcg_out(u, s, jsonb_build_object('reward', gain));
+end $$;
+
 -- ── Droits d'exécution ──────────────────────────────────────────
 -- Pomels gagnés : recalculé depuis l'historique (même résultat si on relance)
 update profiles p set won = coalesce((select sum(_won(t.type, t.amount, t.label)) from tx t where t.user_id = p.id), 0);
