@@ -2,7 +2,7 @@
 // Repère de la voiture : avant = +Z, gauche = +X. Réglages par voiture : `pov` dans cars.js.
 //   eye : yeux du conducteur ; wheel : centre, rayon et inclinaison (rad) du volant ; cap : cache posé sur le moyeu
 //   (pas de marque en jeu) ; make : rayon du volant fabriqué ici ; light : éclairage de l'habitacle ;
-//   dials / screen : compteurs à aiguilles ou écran posés sur ceux du modèle, qui sont figés ; plate : cache ; hide : pièces retirées dans cette vue seulement, en plus des vitres.
+//   dials / screen : compteurs à aiguilles ou écran posés sur ceux du modèle, qui sont figés ; plate : cache ; radio : écran central ; hide : pièces retirées dans cette vue seulement, en plus des vitres.
 import * as THREE from 'three';
 
 const GLASS = /glass|window/i, NOT_GLASS = /light|black/i;
@@ -85,6 +85,30 @@ function buildScreen(w, h) {
   return { mesh: new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })), draw };
 }
 
+// Autoradio : façade à boutons (Citadine) ou écran central ; draw(titre, temps) : titre vide = éteint, le titre long défile
+function buildRadio(w, h, knobs) {
+  const W = 512, H = Math.round((W * h) / w), tex = canvasTex(W, H, () => {}), k = tex.image.getContext('2d'); let last = null;
+  const [x0, y0, lw, lh] = knobs ? [106, 20, 300, 76] : [0, 0, W, H], fs = knobs ? 40 : 46;
+  const draw = (title, t) => {
+    const f = title ? Math.floor(t * 8) : 0, key = title + '|' + f; if (key === last) return; last = key;
+    k.textBaseline = 'middle'; k.fillStyle = knobs ? '#121315' : '#07090c'; k.fillRect(0, 0, W, H);
+    if (knobs) { k.fillStyle = '#2e3135'; for (let i = 0; i < 6; i++) k.fillRect(122 + i * 46, 108, 38, 22); for (const x of [54, 458]) { k.beginPath(); k.arc(x, 74, 34, 0, 7); k.fill(); } for (const x of [100, 256, 412]) { k.fillStyle = '#2a2d31'; k.beginPath(); k.arc(x, 196, 40, 0, 7); k.fill(); k.fillStyle = '#e8eaec'; k.fillRect(x - 3, 160, 6, 24); } k.fillStyle = title ? '#0a1a12' : '#0b0e0c'; k.fillRect(x0, y0, lw, lh); }
+    k.save(); k.beginPath(); k.rect(x0 + 8, y0, lw - 16, lh); k.clip();
+    const y = knobs ? y0 + lh / 2 + 2 : H * 0.66, ink = knobs ? '#7dffb0' : '#fff';
+    if (title) {
+      k.font = `700 ${fs}px ${knobs ? 'monospace' : 'sans-serif'}`; k.fillStyle = ink;
+      const tw = k.measureText(title).width, room = lw - 24;
+      if (tw <= room) { k.textAlign = 'center'; k.fillText(title, x0 + lw / 2, y); }
+      else { const step = tw + 90, x = x0 + 12 - ((f * 11) % step); k.textAlign = 'left'; k.fillText(title, x, y); k.fillText(title, x + step, y); }
+      if (!knobs) for (let i = 0; i < 24; i++) { const v = 0.25 + 0.75 * Math.abs(Math.sin(f * 0.9 + i * 1.7) * Math.cos(f * 0.37 + i * 0.6)); k.fillStyle = i % 3 ? '#59c8ff' : '#F5CF4A'; k.fillRect(28 + i * 19.2, H * 0.4 - v * H * 0.24, 12, v * H * 0.24); }
+    } else if (!knobs) { k.font = '700 34px sans-serif'; k.textAlign = 'center'; k.fillStyle = '#39414a'; k.fillText('POMEL FM', W / 2, H / 2); }
+    k.restore(); tex.needsUpdate = true;
+  };
+  draw('', 0);
+  const mat = knobs ? new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.5 }) : new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+  return { mesh: new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat), draw };
+}
+
 // Tableau de bord de la Citadine : planche, casquette, compteurs à aiguilles, aérateurs, radio
 function buildDash(body, w) {
   const g = new THREE.Group(); body.add(g);
@@ -114,11 +138,10 @@ function buildDash(body, w) {
   const vent = canvasTex(256, 128, (k, W, H) => { k.fillStyle = '#050506'; k.fillRect(0, 0, W, H); for (let i = 0; i < 6; i++) { k.fillStyle = '#34373b'; k.fillRect(8, 10 + i * 20, W - 16, 8); } k.fillStyle = '#4a4e53'; k.fillRect(W / 2 - 6, 6, 12, H - 12); });
   const ventM = new THREE.MeshStandardMaterial({ map: vent, roughness: 0.7 });
   for (const x of [0.6, 0.07, -0.07, -0.6]) front(new THREE.PlaneGeometry(0.115, 0.058), ventM, x, 0.765, 0.002);
-  const radio = canvasTex(512, 256, (k, W, H) => { k.fillStyle = '#121315'; k.fillRect(0, 0, W, H); k.fillStyle = '#0a1a12'; k.fillRect(120, 24, 272, 62); k.fillStyle = '#7dffb0'; k.font = '700 44px monospace'; k.textAlign = 'center'; k.textBaseline = 'middle'; k.fillText('POMEL FM', 256, 58); k.fillStyle = '#2e3135'; for (let i = 0; i < 6; i++) k.fillRect(122 + i * 46, 104, 38, 24); for (const x of [58, 454]) { k.beginPath(); k.arc(x, 74, 34, 0, 7); k.fill(); } for (const x of [100, 256, 412]) { k.fillStyle = '#2a2d31'; k.beginPath(); k.arc(x, 196, 40, 0, 7); k.fill(); k.fillStyle = '#e8eaec'; k.fillRect(x - 3, 160, 6, 24); } });
-  front(new THREE.PlaneGeometry(0.21, 0.105), new THREE.MeshStandardMaterial({ map: radio, emissiveMap: radio, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.5 }), 0, 0.675, -0.012).rotation.x = -0.3;
+  const radio = buildRadio(0.21, 0.105, true); radio.mesh.position.set(0, 0.675, 0.565); radio.mesh.rotation.set(-0.3, Math.PI, 0); g.add(radio.mesh);
   front(new THREE.PlaneGeometry(0.36, 0.004), dark, -0.38, 0.72, 0.004);
   g.traverse((o) => { o.castShadow = false; });
-  return dials;
+  return { dials, radio };
 }
 
 export function mountCockpit(car, cfg, dark) {
@@ -129,9 +152,11 @@ export function mountCockpit(car, cfg, dark) {
   car.body.add(holder); holder.add(turn);
   // habitacle peint avec la carrosserie sur le modèle : rendu mat, sinon la planche brille comme le capot
   if (p.matte) cut(car, new THREE.Box3(new THREE.Vector3(...p.matte[0]), new THREE.Vector3(...p.matte[1]))).forEach((m) => { if (m.material.clearcoat) m.material = new THREE.MeshStandardMaterial({ name: m.material.name, map: m.material.map, vertexColors: m.material.vertexColors, side: m.material.side, roughness: 0.85, metalness: 0, envMapIntensity: 0.6 }); });
-  let dials = p.dash ? buildDash(car.body, w) : null, screen = null;
-  const face = (o, [x, y, z], tilt) => { o.position.set(x, y, z); o.rotation.set(tilt, Math.PI, 0, 'YXZ'); o.rotation.x = -tilt; car.body.add(o); };
+  const dash = p.dash ? buildDash(car.body, w) : null;
+  let dials = dash?.dials, screen = null, radio = dash?.radio;
+  const face = (o, [x, y, z], tilt, yaw = 0) => { o.position.set(x, y, z); o.rotation.set(-tilt, Math.PI + yaw, 0, 'YXZ'); car.body.add(o); };
   if (p.dials) { dials = [buildDial(p.dials.r[0], 8, 1, 6.5, 'tr/min × 1000'), buildDial(p.dials.r[1], 260, 20, 999, 'km/h')]; dials.forEach((d, i) => face(d.group, p.dials.at[i], p.dials.tilt)); }
+  if (p.radio) { radio = buildRadio(p.radio.w, p.radio.h); radio.mesh.material.color.setHex(dark ? 0x6c6c6c : 0xb0b0b0); face(radio.mesh, p.radio.at, p.radio.tilt, p.radio.yaw); }
   if (p.screen) { // de nuit, écran baissé : pas de halo
     screen = buildScreen(p.screen.w, p.screen.h); screen.mesh.material.color.setHex(dark ? 0x6c6c6c : 0xd0d0d0); face(screen.mesh, p.screen.at, p.screen.tilt); }
   if (!p.dash) { const parts = cutWheel(car, w, axis); car.root.updateMatrixWorld(true); parts.forEach((m) => (w.make ? m.removeFromParent() : turn.attach(m))); }
@@ -147,6 +172,7 @@ export function mountCockpit(car, cfg, dark) {
   car.pov = {
     eye: new THREE.Vector3(...p.eye), light: p.light || 1,
     show(v) { if (v !== on) { on = v; hidden.forEach((o) => { o.visible = !v; }); mirrors.forEach((m) => { m.color.setHex(v ? 0x6e747a : 0xffffff); m.roughness = v ? 0.3 : 0; }); } },
+    radio(title, t) { if (on) radio?.draw(title, t); },
     // steer : braquage des roues (rad) ; rpm : 0 à 1 ; gear : rapport affiché ; kmh ; krpm : milliers de tours
     update(steer, rpm, gear, kmh, krpm) {
       if (!on) return;

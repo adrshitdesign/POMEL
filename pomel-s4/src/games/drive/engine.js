@@ -11,6 +11,7 @@ import { CARS, loadSetup, carStats } from './cars.js';
 import { buildTrack, buildWorld, loadScenery, HW, CURB, N } from './world.js';
 import { loadCar, ghostOf } from './car.js';
 import { mountCockpit } from './cockpit.js';
+import { createRadio } from './radio.js';
 import { vehicle, driveStep, resetDrive } from './physics.js';
 import { createDriveAudio } from './audio.js';
 import { smokeFx, sparkFx, tailLights } from './fx.js';
@@ -170,6 +171,13 @@ const ENGINE = {
       .dh-snd svg { width: 18px; height: 18px; } .dh-snd.off { color: #ff8a95; border-color: rgba(255, 124, 134, .45); }
       .dh.compact .dh-snd { top: 8px; right: 50px; }
       .dh.compact .dh-rs { right: 92px; }
+      /* autoradio : ♪ et morceau suivant à gauche des autres boutons (2e rangée en petit cadre), titre affiché quelques secondes */
+      .dh-snd.dh-radio { right: 144px; } .dh-snd.dh-next { right: 188px; } .dh-snd.dh-radio.on { color: #F5CF4A; border-color: rgba(245, 207, 74, .5); }
+      .dh.compact .dh-snd.dh-radio { top: 50px; right: 8px; } .dh.compact .dh-snd.dh-next { top: 50px; right: 50px; }
+      .dh.compact.touch :is(.dh-fs, .dh-snd) { width: 34px; height: 34px; right: 6px; } .dh.compact.touch .dh-snd { right: 43px; } .dh.compact.touch .dh-rs { right: 80px; }
+      .dh.compact.touch .dh-snd.dh-radio { top: 8px; right: 117px; } .dh.compact.touch .dh-next { display: none !important; } /* éteindre puis rallumer change de morceau */
+      .dh-now { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); max-width: 46%; padding: 6px 14px; border-radius: 999px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .35s; }
+      .dh-now.show { opacity: 1; } .dh.compact .dh-now { top: 92px; font-size: 11px; max-width: 70%; }
       @keyframes dhPop { 0% { transform: scale(1.9); opacity: 0; } 30% { transform: scale(1); opacity: 1; } 80% { opacity: 1; } 100% { transform: scale(.9); opacity: 0; } }
       @keyframes dhIn { from { opacity: 0; transform: translateX(-50%) skewX(-10deg) translateY(-10px); } }
       @keyframes dhFade { from { opacity: 0; } }
@@ -188,6 +196,9 @@ const ENGINE = {
       <div data-h="fin" class="dh-fin" role="status"></div>
       <button data-h="fs" class="dh-fs" title="Plein écran" aria-label="Plein écran">⤢</button>
       <button data-h="snd" class="dh-snd" title="Couper le son (M)" aria-label="Couper le son" aria-pressed="false"></button>
+      <button data-h="radio" class="dh-snd dh-radio" title="Autoradio (T)" aria-label="Autoradio" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></button>
+      <button data-h="next" class="dh-snd dh-next" title="Morceau suivant (N)" aria-label="Morceau suivant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l10 7-10 7zM19 5v14"/></svg></button>
+      <div data-h="now" class="dh-now dh-box" role="status"></div>
       <button data-h="rs" class="dh-fs dh-rs" title="Recommencer (Entrée · Start sur la manette)" aria-label="Recommencer la course">↻</button>
       <div data-h="loading" class="dh-load">CHARGEMENT DU CIRCUIT…</div>`;
     frame.appendChild(hud);
@@ -406,7 +417,7 @@ const ENGINE = {
 
     // ── Physique ──
     // Manette (Xbox, PlayStation…) : stick gauche pour diriger, gâchettes pour accélérer / freiner (dosables),
-    // A ou RB frein à main, Y replacer, X caméra. Prend la main dès qu'on la touche ; le clavier la reprend pareil.
+    // A ou RB frein à main, Y replacer, X caméra, croix haut autoradio, croix gauche / droite morceau. Prend la main dès qu'on la touche ; le clavier la reprend pareil.
     const padBtn = {};
     let padOn = false;
     function gamepad() {
@@ -418,6 +429,7 @@ const ENGINE = {
       const edge = (i, fn) => { const on = b(i) > 0.5; if (on && !padBtn[i]) fn(); padBtn[i] = on; };
       edge(3, () => { if (st.phase === 'race') { place(st.idx); flash('VOITURE REPLACÉE', 1); } });
       edge(2, () => (camMode = (camMode + 1) % 3));
+      if (st.phase === 'race' || st.phase === 'count') { edge(12, toggleRadio); edge(15, () => radio.next()); edge(14, () => radio.next(-1)); }
       if (thr > 0.05 || brk > 0.05 || steer || b(0) || b(5)) padOn = true;
       if (!padOn) return null;
       if (st.phase === 'intro' && (thr > 0.3 || b(0) > 0.5)) st.introT = 0;
@@ -721,7 +733,15 @@ const ENGINE = {
     const SND_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
     const SND_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>';
     const syncSnd = () => { const b = $h('snd'); if (!b) return; b.innerHTML = muted ? SND_OFF : SND_ON; b.classList.toggle('off', muted); b.setAttribute('aria-pressed', String(muted)); b.title = muted ? 'Remettre le son (M)' : 'Couper le son (M)'; b.setAttribute('aria-label', b.title); };
-    const audioStart = () => { if (!muted) sound.start(carStatsCur?.id || CARS[0].id); };
+    // Autoradio (radio.js) : allumé ou éteint, retenu sur cet appareil
+    let nowT = 0;
+    const radio = createRadio((t) => { const n = $h('now'); n.textContent = `♪ ${t}`; n.classList.add('show'); clearTimeout(nowT); nowT = setTimeout(() => n.classList.remove('show'), 4000); });
+    const syncRadio = () => { const b = $h('radio'); b.classList.toggle('on', radio.on); b.setAttribute('aria-pressed', String(radio.on)); $h('next').style.display = radio.on && radio.many ? '' : 'none'; if (!radio.on) $h('now').classList.remove('show'); };
+    const toggleRadio = () => { if (radio.toggle() && muted) setMuted(false); syncRadio(); };
+    syncRadio();
+    $h('radio').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); toggleRadio(); });
+    $h('next').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); radio.next(); });
+    const audioStart = () => { if (!muted) { sound.start(carStatsCur?.id || CARS[0].id); radio.wake(); } };
     function setMuted(m) {
       muted = m;
       try { localStorage.setItem('pomel-drive-mute', m ? '1' : '0'); } catch {}
@@ -743,6 +763,7 @@ const ENGINE = {
       if (carStatsCur) sound.setCar(carStatsCur.id);
       const on = (st.phase === 'count' || st.phase === 'race' || st.phase === 'done') && !muted && !paused;
       sound.update({ on, rpm: (st.erpm || 0) * 60 / (2 * Math.PI), rpmN: rn, load: st.load || 0, thr: st.thr || 0, boost: st.boost || 0, speed: st.vl || 0, slip: st.slip || 0, spin: st.spin || 0, curb: !!st.curb, hand: !!st.inp?.hand });
+      radio.update((on || st.phase === 'intro') && !muted && !paused, pov.on); car?.pov?.radio(radio.on ? radio.title() : '', st.t);
     }
 
     // ── Boucle ──
@@ -894,12 +915,14 @@ const ENGINE = {
         if (k === 'Enter' || k === 'NumpadEnter' || k === 'Backspace') { restart(); return; }
         if (k === 'KeyC') camMode = (camMode + 1) % 3;
         if (k === 'KeyM') setMuted(!muted);
+        if (k === 'KeyT' && !e.repeat) toggleRadio();
+        if (k === 'KeyN' && !e.repeat) radio.next();
         audioStart();
       },
       pause() { if (!paused) { paused = true; flash('PAUSE · P POUR REPRENDRE', 9999); } }, togglePause() { paused = !paused; flash(paused ? 'PAUSE' : '', paused ? 9999 : 0.01); },
       dispose() {
         disposed = true; cancelAnimationFrame(raf); ro.disconnect(); ro2.disconnect(); hud.remove();
-        sound.close();
+        sound.close(); radio.close(); clearTimeout(nowT);
         if (document.fullscreenElement === frame) document.exitFullscreen?.();
         scene.traverse((o) => { o.geometry?.dispose?.(); [].concat(o.material || []).forEach((m) => { Object.values(m).forEach((v) => v?.isTexture && v.dispose()); m.dispose?.(); }); });
         scene.environment?.dispose(); post.dispose(); floraDispose();
