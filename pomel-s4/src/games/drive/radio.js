@@ -2,7 +2,8 @@
 // Les morceaux sont les fichiers déposés dans public/drive/radio/ (mp3, m4a, ogg), nommés « Artiste - Titre.mp3 » :
 // la liste est faite toute seule au build (vite.config.js). Dossier vide : une boucle fabriquée ici tourne à la place.
 // SOUNDCLOUD : morceaux d'ADR joués par le lecteur officiel (cadre invisible, créé seulement quand leur tour vient).
-// On ne peut pas les étouffer de l'extérieur, juste baisser le volume ; si le navigateur refuse (iPhone), on passe au suivant.
+// On ne peut pas les étouffer de l'extérieur, juste baisser le volume ; si le navigateur refuse, on les retire jusqu'au prochain chargement.
+// iPhone et iPad : jamais proposés, Safari n'y lance pas un lecteur intégré sans un doigt posé dessus (mettre le mp3 dans le dossier).
 // Dans l'habitacle le son est plein ; vu de l'extérieur il est étouffé, comme à travers les vitres.
 import FILES from 'virtual:drive-radio';
 
@@ -11,7 +12,8 @@ const SOUNDCLOUD = [
   { sc: 2446626099, t: 'Mapysse x ADR x Pas2Repos – Ptit prolo' },
   { sc: 2442547530, t: 'ADR feat. Mapysse – L’avenir en commun' },
 ];
-const LIST = FILES.length ? [...FILES, ...SOUNDCLOUD] : [], SC = 'https://w.soundcloud.com';
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
+const LIST = FILES.length ? [...FILES, ...(IOS ? [] : SOUNDCLOUD)] : [], dead = new Set(), SC = 'https://w.soundcloud.com';
 const BASE = new URL('drive/radio/', document.baseURI).href, KEY = 'pomel-drive-radio';
 const titleOf = (f) => f.t || f.replace(/\.[^.]+$/, '').replace(/^\d+[\s._-]+/, '').replace(/_/g, ' ').replace(/\s+-\s+/, ' – ').trim();
 
@@ -45,15 +47,17 @@ export function createRadio(onTitle) {
   const cur = () => LIST[order[pos]];
   const title = () => (LIST.length ? titleOf(cur()) : 'Pomel FM');
   // Lecteur SoundCloud : on lui parle par messages (play, pause, setVolume), il prévient quand il joue et quand il a fini
-  let sc = null; const dead = new Set();
+  let sc = null;
   const scSay = (method, value) => { if (sc?.ready) sc.frame.contentWindow?.postMessage(JSON.stringify({ method, value }), SC); };
   const scClose = () => { if (!sc) return; clearTimeout(sc.timer); sc.frame.remove(); sc = null; };
-  const scFail = () => { if (!sc) return; dead.add(sc.id); scClose(); skip(1); };
+  const scFail = (blocked) => { // refusé pour un : refusé pour tous
+    if (!sc) return; if (blocked) SOUNDCLOUD.forEach((x) => dead.add(x.sc)); else dead.add(sc.id); scClose(); skip(1);
+  };
   const scVol = () => scSay('setVolume', Math.round(100 * Math.min(1, (inside === false ? 0.3 : 0.8) * vol)));
   function scPlay() {
     if (!sc) return;
     if (sc.ready) { scVol(); scSay('play'); }
-    clearTimeout(sc.timer); if (!sc.ok) sc.timer = setTimeout(scFail, 7000); // pas de réponse ou lecture refusée : morceau suivant
+    clearTimeout(sc.timer); if (!sc.ok) sc.timer = setTimeout(() => scFail(true), sc.ready ? 4000 : 7000); // lecture refusée ou pas de réponse : morceau suivant
   }
   function scOpen(id) {
     const frame = document.createElement('iframe');
@@ -90,6 +94,9 @@ export function createRadio(onTitle) {
   function skip(d) { if (!LIST.length) return; do pos = (pos + d + order.length) % order.length; while (dead.has(cur().sc)); if (!ctx) return; load(); if (playing) run(); if (on) onTitle(title()); }
   const hide = () => { if (document.hidden && playing) { playing = false; halt(); } }; // onglet caché : silence ; update() relance au retour
   document.addEventListener('visibilitychange', hide);
+  // iPhone : un appel, Siri ou un retour dans l'appli peut couper le son ; le prochain toucher le relance
+  const touch = () => { if (on && playing && ctx && (ctx.state !== 'running' || (el && el.paused && !cur().sc))) run(); };
+  document.addEventListener('touchend', touch, { passive: true });
   return {
     get on() { return on; }, title, many: LIST.length > 1,
     // à appeler depuis un clic ou une touche : les navigateurs refusent le son sans geste du joueur
@@ -111,6 +118,6 @@ export function createRadio(onTitle) {
       }
       if (want && cabin !== inside) { inside = cabin; nodes.lp.frequency.setTargetAtTime(cabin ? 9000 : 900, t, 0.08); nodes.out.gain.setTargetAtTime((cabin ? 0.95 : 0.4) * vol, t, 0.08); scVol(); }
     },
-    close() { closed = true; scClose(); window.removeEventListener('message', onMsg); document.removeEventListener('visibilitychange', hide); clearTimeout(wait); if (el) { el.pause(); el.removeAttribute('src'); el.load(); } ctx?.close?.(); ctx = null; },
+    close() { closed = true; scClose(); window.removeEventListener('message', onMsg); document.removeEventListener('visibilitychange', hide); document.removeEventListener('touchend', touch); clearTimeout(wait); if (el) { el.pause(); el.removeAttribute('src'); el.load(); } ctx?.close?.(); ctx = null; },
   };
 }
