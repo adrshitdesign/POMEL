@@ -14,6 +14,7 @@ export const AMBIANCES = {
 };
 
 // grip : adhérence de la chaussée (1 = sec) ; elle multiplie celle de la voiture avant physics.js. wet : route mouillée à l'image.
+// light : réglages de lumière propres au circuit, par-dessus son ambiance (ville la nuit : plus claire que le port).
 // Points de contrôle (x, z, altitude) en mètres (altitude facultative : 0 ; `climb` = dénivelé réel de la route, une fois lissée), sens de course ; le départ est entre le 1er et le 2e point.
 export const TRACKS = [
   { id: 'verger', name: 'Boucle du Verger', amb: 'couchant', theme: 'verger', len: 1468, text: 'À travers les vergers de pomelos : grandes courbes et une épingle au fond.',
@@ -33,7 +34,7 @@ export const TRACKS = [
   // ── Cinq circuits de janvier 2027 ──
   { id: 'dunes', name: 'Piste des Dunes', amb: 'zenith', theme: 'desert', len: 1750, climb: 21, text: 'Plein soleil sur le désert : la route monte et plonge de dune en dune, tout est dans le rythme.',
     ctrl: [[0, 0, 0], [170, 0, 0], [250, 45, 11], [330, 5, 3], [410, 50, 15], [440, 140, 23], [370, 200, 11], [280, 170, 19], [200, 215, 4], [120, 170, 15], [40, 210, 1], [-50, 180, 11], [-80, 80, 4]] },
-  { id: 'periph', name: 'Périph de Minuit', amb: 'nuit', len: 2250, climb: 17, text: 'La ville à fond, sous les néons : deux viaducs, de grandes courbes, et lever le pied coûte cher.',
+  { id: 'periph', name: 'Périph de Minuit', amb: 'nuit', len: 2250, climb: 17, light: { exposure: 1.5, hemiI: 3, sunI: 2.4, fog: 0x1c2856, vignette: 0.28, beam: 130, beamFar: 110 }, text: 'La ville à fond, sous les néons : deux viaducs, de grandes courbes, et lever le pied coûte cher.',
     ctrl: [[0, 0, 0], [-260, 0, 0], [-400, 50, 8], [-450, 170, 15], [-390, 290, 15], [-250, 330, 4], [-130, 290, 1], [-30, 320, 10], [100, 300, 17], [150, 210, 17], [120, 90, 8], [80, 20, 1]] },
   { id: 'dock', name: 'Dock 13', amb: 'brume', theme: 'port', len: 1420, climb: 11, grip: 0.95, wet: true, text: 'Entre les conteneurs, dans la brume : court, nerveux et humide, avec deux ponts à avaler sans élan.',
     ctrl: [[0, 0, 0], [150, 0, 0], [185, 30, 0], [185, 85, 3], [220, 120, 8], [290, 120, 11], [320, 150, 11], [320, 215, 6], [285, 245, 0], [190, 245, 0], [155, 215, 0], [120, 185, 4], [60, 185, 8], [25, 215, 8], [-10, 245, 4], [-70, 245, 0], [-100, 215, 0], [-100, 40, 0], [-65, 0, 0]] },

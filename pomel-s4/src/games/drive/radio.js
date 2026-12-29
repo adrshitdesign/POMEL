@@ -1,11 +1,19 @@
 // Autoradio « Pomel FM » : touche T (ou bouton ♪), N pour changer de morceau.
 // Les morceaux sont les fichiers déposés dans public/drive/radio/ (mp3, m4a, ogg), nommés « Artiste - Titre.mp3 » :
 // la liste est faite toute seule au build (vite.config.js). Dossier vide : une boucle fabriquée ici tourne à la place.
+// SOUNDCLOUD : morceaux d'ADR joués par le lecteur officiel (cadre invisible, créé seulement quand leur tour vient).
+// On ne peut pas les étouffer de l'extérieur, juste baisser le volume ; si le navigateur refuse (iPhone), on passe au suivant.
 // Dans l'habitacle le son est plein ; vu de l'extérieur il est étouffé, comme à travers les vitres.
 import FILES from 'virtual:drive-radio';
 
+const SOUNDCLOUD = [
+  { sc: 2457622146, t: 'ADR x PAS2TRAVAIL x PAS2REPOS – moustachebeat' },
+  { sc: 2446626099, t: 'Mapysse x ADR x Pas2Repos – Ptit prolo' },
+  { sc: 2442547530, t: 'ADR feat. Mapysse – L’avenir en commun' },
+];
+const LIST = FILES.length ? [...FILES, ...SOUNDCLOUD] : [], SC = 'https://w.soundcloud.com';
 const BASE = new URL('drive/radio/', document.baseURI).href, KEY = 'pomel-drive-radio';
-const titleOf = (f) => f.replace(/\.[^.]+$/, '').replace(/^\d+[\s._-]+/, '').replace(/_/g, ' ').replace(/\s+-\s+/, ' – ').trim();
+const titleOf = (f) => f.t || f.replace(/\.[^.]+$/, '').replace(/^\d+[\s._-]+/, '').replace(/_/g, ' ').replace(/\s+-\s+/, ' – ').trim();
 
 // Musique d'attente : 8 mesures de synthé calculées une fois (basse, accords, arpège, batterie)
 async function jingle() {
@@ -32,10 +40,38 @@ async function jingle() {
 export function createRadio(onTitle) {
   let on = false, ctx = null, el = null, loop = null, nodes = null, playing = false, inside = null, fails = 0, wait = 0, closed = false, blessed = false, vol = 1;
   try { on = localStorage.getItem(KEY) === '1'; } catch {}
-  const order = FILES.map((_, i) => i); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  const order = LIST.map((_, i) => i); for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
   let pos = 0;
-  const title = () => (FILES.length ? titleOf(FILES[order[pos]]) : 'Pomel FM');
-  const load = () => { el.src = BASE + encodeURIComponent(FILES[order[pos]]); };
+  const cur = () => LIST[order[pos]];
+  const title = () => (LIST.length ? titleOf(cur()) : 'Pomel FM');
+  // Lecteur SoundCloud : on lui parle par messages (play, pause, setVolume), il prévient quand il joue et quand il a fini
+  let sc = null; const dead = new Set();
+  const scSay = (method, value) => { if (sc?.ready) sc.frame.contentWindow?.postMessage(JSON.stringify({ method, value }), SC); };
+  const scClose = () => { if (!sc) return; clearTimeout(sc.timer); sc.frame.remove(); sc = null; };
+  const scFail = () => { if (!sc) return; dead.add(sc.id); scClose(); skip(1); };
+  const scVol = () => scSay('setVolume', Math.round(100 * Math.min(1, (inside === false ? 0.3 : 0.8) * vol)));
+  function scPlay() {
+    if (!sc) return;
+    if (sc.ready) { scVol(); scSay('play'); }
+    clearTimeout(sc.timer); if (!sc.ok) sc.timer = setTimeout(scFail, 7000); // pas de réponse ou lecture refusée : morceau suivant
+  }
+  function scOpen(id) {
+    const frame = document.createElement('iframe');
+    frame.allow = 'autoplay'; frame.title = 'SoundCloud'; frame.tabIndex = -1; frame.setAttribute('aria-hidden', 'true');
+    frame.style.cssText = 'position:fixed;left:0;bottom:0;width:300px;height:120px;opacity:0;pointer-events:none;border:0;z-index:-1';
+    frame.src = `${SC}/player/?url=${encodeURIComponent(`https://api.soundcloud.com/tracks/${id}`)}&auto_play=false&show_artwork=false&buying=false&sharing=false&download=false`;
+    document.body.appendChild(frame); sc = { id, frame, ready: false, ok: false, timer: 0 };
+  }
+  const onMsg = (e) => {
+    if (!sc || e.origin !== SC || e.source !== sc.frame.contentWindow) return;
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m?.method === 'ready' && !sc.ready) { sc.ready = true; ['play', 'finish', 'error'].forEach((x) => scSay('addEventListener', x)); if (playing) scPlay(); }
+    else if (m?.method === 'play') { sc.ok = true; fails = 0; clearTimeout(sc.timer); scVol(); if (!playing) scSay('pause'); }
+    else if (m?.method === 'finish') skip(1);
+    else if (m?.method === 'error') scFail();
+  };
+  window.addEventListener('message', onMsg);
+  const load = () => { scClose(); const c = cur(); if (c.sc) { el.pause(); if (on) scOpen(c.sc); } else el.src = BASE + encodeURIComponent(c); };
   function ensure() {
     if (ctx) return;
     ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -44,25 +80,25 @@ export function createRadio(onTitle) {
     comp.threshold.value = -20; comp.ratio.value = 4; lim.threshold.value = -4; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.08; // limiteur : pas de saturation ; comp : rapproche les volumes d'un morceau à l'autre
     hp.connect(lp).connect(comp).connect(out).connect(lim).connect(ctx.destination); nodes = { hp, lp, out };
     if (FILES.length) {
-      el = new Audio(); el.preload = 'auto'; load(); ctx.createMediaElementSource(el).connect(hp);
+      el = new Audio(); el.preload = 'auto'; if (cur().sc) el.src = BASE + encodeURIComponent(FILES[0]); load(); // un fichier d'avance : le premier geste débloque ce lecteur, même si SoundCloud commence ctx.createMediaElementSource(el).connect(hp);
       el.addEventListener('ended', () => skip(1)); el.addEventListener('playing', () => { fails = 0; });
-      el.addEventListener('error', () => { if (++fails < FILES.length) skip(1); }); // fichier illisible : on passe au suivant
+      el.addEventListener('error', () => { if (!cur().sc && ++fails < FILES.length) skip(1); }); // fichier illisible : on passe au suivant
     } else jingle().then((b) => { if (closed) return; loop = ctx.createBufferSource(); loop.buffer = b; loop.loop = true; loop.connect(hp); loop.start(); });
   }
-  const run = () => { ctx.resume?.(); el?.play().catch(() => {}); };
-  const halt = () => { el?.pause(); ctx?.suspend?.(); };
-  function skip(d) { if (!FILES.length) return; pos = (pos + d + order.length) % order.length; if (!ctx) return; load(); if (playing) run(); if (on) onTitle(title()); }
+  const run = () => { ctx.resume?.(); if (LIST.length && cur().sc) { if (!sc) scOpen(cur().sc); scPlay(); } else el?.play().catch(() => {}); };
+  const halt = () => { el?.pause(); if (sc) { clearTimeout(sc.timer); scSay('pause'); } ctx?.suspend?.(); };
+  function skip(d) { if (!LIST.length) return; do pos = (pos + d + order.length) % order.length; while (dead.has(cur().sc)); if (!ctx) return; load(); if (playing) run(); if (on) onTitle(title()); }
   const hide = () => { if (document.hidden && playing) { playing = false; halt(); } }; // onglet caché : silence ; update() relance au retour
   document.addEventListener('visibilitychange', hide);
   return {
-    get on() { return on; }, title, many: FILES.length > 1,
+    get on() { return on; }, title, many: LIST.length > 1,
     // à appeler depuis un clic ou une touche : les navigateurs refusent le son sans geste du joueur
     wake() {
       if (!on) return; ensure(); ctx.resume?.();
-      if (el && !blessed) { blessed = true; el.play().then(() => { if (!playing) el.pause(); }).catch(() => { blessed = false; }); } // Safari : la première lecture doit partir du geste
+      if (el && !blessed) { blessed = true; el.play().then(() => { if (!playing || cur().sc) el.pause(); }).catch(() => { blessed = false; }); } // Safari : la première lecture doit partir du geste
     },
     toggle() {
-      on = !on; if (on && ctx && FILES.length > 1) { pos = (pos + 1) % order.length; load(); } // rallumée : morceau suivant
+      on = !on; if (on && ctx && LIST.length > 1) { do pos = (pos + 1) % order.length; while (dead.has(cur().sc)); load(); } else if (!on) scClose(); // rallumée : morceau suivant
       try { localStorage.setItem(KEY, on ? '1' : '0'); } catch {} if (on) { this.wake(); onTitle(title()); } return on; },
     volume(v) { vol = v; inside = null; }, // réglé dans mixer.js ; update() l'applique
     next(d = 1) { if (on) skip(d); },
@@ -73,8 +109,8 @@ export function createRadio(onTitle) {
         playing = want; clearTimeout(wait);
         if (want) { run(); inside = null; } else { nodes.out.gain.setTargetAtTime(0, t, 0.05); wait = setTimeout(halt, 250); }
       }
-      if (want && cabin !== inside) { inside = cabin; nodes.lp.frequency.setTargetAtTime(cabin ? 9000 : 900, t, 0.08); nodes.out.gain.setTargetAtTime((cabin ? 0.95 : 0.4) * vol, t, 0.08); }
+      if (want && cabin !== inside) { inside = cabin; nodes.lp.frequency.setTargetAtTime(cabin ? 9000 : 900, t, 0.08); nodes.out.gain.setTargetAtTime((cabin ? 0.95 : 0.4) * vol, t, 0.08); scVol(); }
     },
-    close() { closed = true; document.removeEventListener('visibilitychange', hide); clearTimeout(wait); if (el) { el.pause(); el.removeAttribute('src'); el.load(); } ctx?.close?.(); ctx = null; },
+    close() { closed = true; scClose(); window.removeEventListener('message', onMsg); document.removeEventListener('visibilitychange', hide); clearTimeout(wait); if (el) { el.pause(); el.removeAttribute('src'); el.load(); } ctx?.close?.(); ctx = null; },
   };
 }

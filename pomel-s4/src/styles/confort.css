@@ -37,6 +37,27 @@
 .now-ico svg { width: 24px; height: 24px; }
 .now.urgent { border-color: var(--flesh); } .now.urgent .now-ico { background: var(--flesh); }
 .now .btn { flex: none; }
+/* ── Proverbe du jour, en grand sur l'accueil ── */
+.quote-day { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 20px; padding: clamp(22px, 3.4vw, 44px); border-radius: calc(var(--r) * 1.3); background: #F5CF4A; color: #0D1712; }
+.quote-day[hidden] { display: none; }
+.quote-day::after { content: '”'; position: absolute; right: 18px; top: -.12em; font: 800 clamp(150px, 22vw, 300px)/1 Georgia, serif; color: #0D1712; opacity: .08; pointer-events: none; }
+.quote-day > * { position: relative; z-index: 1; margin: 0; }
+.qd-label { display: inline-flex; align-items: center; gap: 8px; font: 700 12px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+.qd-label svg { width: 16px; height: 16px; }
+.qd-text { max-width: 24ch; font-size: clamp(32px, 5.4vw, 68px); font-weight: 700; line-height: 1.06; letter-spacing: -.03em; text-wrap: balance; overflow-wrap: anywhere; }
+.qd-text.mid { max-width: 30ch; font-size: clamp(27px, 4.2vw, 52px); line-height: 1.1; }
+.qd-text.long { max-width: 44ch; font-size: clamp(22px, 2.9vw, 36px); line-height: 1.18; letter-spacing: -.02em; }
+.qd-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; font-size: 15px; }
+.qd-who { display: inline-flex; align-items: center; gap: 10px; color: inherit; font-weight: 700; font-size: 17px; text-decoration: none; } .qd-who:hover { color: inherit; text-decoration: underline; }
+.qd-reacts { display: flex; flex-wrap: wrap; gap: 6px; }
+.qd-react { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 42px; height: 40px; padding: 0 10px; border: 1px solid rgba(13, 23, 18, .2); border-radius: 99px; background: rgba(255, 255, 255, .28); color: #0D1712; font-size: 17px; cursor: pointer; }
+.qd-react b { font-size: 13px; } .qd-react:hover { background: rgba(255, 255, 255, .55); }
+.qd-react.mine { background: #0D1712; color: #F5CF4A; border-color: #0D1712; }
+.quote-day .btn-primary { background: #0D1712; color: #F5CF4A; }
+@media (max-width: 420px) { .qd-reacts { gap: 5px; } .qd-react { min-width: 38px; height: 38px; padding: 0 7px; gap: 4px; font-size: 16px; } }
+.quote-day.wait { gap: 12px; padding: 20px clamp(20px, 2.6vw, 32px); }
+.quote-day.wait .qd-text { font-size: clamp(24px, 3vw, 36px); max-width: none; }
+.qd-wait { max-width: 80ch; font-size: 17px; line-height: 1.45; }
 .arrivals { display: flex; flex-direction: column; gap: 12px; }
 .arrivals:empty { display: none; }
 .arr { display: flex; flex-direction: row; align-items: center; gap: 16px; padding: 16px 20px; flex-wrap: wrap; }
@@ -63,7 +84,7 @@
   .hero-text > [data-now] { order: 2; } .hero > .hero-fruit { order: 3; }
   .now { flex-wrap: wrap; padding: 16px; gap: 12px; }
   .now .grow { flex: 1; } .now .btn { width: 100%; }
-  .page:has(.hero) > .arrivals { order: -1; } .page:has(.hero) > .hero { order: -2; }
+  .page:has(.hero) > .arrivals, .page:has(.hero) > .quote-day { order: -1; } .page:has(.hero) > .hero { order: -2; }
   .arr { padding: 16px; } .arr > .row, .arr > .btn { width: 100%; } .arr > .row .btn-primary { flex: 1; }
 }
 

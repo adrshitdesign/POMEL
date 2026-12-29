@@ -121,7 +121,7 @@ const GATE = {
   pokepom_reward: 'pokepom', pokepom_spend: 'pokepom', kv_set: 'pokepom',
   pokepom_feed: 'pokepom', pokepom_raid: 'pokepom', pokepom_raid_hit: 'pokepom', pokepom_raid_claim: 'pokepom', pokepom_challenges_done: 'pokepom',
   pokepom_trade_offer: 'pokepom', pokepom_trade_answer: 'pokepom', pokepom_trade_cancel: 'pokepom', pokepom_trade_claim: 'pokepom', pokepom_trades: 'pokepom',
-  group_create: 'groupes', group_join: 'groupes', group_donate: 'groupes', group_buy: 'groupes',
+  group_create: 'groupes', group_rename: 'groupes', group_join: 'groupes', group_donate: 'groupes', group_buy: 'groupes',
   pfc_challenge: 'pfc', pfc_respond: 'pfc', hotel_create: 'hotel', hotel_buy: 'hotel', conquete_action: 'conquete',
   marche_sell: 'marche_noir', marche_request: 'marche_noir', marche_respond: 'marche_noir',
   jardin_sync: 'verger', jardin_upgrade: 'verger', jardin_exchange: 'verger', orchard_plant: 'verger',
@@ -154,7 +154,7 @@ function meView(u) {
   return {
     ...pub(u), is_admin: !!u.is_admin, owned: u.owned, custom_titles: u.custom_titles, streak: { days: streakDays(u), last: u.streak.last, claimed_today: u.streak.last === today },
     can_spin: u.last_spin !== today && rouletteOpenNow(), spun_today: u.last_spin === today, gift_today: u.last_gift === today,
-    bp: u.bp, s3: u.s3, total_spent: u.total_spent, pfc_today: u.pfc_last === today, mission_today: u.mission_day === today, noel: noelState(u), chest_today: u.chest_day === today,
+    bp: u.bp, s3: u.s3, total_spent: u.total_spent, pfc_today: pfcUsed(u), mission_today: u.mission_day === today, noel: noelState(u), chest_today: u.chest_day === today,
     hotel_today: u.hotel_day === today, stats: u.stats,
   };
 }
@@ -467,7 +467,7 @@ const H = {
       quetes: DB.quetes.filter((q) => (q.target_id === id && ['pending', 'accepted'].includes(q.status)) || (q.creator_id === id && q.status === 'done')).length,
       missions: DB.missions.filter((m) => (m.creator_id === id && m.status === 'done') || (m.taker_id === id && m.status === 'taken')).length,
       marche: DB.marche.filter((l) => l.seller_id === id && l.status === 'reserved').length,
-      pfc: DB.pfc.filter((c) => c.to_id === id && c.status === 'pending').length,
+      pfc: pfcUsed(userById(id)) ? 0 : DB.pfc.filter((c) => c.to_id === id && c.status === 'pending').length,
       proverbe: p && p.author_id === id && !p.text ? 1 : 0,
       roulette: ctx.me.last_spin !== d && rouletteOpenNow() ? 1 : 0,
       bp: ctx.me.bp.palier < 100 && !(ctx.me.bp.today?.day === d && ctx.me.bp.today.done) ? 1 : 0,
@@ -1118,9 +1118,18 @@ const H = {
   group_join: (ctx, { id }) => {
     const g = DB.groups.find((x) => x.id === id); ensure(g, 'Groupe introuvable.');
     ensure(!ctx.me.group_id, 'Quitte d’abord ton groupe.');
-    ensure(Object.values(DB.users).filter((u) => u.group_id === id).length < 6, 'Groupe complet (6 max).');
+    ensure(Object.values(DB.users).filter((u) => u.group_id === id).length < 5, 'Groupe complet (5 max).');
     ctx.me.group_id = id;
     return groupView(g);
+  },
+  group_rename: (ctx, { name }) => {
+    const g = DB.groups.find((x) => x.id === ctx.me.group_id); ensure(g && g.owner_id === ctx.me.id, 'Réservé au chef de groupe.');
+    name = String(name || '').trim(); ensure(name.length >= 2 && name.length <= 28, 'Nom entre 2 et 28 caractères.');
+    ensure(name !== g.name, 'C’est déjà son nom.');
+    ensure(!DB.groups.some((x) => x.id !== g.id && x.name.toLowerCase() === name.toLowerCase()), 'Ce nom est pris.');
+    rateLimit(ctx.me, 'grename', 5, 864e5, 'Doucement : 5 changements de nom par jour au plus.');
+    feed('group', ctx.me, `a renommé le groupe ${g.name} en ${name}.`);
+    g.name = name; return groupView(g);
   },
   group_leave: (ctx) => {
     const g = DB.groups.find((x) => x.id === ctx.me.group_id); ensure(g, 'Tu n’as pas de groupe.');
@@ -1164,6 +1173,7 @@ const H = {
     const t = userById(to); ensure(t && t.id !== ctx.me.id, 'Choisis un adversaire.');
     ensure(PFC_WINS[hand], 'Choisis ta main.');
     ensure(!DB.pfc.some((c) => c.from_id === ctx.me.id && c.status === 'pending'), 'Tu as déjà un défi en attente.');
+    ensure(!pfcUsed(ctx.me), 'Tu as déjà joué aujourd’hui : une seule partie par jour.');
     const c = { id: uid('p'), from_id: ctx.me.id, to_id: t.id, from_hand: hand, to_hand: null, status: 'pending', result: null, created_at: nowIso() };
     DB.pfc.unshift(c);
     notify(t.id, 'pfc', `${ctx.me.pseudo} te défie à Pierre-Feuille-Ciseaux.`, '#/pfc');
@@ -1173,6 +1183,10 @@ const H = {
   pfc_respond: (ctx, { id, hand }) => {
     const c = DB.pfc.find((x) => x.id === id); ensure(c && c.to_id === ctx.me.id && c.status === 'pending', 'Défi introuvable.');
     ensure(PFC_WINS[hand], 'Choisis ta main.');
+    if (pfcUsed(ctx.me)) {
+      ensure(!DB.pfc.some((x) => x.from_id === ctx.me.id && x.status === 'pending'), 'Ta partie du jour est ton défi en attente : annule-le pour répondre à celui-ci.');
+      ensure(false, 'Tu as déjà joué aujourd’hui : réponds demain.');
+    }
     resolvePfc(c, hand);
     return pfcView(c, ctx.me);
   },
@@ -1643,13 +1657,17 @@ function groupView(g) {
 function pfcView(c, me) {
   return { ...c, from: pub(userById(c.from_id)), to: pub(userById(c.to_id)), from_hand: c.status === 'pending' && c.from_id !== me.id ? null : c.from_hand };
 }
+// Une seule partie par jour : celle qu'on lance compte le jour de l'envoi, celle qu'on accepte le jour de la réponse
+function pfcUsed(u) {
+  const d = dayKey();
+  return DB.pfc.some((c) => c.status !== 'cancelled' && ((c.from_id === u.id && dayKey(new Date(c.created_at)) === d) || (c.to_id === u.id && c.status === 'resolved' && dayKey(new Date(c.resolved_at)) === d)));
+}
 function resolvePfc(c, hand) {
   c.to_hand = hand; c.status = 'resolved'; c.resolved_at = nowIso();
   const a = userById(c.from_id), b = userById(c.to_id), d = dayKey();
   if (c.from_hand === hand) c.result = 'draw'; else c.result = PFC_WINS[c.from_hand] === hand ? 'from' : 'to';
   c.winner_id = c.result === 'from' ? a.id : c.result === 'to' ? b.id : null;
   for (const u of [a, b]) {
-    if (u.pfc_last === d) continue;
     u.pfc_last = d;
     const amt = c.result === 'draw' ? 200 : c.winner_id === u.id ? PFC_REWARD : 100;
     credit(u, amt, 'pfc', `Pierre-Feuille-Ciseaux contre ${u === a ? b.pseudo : a.pseudo}`);

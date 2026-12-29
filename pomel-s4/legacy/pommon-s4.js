@@ -1772,7 +1772,7 @@
 
   // Le joueur, redessiné par-dessus le décor (même dessin que la carte de la S3)
   function r3Player(ctx, T) {
-    if (window.PMHD && HDON(ctx)) { const PPq = pmPlayerPos(); PMHD.later((PPq.r - _pmMapViewY) * T + 1.5, () => r3PlayerNow(ctx, T)); return; }
+    if (window.PMHD && HDON(ctx)) { const PPq = pmPlayerPos(); PMHD.later((PPq.r - _pmMapViewY) * T + 1.5, () => r3PlayerNow(ctx, T)); if (window.PMNET.me.say) PMHD.later(9999, () => drawSay(ctx, (PPq.c - _pmMapViewX) * T, (PPq.r - _pmMapViewY) * T, window.PMNET.me)); return; }
     r3PlayerNow(ctx, T);
   }
   function r3PlayerNow(ctx, T) {
@@ -2073,8 +2073,9 @@
   function chips(wrap) {
     let el = wrap.querySelector('.pm-s4-chips');
     if (!el) {
-      wrap.insertAdjacentHTML('beforeend', '<div class="pm-s4-chips"><button type="button" class="pm-s4-team"></button><span class="pm-s4-here"></span></div>'); el = wrap.querySelector('.pm-s4-chips');
+      wrap.insertAdjacentHTML('beforeend', '<div class="pm-s4-chips"><button type="button" class="pm-s4-team"></button><button type="button" class="pm-s4-here"></button></div>'); el = wrap.querySelector('.pm-s4-chips');
       el.firstElementChild.addEventListener('click', () => { G_CENTRE = !G_CENTRE; G_KEY = ''; });
+      el.lastElementChild.addEventListener('click', () => window.pmPeersList && window.pmPeersList());
     }
     const bar = wrap.querySelector('.pm-s4-obj'), top = bar.hidden ? 8 : bar.offsetTop + bar.offsetHeight + 6;
     if (el.dataset.top !== String(top)) { el.dataset.top = top; el.style.top = top + 'px'; }
@@ -2494,7 +2495,7 @@
   }
 
   /* ── Les autres joueurs sur la même carte (déc. 2026) ──
-     Chacun annonce sa case (window.PM_NET, posé par pages/pokepom.js). Rien n'est enregistré, et rien de tout cela n'influe sur la partie. */
+     Chacun annonce sa case (window.PM_NET, posé par pages/pokepom.js). Rien n'est enregistré. Saluer, échanger, défier : pommon-joueurs.js. */
   const PEERS = new Map(), NET = { map: null, ch: null, last: '', at: 0, beat: 0 };
   function netMsg(m) {
     if (!m || typeof m.id !== 'string' || m.id === window.PM_NET.id) return;
@@ -2507,10 +2508,20 @@
     o.n = String(m.n || 'Joueur').slice(0, 20); o.f = [0, 1, 2, 3].includes(m.f) ? m.f : 1; o.busy = !!m.b; o.seen = now;
     o.av = PM_AVATARS.find((a) => a.id === m.av) || PM_AVATARS[0];
     if (m.hi) { NET.beat = 0; }
+    if (window.pmPeerMsg) window.pmPeerMsg(m, o);
   }
   const netSend = (x) => { if (NET.ch) NET.ch.send(Object.assign({ id: window.PM_NET.id, n: window.PM_NET.name, map: NET.map, r: _pmMapPlayer.r, c: _pmMapPlayer.c, f: window.PM_FACE == null ? 1 : window.PM_FACE, av: _pmMapAvatar }, x)); };
   function netLeave() { if (NET.ch) { try { netSend({ bye: 1 }); } catch (e) {} NET.ch.close(); } NET.ch = null; NET.map = null; PEERS.clear(); }
   window.pmS4NetLeave = netLeave;
+  // Pour pommon-joueurs.js (saluer, échanger, défier) ; me = ma propre bulle
+  window.PMNET = { PEERS, me: {}, send: (x) => netSend(x), id: () => window.PM_NET && window.PM_NET.id, toast: (t) => toast(t), sfx: (k) => sfx(k), esc: (t) => esc2(t) };
+  function drawSay(ctx, x, y, s) { // bulle au-dessus d'un joueur, 4 secondes
+    const age = Date.now() - (s.sayAt || 0); if (!s.say || age > 4000) return;
+    ctx.save(); ctx.globalAlpha = Math.min(1, age / 120, (4000 - age) / 300); ctx.font = '700 7px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(s.say).width + 9, by = y - 31;
+    ctx.fillStyle = '#F4EFE6'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x + 8 - w / 2, by, w, 12, 5) : ctx.rect(x + 8 - w / 2, by, w, 12); ctx.moveTo(x + 5, by + 11); ctx.lineTo(x + 8, by + 15); ctx.lineTo(x + 11, by + 11); ctx.fill();
+    ctx.fillStyle = '#0D1712'; ctx.fillText(s.say, x + 8, by + 6.4); ctx.restore();
+  }
   function netTick(M) {
     if (!window.PM_NET || !_pmMapPlayer) return;
     if (NET.map !== M.mapId) { netLeave(); NET.map = M.mapId; NET.ch = window.PM_NET.join(M.mapId, netMsg, () => netSend({ hi: 1 })); NET.last = ''; }
@@ -2536,6 +2547,7 @@
         ctx.fillStyle = 'rgba(13,23,18,.78)'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x + 8 - w / 2, y - 17, w, 8, 4) : ctx.rect(x + 8 - w / 2, y - 17, w, 8); ctx.fill();
         ctx.fillStyle = '#F4EFE6'; ctx.fillText(txt, x + 8, y - 12.7); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
       });
+      if (o.say) PMHD.later(9999, () => drawSay(ctx, x, y, o));
     }
   }
   function drawLife(ctx, M, X, T, t, cols, rows) {
@@ -2811,7 +2823,7 @@
     } catch (e) {} finally { claiming = false; }
   }
   setInterval(() => { if (typeof _pmView !== 'undefined' && _pmView === 'home' && document.getElementById('pm-map-canvas')) claimTrades(); }, 20000);
-  window.pmS4Trades = async function () {
+  window.pmS4Trades = async function (withId) {
     await claimTrades();
     const p = pmGetPlayer();
     let data = { incoming: [], outgoing: [] }, players = [];
@@ -2823,7 +2835,7 @@
     const card = (i) => `<div class="pm-s4-tcard"><canvas width="64" height="64" data-pp="${esc2(i.pokepomId)}"></canvas><b>${esc2(instLabel(i))}</b></div>`;
     ov.innerHTML = `<div class="pm-s4-box" style="width:min(760px,100%)">
       <div class="pm-s4-row"><div class="pm-s4-chap"><span>Échanges</span><b>Troque tes PokePoms avec l’étage</b></div><button class="pm-btn" data-close>Fermer</button></div>
-      <section class="pm-s4-tsec"><h4>Proposer</h4>${mine.length ? `<div class="pm-s4-row" style="justify-content:flex-start"><select data-to>${players.filter((x) => x.id !== me).map((x) => `<option value="${esc2(x.id)}">${esc2(x.pseudo)}</option>`).join('')}</select><select data-give>${opts}</select><button class="pm-btn" data-offer>Proposer l’échange</button></div><p class="pm-s4-note">Le PokePom part en attente jusqu’à la réponse. S’il est refusé, il te revient. Les PokePoms de ton équipe ne s’échangent pas.</p>` : '<p class="pm-s4-note">Il te faut au moins un PokePom hors de ton équipe pour proposer un échange.</p>'}</section>
+      <section class="pm-s4-tsec"><h4>Proposer</h4>${mine.length ? `<div class="pm-s4-row" style="justify-content:flex-start"><select data-to>${players.filter((x) => x.id !== me).map((x) => `<option value="${esc2(x.id)}" ${x.id === withId ? 'selected' : ''}>${esc2(x.pseudo)}</option>`).join('')}</select><select data-give>${opts}</select><button class="pm-btn" data-offer>Proposer l’échange</button></div><p class="pm-s4-note">Le PokePom part en attente jusqu’à la réponse. S’il est refusé, il te revient. Les PokePoms de ton équipe ne s’échangent pas.</p>` : '<p class="pm-s4-note">Il te faut au moins un PokePom hors de ton équipe pour proposer un échange.</p>'}</section>
       <section class="pm-s4-tsec"><h4>On te propose (${data.incoming.length})</h4>${data.incoming.length ? data.incoming.map((t) => `<div class="pm-s4-trow">${card(t.give)}<div class="pm-s4-tside"><span>De <b>${esc2(t.from ? t.from.pseudo : '?')}</b></span>${mine.length ? `<select data-back="${t.id}">${opts}</select><div class="pm-s4-row" style="justify-content:flex-start"><button class="pm-btn" data-accept="${t.id}">Accepter et donner</button><button class="pm-btn" data-decline="${t.id}">Refuser</button></div>` : '<span class="pm-s4-note">Ajoute un PokePom hors équipe pour pouvoir répondre.</span>'}</div></div>`).join('') : '<p class="pm-s4-note">Rien pour l’instant.</p>'}</section>
       <section class="pm-s4-tsec"><h4>En attente (${data.outgoing.length})</h4>${data.outgoing.length ? data.outgoing.map((t) => `<div class="pm-s4-trow">${card(t.give)}<div class="pm-s4-tside"><span>Pour <b>${esc2(t.to ? t.to.pseudo : '?')}</b></span><button class="pm-btn" data-cancel="${t.id}">Annuler</button></div></div>`).join('') : '<p class="pm-s4-note">Aucun échange en attente.</p>'}</section>
     </div>`;
@@ -3071,27 +3083,30 @@
   /* ── Confort mobile : caméra en portrait, toucher pour avancer, barre d'outils défilante ── */
   const isPhone = () => window.matchMedia('(max-width: 700px)').matches;
   let holdTimer = null;
-  function tapMove(e) {
-    const cv = e.currentTarget, r = cv.getBoundingClientRect();
+  function tapCell(e, cv) {
+    const r = cv.getBoundingClientRect();
     const k = +cv.dataset.k || 1, wL = cv.width / k, hL = cv.height / k;
     let lx = ((e.clientX - r.left) / r.width) * wL, ly = ((e.clientY - r.top) / r.height) * hL;
     if (window.PMHD && k > 1) [lx, ly] = PMHD.untilt(lx, ly, wL, hL); // l'image est inclinée : on revient aux cases
     const cam = window.PM_CAM || { ox: 0, oy: 0 };
-    const tx = (lx + cam.ox) / PM_TILE + _pmMapViewX, ty = (ly + cam.oy) / PM_TILE + _pmMapViewY;
+    return [(lx + cam.ox) / PM_TILE + _pmMapViewX, (ly + cam.oy) / PM_TILE + _pmMapViewY];
+  }
+  window.PMNET.cell = (e) => tapCell(e, e.target);
+  function tapMove(e) {
+    const [tx, ty] = tapCell(e, e.currentTarget);
     const dx = tx - (_pmMapPlayer.c + 0.5), dy = ty - (_pmMapPlayer.r + 0.5);
     if (Math.abs(dx) < 0.6 && Math.abs(dy) < 0.6) return null;
     return Math.abs(dx) > Math.abs(dy) ? [0, Math.sign(dx)] : [Math.sign(dy), 0];
   }
   // Touche maintenue = on marche en continu, au rythme d'un pas (sans attendre la répétition du clavier)
   const HELD = [];
-  const KEYDIR = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1], KeyZ: [-1, 0], KeyS: [1, 0], KeyQ: [0, -1], KeyD: [0, 1], KeyW: [-1, 0], KeyA: [0, -1] };
-  document.addEventListener('keydown', (e) => { if (KEYDIR[e.code] && !HELD.includes(e.code)) HELD.push(e.code); });
-  document.addEventListener('keyup', (e) => { const i = HELD.indexOf(e.code); if (i >= 0) HELD.splice(i, 1); });
+  document.addEventListener('keydown', (e) => { const d = pmKeyDir(e); if (d && !HELD.some((h) => h.code === e.code)) HELD.push({ code: e.code, d }); });
+  document.addEventListener('keyup', (e) => { const i = HELD.findIndex((h) => h.code === e.code); if (i >= 0) HELD.splice(i, 1); });
   window.addEventListener('blur', () => { HELD.length = 0; });
   function walkHeld() {
     if (!HELD.length || _pmView !== 'home' || window.PM_LOCK || document.getElementById('pm-lore-overlay')) return;
     if (Date.now() - _pmMapLastStep < PM_STEP_COOLDOWN) return;
-    const d = KEYDIR[HELD[HELD.length - 1]]; if (d) pmMapTryMove(d[0], d[1]);
+    const { d } = HELD[HELD.length - 1]; pmMapTryMove(d[0], d[1]);
   }
   function bindTouchMove(cv) {
     const stop = () => { clearInterval(holdTimer); holdTimer = null; };

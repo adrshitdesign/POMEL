@@ -64,7 +64,7 @@ const ENGINE = {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(60, W / H, 0.1, 6000);
     const D = api.defi ? defiOfDay() : null;
-    const TRK = D ? D.track : api.libre || trackOfWeek(), amb = AMBIANCES[TRK.amb];
+    const TRK = D ? D.track : api.libre || trackOfWeek(), amb = { ...AMBIANCES[TRK.amb], ...TRK.light };
     GHOST_KEY = D ? `pomel-drive-defi-${D.key}-v4` : ghostKey(TRK.id);
     // les fantômes des défis passés ne servent plus
     if (D) try { Object.keys(localStorage).filter((k) => k.startsWith('pomel-drive-defi-') && k !== GHOST_KEY).forEach((k) => localStorage.removeItem(k)); } catch {}
@@ -83,6 +83,7 @@ const ENGINE = {
     const theme = TRK.theme || 'ville';
     const { sunLight, sun, sky } = buildWorld(renderer, scene, track, amb, theme, TRK.amb);
     const post = createPost(renderer, scene, camera, TRK.amb, amb.exposure);
+    if (amb.vignette) post.uniforms.vignette.value = amb.vignette;
     let sceneryUpdate = null;
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const frame = canvas.parentElement;
@@ -387,7 +388,7 @@ const ENGINE = {
       car = next; car.id = cfg.id; car.sig = sig; mountCockpit(car, cfg, amb.night || amb.headlights);
       car.paints.forEach((m, k) => m.color.copy(item ? new THREE.Color(item.value) : car.defaultColors[k]));
       if (amb.headlights) { // phares : un seul projecteur, sans ombre (léger)
-        const hl = new THREE.SpotLight(0xfff2d8, 60, 70, 0.5, 0.55, 1.2);
+        const hl = new THREE.SpotLight(0xfff2d8, amb.beam || 60, amb.beamFar || 70, 0.5, 0.55, 1.2);
         hl.position.set(0, 0.8, cfg.length / 2 - 0.2); hl.target.position.set(0, 0, cfg.length / 2 + 20);
         car.root.add(hl, hl.target);
       }

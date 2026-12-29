@@ -17,13 +17,13 @@ export default {
       el.innerHTML = `<div class="page">
         ${pageSwitch('groupes')}
         ${shortHead({ eyebrow: 'Groupes', title: 'Les groupes <b>de l’étage</b>', actions: mine ? '' : `<button class="btn btn-primary btn-sm" data-create>${icon('plus')}Fonder un groupe</button>`,
-          rules: '<p class="small">Six collègues au plus, un score commun. Chaque semaine, ton groupe marque des points avec vos places dans les classements des jeux et vos duels de PFC.</p><p class="small">La cagnotte sert à acheter bannières, emblèmes et couleurs.</p>' })}
+          rules: '<p class="small">Cinq collègues au plus, un score commun. Chaque semaine, ton groupe marque des points avec vos places dans les classements des jeux et vos duels de PFC.</p><p class="small">La cagnotte sert à acheter bannières, emblèmes et couleurs.</p>' })}
         ${mine ? mineHtml(mine) : ''}
         <section class="section"><span class="eyebrow">Tous les groupes</span>
           <div class="grid" style="--min:300px">${groups.sort((a, b) => b.week_score - a.week_score).map((g, i) => `<article class="card pcard ${groupBannerClass(g)}">
             <div class="row-between"><div class="row"><span class="rank r${i + 1}">${i + 1}</span><span class="icon-tile">${groupEmblem(g)}</span><b class="${groupNameClass(g)}" style="font-size:20px">${esc(g.name)}</b></div><b class="tnum">${nf(g.week_score)} pts</b></div>
-            <div class="row" style="gap:-6px">${g.members.map((m) => avatarHtml(m, 'sm')).join('')}<span class="muted xsmall">${g.members.length}/6</span></div>
-            ${!mine && g.members.length < 6 ? `<button class="btn btn-ghost btn-sm" data-join="${g.id}" style="align-self:flex-start">Rejoindre</button>` : ''}
+            <div class="row" style="gap:-6px">${g.members.map((m) => avatarHtml(m, 'sm')).join('')}<span class="muted xsmall">${g.members.length}/5</span></div>
+            ${!mine && g.members.length < 5 ? `<button class="btn btn-ghost btn-sm" data-join="${g.id}" style="align-self:flex-start">Rejoindre</button>` : ''}
           </article>`).join('') || '<p class="muted">Aucun groupe pour l’instant.</p>'}</div></section>
       </div>`;
     };
@@ -33,13 +33,19 @@ export default {
         <div class="row-between"><div class="row"><span class="icon-tile" style="width:64px;height:64px">${groupEmblem(g)}</span><div class="stack" style="--gap:4px"><span class="label">Ton groupe${chief ? ' · tu es chef' : ''}</span><h2 class="h2 ${groupNameClass(g)}" style="font-weight:800">${esc(g.name)}</h2></div></div>
         <div class="kpis" style="min-width:300px"><div class="kpi"><span class="label">Score semaine</span><span class="v">${nf(g.week_score)}</span></div><div class="kpi"><span class="label">Cagnotte</span><span class="v">${nf(g.cagnotte)}</span></div></div></div>
         <ul class="list">${g.members.map((m) => `<li>${avatarHtml(m, 'sm')}<span class="li-main">${nameHtml(m)}</span>${m.id === g.owner_id ? '<span class="tag zest">Chef</span>' : chief ? `<button class="btn btn-quiet btn-sm" data-kick="${m.id}">Exclure</button>` : ''}</li>`).join('')}</ul>
-        <div class="row"><button class="btn btn-primary" data-donate>${icon('coin')}Donner à la cagnotte</button>${chief ? `<button class="btn btn-ghost" data-shop>${icon('bag')}Boutique du groupe</button>` : ''}<button class="btn btn-danger" data-leave>Quitter le groupe</button></div>
+        <div class="row"><button class="btn btn-primary" data-donate>${icon('coin')}Donner à la cagnotte</button>${chief ? `<button class="btn btn-ghost" data-shop>${icon('bag')}Boutique du groupe</button><button class="btn btn-ghost" data-rename="${esc(g.name)}">${icon('edit')}Renommer</button>` : ''}<button class="btn btn-danger" data-leave>Quitter le groupe</button></div>
       </section>`;
     };
     el.addEventListener('click', async (e) => {
       if (e.target.closest('[data-create]')) {
         modal({ title: 'Fonder un <b>groupe</b>', body: `<form class="stack" data-action="submit:go"><label class="field"><span>Nom du groupe</span><input class="input" name="name" maxlength="28" required placeholder="Les Malicieux"></label><div class="row" style="justify-content:flex-end"><button class="btn btn-primary">Fonder</button></div></form>`,
           actions: { go: async (f, ev, close) => { const r = await act('group_create', { name: f.name.value }).catch(() => null); if (r) { close(); load(); } } } });
+        return;
+      }
+      const rn = e.target.closest('[data-rename]');
+      if (rn) {
+        modal({ title: 'Renommer le <b>groupe</b>', body: `<form class="stack" data-action="submit:go"><label class="field"><span>Nouveau nom</span><input class="input" name="name" minlength="2" maxlength="28" required value="${esc(rn.dataset.rename)}"></label><div class="row" style="justify-content:flex-end"><button class="btn btn-primary">Renommer</button></div></form>`,
+          actions: { go: async (f, ev, close) => { const r = await act('group_rename', { name: f.name.value }).catch(() => null); if (r) { close(); toast(`Ton groupe s’appelle maintenant ${esc(r.name)}.`, { ico: 'group' }); load(); } } } });
         return;
       }
       const j = e.target.closest('[data-join]');

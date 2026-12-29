@@ -274,12 +274,31 @@ await as('Adr', 'group_donate', { amount: 3000 });
 await as('Adr', 'group_buy', { item: 'gb_zest' }).then((r) => ok(r?.equip?.banner === 'gb_zest', 'achat groupe'));
 await as('Adr', 'group_equip', { slot: 'banner', item: null }).then((r) => ok(r?.equip?.banner === null, 'équiper groupe'));
 await as('Adr', 'lb_groups').then((r) => ok(r?.[0]?.week_score > 0, 'score groupe'));
+await as('Adr', 'group_rename', { name: '  Les Zélés ' }).then((r) => ok(r?.name === 'Les Zélés' && r.members.length === 2, 'groupe renommé'));
+await as('Adr', 'group_rename', { name: 'LES ZÉLÉS' }).then((r) => ok(r?.name === 'LES ZÉLÉS', 'changer la casse de son propre nom'));
+await as('Adr', 'group_rename', { name: 'x' }, 'Nom entre');
+await as('Zeste', 'group_rename', { name: 'Putsch' }, 'Réservé au chef');
 await as('Zeste', 'group_leave').then((r) => ok(r === true, 'quitter groupe'));
 await as('Adr', 'groups_list').then((r) => ok(r?.length === 1, 'liste groupes'));
 // PFC
 const c = await as('Adr', 'pfc_challenge', { to: ids.Moka, hand: 'pierre' });
 await as('Moka', 'pfc_list').then((r) => ok(r?.[0]?.from_hand === null, 'main cachée'));
 await as('Moka', 'pfc_respond', { id: c.id, hand: 'feuille' }).then((r) => ok(r?.result === 'to', 'PFC résolu'));
+ok((await as('Adr', 'me')).pfc_today === true && (await as('Moka', 'me')).pfc_today === true, 'PFC : partie du jour jouée des deux côtés');
+await as('Adr', 'pfc_challenge', { to: ids.Zeste, hand: 'pierre' }, 'une seule partie par jour');
+await as('Moka', 'pfc_challenge', { to: ids.Zeste, hand: 'pierre' }, 'une seule partie par jour');
+{ // un défi reçu après avoir joué attend le lendemain ; un défi annulé est rendu
+  const z = await as('Zeste', 'pfc_challenge', { to: ids.Moka, hand: 'pierre' });
+  await as('Moka', 'pfc_respond', { id: z.id, hand: 'feuille' }, 'réponds demain');
+  ok((await as('Moka', 'notifs')).pfc === 0, 'PFC : pas de pastille quand on ne peut plus répondre');
+  await as('Zeste', 'pfc_cancel', { id: z.id });
+  ok((await as('Zeste', 'me')).pfc_today === false, 'PFC : un défi annulé est rendu');
+  const z2 = await as('Zeste', 'pfc_challenge', { to: ids.Moka, hand: 'pierre' });
+  await db.query("update pfc set created_at = created_at - interval '1 day', resolved_at = resolved_at - interval '1 day'");
+  ok((await as('Zeste', 'me')).pfc_today === false, 'PFC : le lendemain, on rejoue');
+  await as('Moka', 'pfc_respond', { id: z2.id, hand: 'ciseaux' }).then((r) => ok(r?.result === 'from', 'PFC : réponse le lendemain'));
+  await run(`delete from pfc where from_id = '${ids.Zeste}'`);
+}
 // Verger
 await as('Adr', 'jardin_sync', { gained: 50 }).then((r) => ok(r?.seeds === 50, 'pépins'));
 await as('Adr', 'jardin_sync', { gained: 999999 }).then((r) => ok(r?.seeds < 200, 'anti-triche pépins'));
@@ -884,6 +903,15 @@ ok((await db.query(`select cap from games where id = 'g2048'`)).rows[0].cap === 
   await run(`update tcg_state set state = jsonb_set(state, '{owned}', (select jsonb_object_agg(id, 1) from tcg_cards where faction = 'RSE')) || '{"confettis": 50}' where user_id = '${ids.Nova}'`);
   ok((await as('Nova', 'tcg_craft', { card: 'le-graphiste' })).state.titles.join() === 'Service à Lui Seul', 'TCG : titre de faction');
   ok((await db.query(`select count(*)::int n from information_schema.role_table_grants where table_name like 'tcg%' and grantee in ('anon', 'authenticated')`)).rows[0].n === 0, 'TCG : tables fermées au navigateur');
+}
+
+{ // Groupes : 5 membres au plus
+  await run(`update features set day = 0 where id = 'groupes'`).catch(() => {});
+  for (const n of ['PleinA', 'PleinB', 'PleinC', 'PleinD', 'PleinE', 'PleinF']) await signup(n);
+  const g5 = await as('PleinA', 'group_create', { name: 'Plein à craquer' });
+  for (const n of ['PleinB', 'PleinC', 'PleinD', 'PleinE']) await as(n, 'group_join', { id: g5.id });
+  await as('PleinF', 'group_join', { id: g5.id }, '5 max');
+  ok((await as('PleinA', 'groups_list')).find((x) => x.id === g5.id).members.length === 5, 'groupe : 5 membres au plus');
 }
 
 console.log(`\n${passes} vérifications OK, ${fails} échec(s)`);

@@ -885,13 +885,19 @@ begin
   return jsonb_build_object('amount', 25000, 'balance', b);
 end $$;
 
+-- Pierre-Feuille-Ciseaux : une seule partie par jour et par joueur. Celle qu'on lance compte le jour de l'envoi
+-- (annulée, elle est rendue), celle qu'on accepte compte le jour de la réponse.
+create or replace function _pfc_used(u uuid) returns boolean language sql stable as $$
+  select exists (select 1 from pfc where status <> 'cancelled' and ((from_id = u and (created_at at time zone 'Europe/Paris')::date = _day())
+    or (to_id = u and status = 'resolved' and (resolved_at at time zone 'Europe/Paris')::date = _day())))
+$$;
 create or replace function _me_view(u uuid) returns jsonb language sql stable as $$
   select _pub(p) || jsonb_build_object(
     'owned', p.owned, 'custom_titles', p.custom_titles,
     'streak', jsonb_build_object('days', _streak_days(p), 'last', p.streak -> 'last', 'claimed_today', (p.streak ->> 'last') = _day()::text),
     'can_spin', (p.last_spin is distinct from _day()) and _roulette_open(), 'spun_today', p.last_spin = _day(), 'gift_today', p.last_gift = _day(),
     'bp', p.bp, 'is_admin', p.is_admin, 's3', case when p.s3 is null then null else jsonb_build_object('pseudo', p.s3 ->> 'pseudo', 'wrapped', jsonb_build_object('avatar', p.s3 -> 'wrapped' -> 'avatar')) end, 'total_spent', p.total_spent,
-    'pfc_today', p.pfc_last = _day(), 'mission_today', p.mission_day = _day(), 'hotel_today', p.hotel_day = _day(), 'stats', p.stats, 'noel', _noel_state(p), 'chest_today', p.chest_day is not distinct from _day())
+    'pfc_today', _pfc_used(p.id), 'mission_today', p.mission_day = _day(), 'hotel_today', p.hotel_day = _day(), 'stats', p.stats, 'noel', _noel_state(p), 'chest_today', p.chest_day is not distinct from _day())
   from profiles p where p.id = u
 $$;
 
@@ -1162,7 +1168,7 @@ begin
     'quetes', (select count(*) from quetes where (target_id = u and status in ('pending', 'accepted')) or (creator_id = u and status = 'done')),
     'missions', (select count(*) from missions where (creator_id = u and status = 'done') or (taker_id = u and status = 'taken')),
     'marche', (select count(*) from marche where seller_id = u and status = 'reserved'),
-    'pfc', (select count(*) from pfc where to_id = u and status = 'pending'),
+    'pfc', (select count(*) from pfc where to_id = u and status = 'pending' and not _pfc_used(u)),
     'proverbe', (select count(*) from proverbes where day = _day() and author_id = u and text is null),
     'roulette', case when p.last_spin is distinct from _day() and _roulette_open() then 1 else 0 end,
     'bp', case when (p.bp ->> 'palier')::int < 100 and not ((p.bp -> 'today' ->> 'day') = _day()::text and coalesce((p.bp -> 'today' ->> 'done')::boolean, false)) then 1 else 0 end,
@@ -2330,11 +2336,26 @@ create or replace function group_join(p_id uuid) returns jsonb language plpgsql 
 declare u uuid := _uid(); g groups;
 begin
   perform _need('groupes');
-  select * into g from groups where id = p_id;
+  select * into g from groups where id = p_id for update;
   if g.id is null then perform _err('Groupe introuvable.'); end if;
   if (select group_id from profiles where id = u) is not null then perform _err('Quitte d’abord ton groupe.'); end if;
-  if (select count(*) from profiles where group_id = p_id) >= 6 then perform _err('Groupe complet (6 max).'); end if;
+  if (select count(*) from profiles where group_id = p_id) >= 5 then perform _err('Groupe complet (5 max).'); end if;
   update profiles set group_id = p_id where id = u;
+  return _group_view(g);
+end $$;
+create or replace function group_rename(p_name text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); g groups;
+begin
+  perform _need('groupes');
+  select g2.* into g from groups g2 join profiles p on p.group_id = g2.id where p.id = u for update of g2;
+  if g.id is null or g.owner_id is distinct from u then perform _err('Réservé au chef de groupe.'); end if;
+  p_name := trim(coalesce(p_name, ''));
+  if length(p_name) < 2 or length(p_name) > 28 then perform _err('Nom entre 2 et 28 caractères.'); end if;
+  if p_name = g.name then perform _err('C’est déjà son nom.'); end if;
+  if exists (select 1 from groups where lower(name) = lower(p_name) and id <> g.id) then perform _err('Ce nom est pris.'); end if;
+  perform _rl(u, 'grename', 5, interval '1 day', 'Doucement : 5 changements de nom par jour au plus.');
+  perform _feed('group', u, 'a renommé le groupe ' || g.name || ' en ' || p_name || '.');
+  update groups set name = p_name where id = g.id returning * into g;
   return _group_view(g);
 end $$;
 create or replace function group_leave() returns boolean language plpgsql security definer set search_path = public as $$
@@ -2401,7 +2422,7 @@ $$;
 create or replace function pfc_list() returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid();
 begin
-  update pfc set status = 'cancelled' where status = 'pending' and created_at < now() - interval '2 days';
+  update pfc set status = 'cancelled' where status = 'pending' and created_at < now() - interval '3 days';
   return (select coalesce(jsonb_agg(_pfc_view(c, u) order by c.created_at desc), '[]') from (select * from pfc where from_id = u or to_id = u order by created_at desc limit 30) c);
 end $$;
 create or replace function pfc_challenge(p_to uuid, p_hand text) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -2410,7 +2431,9 @@ begin
   perform _need('pfc');
   if p_to is null or p_to = u or not exists (select 1 from profiles where id = p_to) then perform _err('Choisis un adversaire.'); end if;
   if p_hand not in ('pierre', 'feuille', 'ciseaux') then perform _err('Choisis ta main.'); end if;
+  perform 1 from profiles where id = u for update;
   if exists (select 1 from pfc where from_id = u and status = 'pending') then perform _err('Tu as déjà un défi en attente.'); end if;
+  if _pfc_used(u) then perform _err('Tu as déjà joué aujourd’hui : une seule partie par jour.'); end if;
   insert into pfc (from_id, to_id, from_hand) values (u, p_to, p_hand) returning * into c;
   perform _notify(p_to, 'pfc', (select pseudo from profiles where id = u) || ' te défie à Pierre-Feuille-Ciseaux.', '#/pfc');
   return _pfc_view(c, u);
@@ -2422,6 +2445,11 @@ begin
   select * into c from pfc where id = p_id and to_id = u and status = 'pending' for update;
   if c.id is null then perform _err('Défi introuvable.'); end if;
   if p_hand not in ('pierre', 'feuille', 'ciseaux') then perform _err('Choisis ta main.'); end if;
+  perform 1 from profiles where id in (c.from_id, u) order by id for update;
+  if _pfc_used(u) then
+    if exists (select 1 from pfc where from_id = u and status = 'pending') then perform _err('Ta partie du jour est ton défi en attente : annule-le pour répondre à celui-ci.'); end if;
+    perform _err('Tu as déjà joué aujourd’hui : réponds demain.');
+  end if;
   if c.from_hand = p_hand then res := 'draw';
   elsif (c.from_hand, p_hand) in (('pierre', 'ciseaux'), ('feuille', 'pierre'), ('ciseaux', 'feuille')) then res := 'from';
   else res := 'to'; end if;
@@ -2430,7 +2458,6 @@ begin
   select * into a from profiles where id = c.from_id;
   select * into b from profiles where id = c.to_id;
   foreach x in array array[a, b] loop
-    if x.pfc_last = _day() then continue; end if;
     update profiles set pfc_last = _day() where id = x.id;
     amt := case when res = 'draw' then 200 when win = x.id then 500 else 100 end;
     perform _credit(x.id, amt, 'pfc', 'Pierre-Feuille-Ciseaux contre ' || case when x.id = a.id then b.pseudo else a.pseudo end);

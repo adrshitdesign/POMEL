@@ -6,7 +6,7 @@ import { api } from '../api/index.js';
 import { toastGain, zestBurst } from '../lib/ui.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
 
-const EMOJIS = ['❤️', '😂', '😮', '👏', '🔥', '🤔', '💯'];
+export const EMOJIS = ['❤️', '😂', '😮', '👏', '🔥', '🤔', '💯'];
 
 export default {
   async mount(el) {

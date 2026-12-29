@@ -20,6 +20,7 @@ import { arrivalHtml, arrivalClick, isNew } from '../lib/welcome.js';
 import { arrivalRecaps } from '../lib/recap.js';
 import { installHtml, installClick } from '../lib/install.js';
 import { avgGain, pinHtml } from '../lib/pin.js';
+import { EMOJIS } from './proverbe.js';
 
 // Cadeau de Noël 2026 : compte à rebours jusqu'au 25 à minuit, puis il s'ouvre tout seul une fois par visite tant
 // qu'il n'est pas pris. Ensuite reste un bouton pour relire le mot (jusqu'au 5 janvier).
@@ -62,6 +63,8 @@ export default {
         </div>
         <div class="hero-fruit" data-fruit></div>
       </section>
+
+      <section class="quote-day" data-quote hidden></section>
 
       <section class="arrivals" data-arrivals></section>
 
@@ -123,6 +126,16 @@ export default {
       if (e.target.closest('[data-tofruit]')) el.querySelector('[data-fruit]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
     setTimeout(() => arrivalRecaps(() => alive), 900);
+
+    // Proverbe du jour : en grand, juste sous l'accueil, avec les réactions sur place
+    const drawQuote = (p) => { const b = el.querySelector('[data-quote]'); if (b && p) { b.innerHTML = quoteHtml(p); b.hidden = false; b.classList.toggle('wait', !p.text); } };
+    const loadQuote = () => api.call('proverbe_today').then(drawQuote).catch(() => {});
+    loadQuote();
+    el.querySelector('[data-quote]').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-qreact]'); if (!b) return;
+      const p = await act('proverbe_react', { emoji: b.dataset.qreact }, { refresh: false }).catch(() => null); if (p) drawQuote(p);
+    });
+    const offQuote = bus.on('rt:feed', (f) => { if (f.kind === 'proverbe') loadQuote(); });
 
     // Pomelo roulette
     const fruit = mountFruit(el.querySelector('[data-fruit]'), { onSpun: () => loadToday() });
@@ -224,9 +237,23 @@ export default {
       bal = m.balance; fruit.caption();
     });
 
-    return () => { clearInterval(timer); clearInterval(mineTimer); fruit.dispose(); offFeed(); offMe(); offFeat(); offMeToday(); offActed(); noelOff(); alive = false; offArr.forEach((f) => f()); };
+    return () => { clearInterval(timer); clearInterval(mineTimer); fruit.dispose(); offFeed(); offQuote(); offMe(); offFeat(); offMeToday(); offActed(); noelOff(); alive = false; offArr.forEach((f) => f()); };
   },
 };
+
+function quoteHtml(p) {
+  const who = esc(p.author?.pseudo || '');
+  if (!p.text) {
+    const last = p.past?.[0];
+    return p.mine ? `<span class="qd-label">${icon('quote')}Proverbe du jour</span><p class="qd-text">C’est toi qui l’écris aujourd’hui.</p><div class="qd-foot"><span>Tout l’étage le verra ici. +500 Pomels.</span><a class="btn btn-primary" href="#/proverbe">Écrire le proverbe</a></div>`
+      : `<span class="qd-label">${icon('quote')}Proverbe du jour</span><p class="qd-wait">${who} a été tiré·e au sort et n’a pas encore écrit.${last ? ` En attendant, le dernier : <b>« ${esc(last.text)} »</b> — ${esc(last.author?.pseudo || '')}` : ''}</p>`;
+  }
+  const n = p.text.length;
+  return `<span class="qd-label">${icon('quote')}Proverbe du jour</span>
+    <blockquote class="qd-text ${n > 130 ? 'long' : n > 60 ? 'mid' : ''}">« ${esc(p.text)} »</blockquote>
+    <div class="qd-foot"><a class="qd-who" href="#/proverbe">${avatarHtml(p.author, 'sm')}<span>${who}</span></a>
+      <div class="qd-reacts">${EMOJIS.map((e) => { const k = (p.reactions[e] || []).length; return `<button type="button" class="qd-react ${p.my_reaction === e ? 'mine' : ''}" data-qreact="${e}" aria-pressed="${p.my_reaction === e}" aria-label="Réagir ${e}">${e}${k ? `<b>${k}</b>` : ''}</button>`; }).join('')}</div></div>`;
+}
 
 function briefing(me, n, bp, conq, carr) {
   const C = { t: '#F4EFE6', m: '#A3B4A8', p: '#FF7C86', z: '#F5CF4A' };

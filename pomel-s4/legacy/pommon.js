@@ -6970,12 +6970,14 @@ function _pmShowCentreMenu() {
 }
 
 // ── Contrôles ──
+// La lettre écrite sur la touche (e.key), pas sa place sur le clavier (e.code) : ZQSD en AZERTY, WASD en QWERTY.
+const PM_KEYDIR = { arrowup:[-1,0], arrowdown:[1,0], arrowleft:[0,-1], arrowright:[0,1], z:[-1,0], w:[-1,0], s:[1,0], q:[0,-1], a:[0,-1], d:[0,1] };
+function pmKeyDir(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test((e.target && e.target.tagName) || '')) return null;
+  return PM_KEYDIR[String(e.key || '').toLowerCase()] || null;
+}
 function pmMapKeyDown(e) {
-  const dirs = {
-    ArrowUp:[-1,0], ArrowDown:[1,0], ArrowLeft:[0,-1], ArrowRight:[0,1],
-    KeyZ:[-1,0], KeyS:[1,0], KeyQ:[0,-1], KeyD:[0,1],
-  };
-  const d = dirs[e.code];
+  const d = pmKeyDir(e);
   if (d && _pmMapPlayer) { e.preventDefault(); pmMapTryMove(d[0], d[1]); }
 }
 
