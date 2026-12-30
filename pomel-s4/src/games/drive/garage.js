@@ -8,7 +8,7 @@ import { esc } from '../../lib/dom.js';
 import { nf } from '../../lib/fmt.js';
 import { SHOP, scoreText } from '../../data/catalog.js';
 import { zeroTo100 as physZeroTo100 } from './physics.js';
-import { CARS, SCENERY_CREDITS, TUNING, TUNING_MAX, KITS, tuningBudget, carItem, hasCar, loadSetup, saveSetup, carStats } from './cars.js';
+import { CARS, SCENERY_CREDITS, TUNING, UP_NAMES, TUNING_MAX, KITS, tuningBudget, carItem, hasCar, loadSetup, saveSetup, carStats } from './cars.js';
 
 const RANK_COLOR = { D: '#A3B4A8', C: '#86D19A', B: '#7aa7ff', A: '#FF7C86', S: '#F5CF4A' };
 const rankTag = (r, big) => `<span class="dg-rank${big ? ' big' : ''}" style="background:${RANK_COLOR[r]}">${r}</span>`;
@@ -16,9 +16,9 @@ const rankTag = (r, big) => `<span class="dg-rank${big ? ' big' : ''}" style="ba
 const z100 = new Map();
 const zeroTo100 = (s) => { const k = `${s.id}|${s.accel}|${s.top}|${s.grip}`; if (!z100.has(k)) z100.set(k, physZeroTo100(s)); return z100.get(k); };
 const STATS = [
-  ['Vitesse de pointe', (s) => s.top, 46, 76, (s) => `${Math.round(s.top * 3.6)} km/h`],
-  ['Accélération', (s) => -zeroTo100(s), -10.8, -6.5, (s) => `0-100 en ${zeroTo100(s).toFixed(1).replace('.', ',')} s`],
-  ['Adhérence', (s) => s.grip, 0.9, 1.2, (s) => `${Math.round(s.grip * 100)}`],
+  ['Vitesse de pointe', (s) => s.top, 46, 77, (s) => `${Math.round(s.top * 3.6)} km/h`],
+  ['Accélération', (s) => -zeroTo100(s), -10.8, -5, (s) => `0-100 en ${zeroTo100(s).toFixed(1).replace('.', ',')} s`],
+  ['Adhérence', (s) => s.grip, 0.9, 1.36, (s) => `${Math.round(s.grip * 100)}`],
   ['Braquage', (s) => s.steer, 0.85, 1.4, (s) => `${Math.round(s.steer * 100)}`],
 ];
 
@@ -54,9 +54,10 @@ const CSS = `
 .dg-stat { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 12px; }
 .dg-stat b { font: 600 12px var(--mono); color: #F4EFE6; }
 .dg-bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .1); overflow: hidden; position: relative; }
-.dg-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: #F5CF4A; }
-.dg-bar i.base { background: rgba(245, 207, 74, .45); }
+.dg-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: #7FD8A0; }
+.dg-bar i.base { background: #F5CF4A; } /* jaune : la voiture d'origine ; vert : ce que les réglages ajoutent */
 .dg-tune { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; font-size: 12px; }
+.dg-stat s { opacity: .55; font-weight: 400; margin-right: 4px; }
 .dg-tune small { display: block; color: #A3B4A8; font-size: 11px; }
 .dg-steps { display: flex; align-items: center; gap: 4px; }
 .dg-step { width: 26px; height: 26px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .14); background: transparent; color: #F4EFE6; display: grid; place-items: center; cursor: pointer; padding: 0; }
@@ -81,7 +82,7 @@ const CSS = `
 .dg-sheet .dg-label, .dg-sheet .dg-tune small, .dg-sheet .dg-credits { color: var(--muted); }
 .dg-sheet .dg-stat b, .dg-sheet .dg-step { color: var(--text); }
 .dg-sheet .dg-step { border-color: var(--line-3); }
-.dg-sheet .dg-bar, .dg-sheet .dg-pip { background: var(--line-2); }
+.dg-sheet .dg-bar, .dg-sheet .dg-pip:not(.on) { background: var(--line-2); }
 .dg-sheet .dg-act { background: var(--surface-2); }
 .dg-sheet .dg-act .ok { color: var(--leaf); }
 .dg.narrow .dg-head { max-width: calc(100% - 120px); top: 10px; left: 12px; }
@@ -123,10 +124,10 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
       else if (st === 'permis') action = `<span>${permis}</span><button class="dg-btn" disabled>${icon('lock')}${nf(ci.price)} Pomels</button>`;
       else action = `<span class="ok">Permis obtenu.</span><button class="dg-btn go" data-buy="${ci.id}">${icon('car')}Acheter · ${nf(ci.price)} Pomels</button>`;
     } else if (!driving) action = `<button class="dg-btn go" data-use="${view}">${icon('car')}Prendre cette voiture</button>`;
-    return `<div class="dg-sec">${STATS.map(([name, f, lo, hi, txt]) => `<div class="dg-stat"><span>${name}</span><b>${txt(tuned)}</b><span class="dg-bar"><i style="width:${pct(f(tuned), lo, hi)}%"></i><i class="base" style="width:${pct(f(base), lo, hi)}%"></i></span></div>`).join('')}</div>
+    return `<div class="dg-sec">${STATS.map(([name, f, lo, hi, txt]) => `<div class="dg-stat"><span>${name}</span><b>${txt(tuned) !== txt(base) ? `<s>${txt(base).replace('0-100 en ', '')}</s> ` : ''}${txt(tuned)}</b><span class="dg-bar"><i style="width:${pct(f(tuned), lo, hi)}%"></i><i class="base" style="width:${pct(f(base), lo, hi)}%"></i></span></div>`).join('')}</div>
       ${action ? `<div class="dg-act">${action}</div>` : ''}
       ${driving ? `<div class="dg-sec"><span class="dg-label"><span>Réglages</span><span>${budget - used} / ${budget} libre${budget - used > 1 ? 's' : ''}</span></span>
-        ${TUNING.map((t) => { const v = setup.tune[t.id]; return `<div class="dg-tune"><span><b>${t.name}</b><small>${t.text} +${Math.round(v * t.k * 100)} %</small></span>
+        ${TUNING.map((t) => { const v = setup.tune[t.id]; return `<div class="dg-tune"><span><b>${t.name}</b><small>${Object.entries(t.up).map(([k, u]) => `${UP_NAMES[k]} +${(Math.max(1, v) * u * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`).join(' · ')}${v ? '' : ' par point'}</small></span>
           <span class="dg-steps"><button class="dg-step" data-tune="${t.id}" data-d="-1" aria-label="${t.name} moins" ${v <= 0 ? 'disabled' : ''}>${icon('minus')}</button>
           ${Array.from({ length: TUNING_MAX }, (_, i) => `<i class="dg-pip${i < v ? ' on' : ''}"></i>`).join('')}
           <button class="dg-step" data-tune="${t.id}" data-d="1" aria-label="${t.name} plus" ${v >= TUNING_MAX || used >= budget ? 'disabled' : ''}>${icon('plus')}</button></span></div>`; }).join('')}

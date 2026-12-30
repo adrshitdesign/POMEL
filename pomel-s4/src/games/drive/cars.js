@@ -35,11 +35,14 @@ export const SCENERY_CREDITS = [
 
 // Réglages : chaque point donne un bonus. 2 points au départ, puis 4, 6, 8 avec les kits de préparation (SHOP).
 export const TUNING = [
-  { id: 'moteur', name: 'Moteur', text: 'Vitesse de pointe', k: 0.025 },
-  { id: 'boite', name: 'Boîte', text: 'Accélération', k: 0.04 },
-  { id: 'pneus', name: 'Pneus', text: 'Adhérence', k: 0.03 },
-  { id: 'direction', name: 'Direction', text: 'Braquage', k: 0.05 },
+  // up : bonus par point sur chaque caractéristique (top, accel, grip, steer). Le moteur doit aussi donner de la
+  // puissance : la vitesse de pointe seule allonge les rapports, et la voiture tourne moins vite.
+  { id: 'moteur', name: 'Moteur', up: { top: 0.03, accel: 0.06 } },
+  { id: 'boite', name: 'Boîte', up: { accel: 0.08 } },
+  { id: 'pneus', name: 'Pneus', up: { grip: 0.045 } },
+  { id: 'direction', name: 'Direction', up: { steer: 0.06, grip: 0.025 } },
 ];
+export const UP_NAMES = { top: 'Vitesse de pointe', accel: 'Puissance', grip: 'Adhérence', steer: 'Braquage' };
 export const TUNING_MAX = 4, KITS = ['car_kit_1', 'car_kit_2', 'car_kit_3'];
 export const tuningBudget = (owned = []) => 2 + 2 * KITS.filter((k) => owned.includes(k)).length;
 export const carItem = (id) => `car_m_${id}`;
@@ -59,6 +62,6 @@ export function saveSetup(s) { try { localStorage.setItem(KEY, JSON.stringify(s)
 // Caractéristiques finales : base de la voiture + bonus des réglages
 export function carStats(setup) {
   const c = CARS.find((x) => x.id === setup.car) || CARS[0];
-  const t = setup.tune, b = (id) => 1 + t[id] * TUNING.find((x) => x.id === id).k;
-  return { ...c, top: c.top * b('moteur'), accel: c.accel * b('boite'), grip: c.grip * b('pneus'), steer: c.steer * b('direction') };
+  const b = (k) => c[k] * (1 + TUNING.reduce((n, x) => n + (setup.tune[x.id] || 0) * (x.up[k] || 0), 0));
+  return { ...c, top: b('top'), accel: b('accel'), grip: b('grip'), steer: b('steer') };
 }
