@@ -8,7 +8,6 @@
 import FILES from 'virtual:drive-radio';
 
 const SOUNDCLOUD = [
-  { sc: 2457622146, t: 'ADR x PAS2TRAVAIL x PAS2REPOS – moustachebeat' },
   { sc: 2446626099, t: 'Mapysse x ADR x Pas2Repos – Ptit prolo' },
   { sc: 2442547530, t: 'ADR feat. Mapysse – L’avenir en commun' },
 ];
