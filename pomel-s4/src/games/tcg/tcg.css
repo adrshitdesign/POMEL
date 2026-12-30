@@ -1,176 +1,240 @@
-/* TCG Pomel — styles. Tout est préfixé .tcgp pour ne pas déborder sur le site hôte. */
+/* TCG Pomel — styles, dans un shadow root. Même langage que les cartes : violet nuit, or, encre épaisse, plaques crème penchées. */
 .tcgp {
-  --bg: #15122b; --bg2: #1f1a3d; --panel: #2a2452; --line: #3d3570; --ink: #f4f0ff; --muted: #a59fc9;
-  --gold: #f7cd52; --gold2: #c48412; --green: #35a853; --blue: #2476d6; --purple: #8840d6; --grey: #969ca6; --red: #e0485a;
-  --radius: 14px; --card-ratio: 1.4;
-  font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; color: var(--ink); background: var(--bg);
-  min-height: 100%; position: relative; overflow-x: hidden; -webkit-tap-highlight-color: transparent; line-height: 1.35;
+  --bg: #150f33; --bg2: #1e1646; --panel: #2a2059; --line: #43378a; --text: #f8f3ff; --muted: #b9b0de; --inkc: #100e22; --cream: #faf4e4;
+  --gold: #f7cd52; --gold2: #c48412; --green: #4cc26c; --red: #ff6b78; --radius: 16px; --card-ratio: 1.4; --ease: cubic-bezier(.2, .9, .25, 1); --bounce: cubic-bezier(.2, .9, .25, 1.35);
+  font-family: 'Bricolage Grotesque', "Segoe UI", system-ui, sans-serif; color: var(--text); font-size: 15px; line-height: 1.4;
+  background: radial-gradient(90% 420px at 50% 0, #3a2690 0%, transparent 100%), repeating-linear-gradient(135deg, #150f33 0 14px, #18123a 14px 28px);
+  min-height: 100%; position: relative; overflow-x: hidden; -webkit-tap-highlight-color: transparent;
 }
-.tcgp * { box-sizing: border-box; }
-.tcgp button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
-.tcgp h1, .tcgp h2, .tcgp h3 { margin: 0; line-height: 1.15; }
-.tcgp .wrap { max-width: 980px; margin: 0 auto; padding: 14px 14px 90px; }
+.tcgp *, .tcgp *::before, .tcgp *::after { box-sizing: border-box; }
+.tcgp button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+.tcgp h1, .tcgp h2, .tcgp h3, .tcgp p { margin: 0; line-height: 1.2; }
+.tcgp p { line-height: 1.45; }
+.tcgp .ico { width: 1.25em; height: 1.25em; flex: none; stroke-width: 2; }
+.tcgp :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.tcgp .wrap { max-width: 1040px; margin: 0 auto; padding: 18px 16px 28px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.tcgp .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.tcgp .between { justify-content: space-between; } .tcgp .center { justify-content: center; }
+.tcgp .muted { color: var(--muted); }
+.tcgp [hidden] { display: none !important; }
+.tcgp .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px; }
 
-/* barre du haut */
-.tcgp .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: 10px 14px;
-  background: rgba(21, 18, 43, .92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
-.tcgp .topbar .logo { font-weight: 900; letter-spacing: .5px; color: var(--gold); font-size: 18px; margin-right: auto; display: flex; align-items: center; gap: 8px; }
-.tcgp .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 99px; background: var(--panel); font-weight: 700; font-size: 14px; white-space: nowrap; }
-.tcgp .chip.gold { color: var(--gold); }
-.tcgp .nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 30; display: flex; justify-content: space-around; padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
-  background: rgba(21, 18, 43, .96); border-top: 1px solid var(--line); }
-.tcgp.embedded .nav { position: sticky; }
-.tcgp .nav button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 10px; border-radius: 10px; font-size: 12px; color: var(--muted); min-width: 64px; }
-.tcgp .nav button .i { font-size: 22px; }
-.tcgp .nav button.on { color: var(--gold); background: var(--panel); }
+/* plaque penchée, comme le nom sur les cartes */
+.tcgp .plate { position: relative; isolation: isolate; display: inline-block; width: fit-content; padding: 7px 16px 8px; font-weight: 800; font-size: 20px; line-height: 1.15; color: var(--inkc); letter-spacing: -.01em; }
+.tcgp .plate::before, .tcgp .plate::after { content: ""; position: absolute; z-index: -1; }
+.tcgp .plate::before { inset: 0; background: var(--inkc); clip-path: polygon(0 9%, 100% 0, 98.5% 100%, .8% 95%); }
+.tcgp .plate::after { inset: 3px; background: var(--plate, var(--cream)); clip-path: polygon(0 9%, 100% 0, 98.5% 100%, .8% 95%); }
+.tcgp .plate.dark { color: #ffe282; --plate: #181134; } .tcgp .plate.dark::before { background: var(--gold); } .tcgp .plate.dark::after { inset: 2px; }
+.tcgp .plate.gold { --plate: linear-gradient(180deg, #fff0ad, var(--gold) 45%, #e0a22a); }
+.tcgp .plate.huge { font-size: clamp(30px, 8vw, 46px); padding: 10px 26px 12px; }
+.tcgp h1.plate { font-size: clamp(23px, 5vw, 32px); }
+
+/* barre et onglets */
+.tcgp .topbar { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; max-width: 1040px; margin: 0 auto; width: 100%; }
+.tcgp .topbar .logo { margin-right: auto; font-size: 18px; }
+.tcgp .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 99px; background: rgba(16, 14, 34, .75); border: 1.5px solid var(--line); font-weight: 700; font-size: 14px; white-space: nowrap; }
+.tcgp .chip.gold { color: var(--gold); border-color: rgba(247, 205, 82, .5); }
+.tcgp .nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 0 16px; max-width: 1040px; margin: 0 auto; width: 100%; }
+.tcgp .nav button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 6px 4px; border-radius: 14px; border: 2px solid transparent; font-weight: 700; color: var(--muted); transition: color .15s, background .15s; }
+.tcgp .nav button.on { color: var(--inkc); background: var(--gold); border-color: var(--inkc); box-shadow: 0 3px 0 var(--inkc); }
 
 /* boutons */
-.tcgp .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 16px; border-radius: 12px; font-weight: 800;
-  background: var(--panel); border: 1px solid var(--line); transition: transform .08s, filter .15s; }
-.tcgp .btn:active { transform: scale(.97); }
-.tcgp .btn.primary { background: linear-gradient(180deg, #ffe58a, var(--gold) 45%, var(--gold2)); color: #2a1a00; border-color: #8a5a00; }
-.tcgp .btn.danger { background: #4a1f2a; border-color: #7a2a3a; }
-.tcgp .btn:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.6); }
-.tcgp .btn.small { padding: 7px 11px; font-size: 13px; border-radius: 10px; }
-.tcgp .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.tcgp .muted { color: var(--muted); }
-.tcgp .panel { background: var(--bg2); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
-.tcgp .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
-.tcgp .sectiontitle { margin: 22px 0 10px; font-size: 18px; }
+.tcgp .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 9px 17px; border-radius: 13px; font-weight: 800; color: var(--text);
+  background: #3b2f7c; border: 2.5px solid var(--inkc); box-shadow: 0 4px 0 var(--inkc); transition: transform .1s, box-shadow .1s, filter .15s; }
+.tcgp .btn.primary { background: linear-gradient(180deg, #ffe58a, var(--gold) 50%, #e9b133); color: #241600; }
+.tcgp .btn.gift { background: linear-gradient(180deg, #ff9aa2, #f0606f); color: #2a0509; }
+.tcgp .btn.danger { background: #6b2137; }
+.tcgp .btn.small { min-height: 40px; padding: 6px 13px; font-size: 14px; }
+.tcgp .btn:disabled { opacity: .5; cursor: not-allowed; filter: saturate(.3); }
+.tcgp .btn small { font-weight: 700; opacity: .75; font-size: 12px; }
+@media (hover: hover) { .tcgp .btn:not(:disabled):hover { filter: brightness(1.08); } .tcgp .nav button:not(.on):hover { background: rgba(255, 255, 255, .07); color: var(--text); } }
+.tcgp .btn:not(:disabled):active { transform: translateY(3px); box-shadow: 0 1px 0 var(--inkc); }
+.tcgp .panel { background: rgba(30, 22, 70, .92); border: 2px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
 
 /* accueil */
-.tcgp .hero { padding: 18px; border-radius: 18px; background: radial-gradient(120% 140% at 0% 0%, #4b3aa8 0%, #2a2452 45%, #1f1a3d 100%); border: 1px solid var(--line); display: grid; gap: 12px; }
-.tcgp .hero h1 { font-size: 26px; }
-.tcgp .pack-offer { display: grid; grid-template-columns: 74px 1fr; gap: 12px; align-items: center; }
-.tcgp .pack-mini { width: 74px; height: 100px; border-radius: 10px; background: linear-gradient(160deg, #ffe58a, var(--gold) 30%, #8a40d6 70%, #2a2452); border: 2px solid #2a1a00; position: relative; box-shadow: 0 6px 16px rgba(0,0,0,.4); }
-.tcgp .pack-mini::after { content: "🍊"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 34px; }
-.tcgp .pity { height: 8px; border-radius: 9px; background: var(--panel); overflow: hidden; }
-.tcgp .pity > div { height: 100%; background: linear-gradient(90deg, var(--gold2), var(--gold)); }
+.tcgp .hero { position: relative; overflow: hidden; display: grid; gap: 12px; align-content: center; justify-items: start; min-height: 270px; padding: 24px; border: 3px solid var(--inkc); border-radius: 22px; box-shadow: 0 0 0 2px var(--gold);
+  background: linear-gradient(90deg, rgba(21, 15, 51, .92) 0 30%, rgba(21, 15, 51, .35) 62%, transparent), var(--img) 100% 50% / cover #1c1444; }
+.tcgp .hero .bar { width: min(340px, 100%); }
+.tcgp .bar, .tcgp .pity { display: block; height: 10px; border-radius: 9px; background: rgba(16, 14, 34, .85); overflow: hidden; }
+.tcgp .bar > *, .tcgp .pity > * { display: block; height: 100%; border-radius: 9px; background: linear-gradient(90deg, #e39a1c, var(--gold)); }
+.tcgp .shop { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); gap: 16px; }
+.tcgp .offer { display: grid; grid-template-columns: 38% 1fr; gap: 16px; align-items: center; padding: 16px; border-radius: 22px; border: 2px solid var(--line); background: radial-gradient(80% 90% at 20% 50%, #5636c4 0%, #2a2059 60%, #1e1646 100%); }
+.tcgp .offer > div { display: grid; gap: 11px; }
+.tcgp .offer .oimg { width: 100%; height: auto; filter: drop-shadow(0 12px 14px rgba(5, 2, 20, .55)); transition: transform .35s var(--bounce); }
+@media (hover: hover) { .tcgp .offer:hover .oimg { transform: translateY(-6px) rotate(-2.5deg) scale(1.03); } }
+.tcgp .pityrow { display: grid; gap: 9px; }
 
 /* cartes */
-.tcgp .card { position: relative; aspect-ratio: 1 / var(--card-ratio); border-radius: 7%/5%; overflow: hidden; background: #000; user-select: none; }
+.tcgp .card { position: relative; aspect-ratio: 1 / var(--card-ratio); border-radius: 7%/5%; overflow: hidden; background: var(--inkc); user-select: none; }
 .tcgp .card img { width: 100%; height: 100%; display: block; object-fit: cover; }
-.tcgp .card.off img { filter: grayscale(1) brightness(.35); }
-.tcgp .card .count { position: absolute; right: 5%; top: 4%; background: rgba(0,0,0,.75); color: #fff; font-weight: 900; border-radius: 99px; padding: 1px 7px; font-size: 12px; }
-.tcgp .card .new { position: absolute; left: 50%; transform: translateX(-50%) rotate(-4deg); top: 52%; background: var(--red); color: #fff; font-weight: 900; border-radius: 6px; padding: 1px 6px; font-size: 11px; }
-.tcgp .card.holo::after { content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color-dodge; opacity: .55;
-  background: linear-gradient(115deg, transparent 20%, rgba(255,0,180,.55) 35%, rgba(0,255,230,.55) 45%, rgba(255,255,0,.5) 55%, transparent 70%);
-  background-size: 250% 250%; animation: tcgp-holo 3.5s linear infinite; }
-.tcgp .card.holo .holotag { position: absolute; left: 50%; transform: translateX(-50%); bottom: 2%; font-size: 9px; font-weight: 900; color: #fff; background: rgba(0,0,0,.6); padding: 1px 6px; border-radius: 6px; letter-spacing: .5px; }
-@keyframes tcgp-holo { 0% { background-position: 0% 0%; } 100% { background-position: 250% 250%; } }
+.tcgp .card.off img { filter: grayscale(1) brightness(.4); }
+.tcgp .card .count { position: absolute; right: 5%; top: 4%; background: var(--inkc); color: var(--gold); border: 1.5px solid var(--gold); font-weight: 800; border-radius: 99px; padding: 0 7px; font-size: 13px; }
+.tcgp .card .new, .tcgp .stamp { position: absolute; left: 50%; top: 53%; transform: translate(-50%, -50%) rotate(-7deg); background: #f0485a; color: #fff; border: 2px solid var(--inkc); font-weight: 800; border-radius: 7px; padding: 1px 8px; font-size: 13px; white-space: nowrap; }
+.tcgp .card.mystery img { filter: saturate(.35) brightness(.42); }
+.tcgp .card.mystery .q { position: absolute; inset: 0 0 12%; display: grid; place-items: center; font-weight: 800; font-size: clamp(44px, 13cqw, 90px); color: #fff; opacity: .88; text-shadow: 0 3px 0 var(--inkc); }
+.tcgp .card.mystery .num { position: absolute; left: 50%; top: 5.5%; transform: translateX(-50%); background: var(--inkc); color: #fff; font-weight: 700; font-size: 12px; border-radius: 99px; padding: 1px 9px; white-space: nowrap; }
+.tcgp .card.holo::after { content: ""; position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color-dodge; opacity: .5;
+  background: linear-gradient(115deg, transparent 20%, rgba(255, 0, 180, .55) 35%, rgba(0, 255, 230, .55) 45%, rgba(255, 255, 0, .5) 55%, transparent 70%); background-size: 250% 250%; animation: tcgp-holo 3.5s linear infinite; }
+.tcgp .card.holo .holotag { position: absolute; left: 50%; transform: translateX(-50%); bottom: 2%; font-size: 9px; font-weight: 800; color: #fff; background: rgba(0, 0, 0, .7); padding: 1px 6px; border-radius: 6px; white-space: nowrap; }
+@keyframes tcgp-holo { to { background-position: 250% 250%; } }
 .tcgp .cardgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
-.tcgp .cardgrid .card { cursor: pointer; transition: transform .12s; }
+.tcgp .cardgrid .card { cursor: pointer; transition: transform .2s var(--bounce); }
+@media (hover: hover) { .tcgp .cardgrid .card:hover { transform: translateY(-4px) scale(1.03); z-index: 1; } }
 .tcgp .cardgrid .card:active { transform: scale(.96); }
 
-/* filtres */
-.tcgp .filters { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
-.tcgp .filters button { padding: 6px 10px; border-radius: 99px; background: var(--panel); font-size: 13px; white-space: nowrap; border: 1px solid transparent; }
-.tcgp .filters button.on { border-color: var(--gold); color: var(--gold); }
-.tcgp .bar { height: 7px; border-radius: 9px; background: var(--panel); overflow: hidden; }
-.tcgp .bar > div { height: 100%; background: var(--green); }
+/* album */
+.tcgp .facs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.tcgp .fac { display: grid; gap: 5px; text-align: left; padding: 10px 12px; border-radius: 14px; background: rgba(30, 22, 70, .92); border: 2px solid var(--line); }
+.tcgp .fac > span:not(.bar) { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 4px; }
+.tcgp .fac .bar { height: 7px; } .tcgp .fac.on { border-color: var(--gold); background: #33276d; }
+.tcgp .filters { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 6px; scrollbar-width: none; min-width: 0; } .tcgp .filters::-webkit-scrollbar { display: none; }
+.tcgp .filters i { flex: 0 0 2px; background: var(--line); margin: 6px 4px; }
+.tcgp .filters button { min-height: 38px; padding: 5px 13px; border-radius: 99px; background: rgba(16, 14, 34, .7); font-size: 14px; font-weight: 700; white-space: nowrap; border: 2px solid var(--line); }
+.tcgp .filters button.on { background: var(--gold); border-color: var(--inkc); color: var(--inkc); }
 
-/* fenêtre de détail */
-.tcgp .modal { position: fixed; inset: 0; z-index: 60; background: rgba(8, 6, 20, .82); display: grid; place-items: center; padding: 16px; animation: tcgp-fade .15s; }
-.tcgp .modal .box { width: min(420px, 100%); max-height: 92vh; overflow: auto; display: grid; gap: 12px; justify-items: center; }
-.tcgp .modal .box .card { width: min(330px, 78vw); box-shadow: 0 10px 40px rgba(0,0,0,.6); }
-.tcgp .modal .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-.tcgp .modal .note { text-align: center; font-size: 14px; color: var(--muted); max-width: 340px; }
-@keyframes tcgp-fade { from { opacity: 0; } }
-.tcgp .toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 80; background: #0d0b1d; border: 1px solid var(--gold); color: var(--ink);
-  padding: 10px 14px; border-radius: 12px; font-weight: 700; max-width: 90vw; text-align: center; animation: tcgp-fade .2s; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+/* fenêtres */
+.tcgp .modal { position: fixed; inset: 0; z-index: 300; background: rgba(10, 6, 28, .88); display: grid; place-items: center; padding: 16px; animation: tcgp-fade .15s; }
+.tcgp .modal .box { width: min(440px, 100%); max-height: 92dvh; overflow: auto; display: grid; gap: 12px; justify-items: center; scrollbar-width: none; padding: 6px; }
+.tcgp .modal .box > .card { width: min(320px, 74vw, 50dvh); animation: tcgp-pop .3s var(--bounce); }
+.tcgp .modal .actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; padding-bottom: 6px; }
+.tcgp .modal .note { text-align: center; font-size: 15px; color: var(--muted); max-width: 360px; } .tcgp .modal .note.strong { color: var(--text); }
+.tcgp .card.born { animation: tcgp-born .7s var(--bounce) !important; }
+@keyframes tcgp-fade { from { opacity: 0; } } @keyframes tcgp-pop { from { transform: scale(.8); opacity: 0; } }
+@keyframes tcgp-born { from { transform: rotateY(180deg) scale(.4); } }
+.tcgp .toast { position: fixed; left: 50%; bottom: 110px; transform: translateX(-50%); z-index: 340; background: var(--inkc); border: 2px solid var(--gold); padding: 10px 16px; border-radius: 13px; font-weight: 700; width: max-content; max-width: 90vw; text-align: center; animation: tcgp-fade .2s; }
 
 /* ouverture de booster */
-.tcgp .opening { position: fixed; inset: 0; z-index: 70; background: radial-gradient(circle at 50% 40%, #3b2c8a, #0d0b1d 70%); display: grid; place-items: center; padding: 16px; }
-.tcgp .bigpack { width: 190px; height: 270px; border-radius: 16px; background: linear-gradient(160deg, #fff2b3, var(--gold) 28%, #8a40d6 68%, #241e4f); border: 3px solid #2a1a00;
-  box-shadow: 0 0 60px rgba(247,205,82,.45); display: grid; place-items: center; font-size: 80px; cursor: pointer; animation: tcgp-float 2.2s ease-in-out infinite; position: relative; }
-.tcgp .bigpack::before { content: "TCG POMEL"; position: absolute; top: 14px; font-size: 18px; font-weight: 900; color: #2a1a00; letter-spacing: 1px; }
-.tcgp .bigpack.tear { animation: tcgp-tear .5s forwards; }
-@keyframes tcgp-float { 50% { transform: translateY(-8px) rotate(-1.5deg); } }
-@keyframes tcgp-tear { to { transform: scale(1.3) rotate(8deg); opacity: 0; } }
-.tcgp .reveal { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; width: min(900px, 100%); }
-@media (max-width: 640px) { .tcgp .reveal { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.tcgp .flip { perspective: 900px; cursor: pointer; }
-.tcgp .flip .inner { position: relative; transition: transform .55s cubic-bezier(.2,.8,.2,1); transform-style: preserve-3d; aspect-ratio: 1 / 1.4; }
-.tcgp .flip.on .inner { transform: rotateY(180deg); }
-.tcgp .flip .face { position: absolute; inset: 0; backface-visibility: hidden; }
+.tcgp .opening { position: fixed; inset: 0; z-index: 300; overflow: hidden; background: radial-gradient(circle at 50% 45%, #4a2fb0, #1a1140 55%, #0b0720); display: grid; place-items: center; padding: 16px; animation: tcgp-fade .25s; }
+.tcgp .opening.scroll { overflow: auto; } .tcgp .opening.bye { opacity: 0; transition: opacity .18s; }
+.tcgp .op-rays { position: absolute; left: 50%; top: 47%; width: 170vmax; height: 170vmax; margin: -85vmax; opacity: .16; pointer-events: none; background: repeating-conic-gradient(var(--gold) 0 6deg, transparent 6deg 18deg); -webkit-mask: radial-gradient(#000 12%, transparent 62%); mask: radial-gradient(#000 12%, transparent 62%); animation: tcgp-spin 70s linear infinite; }
+.tcgp .op-rays.gold { opacity: .55; animation-duration: 26s; }
+@keyframes tcgp-spin { to { transform: rotate(1turn); } }
+.tcgp .op-stage { position: relative; display: grid; gap: 18px; justify-items: center; width: 100%; }
+.tcgp .op-hint { font-weight: 700; color: #e3dbff; text-align: center; min-height: 1.4em; }
+.tcgp .op-pack { width: min(270px, 62vw, 40dvh); aspect-ratio: 440 / 660; perspective: 900px; animation: tcgp-drop .7s var(--bounce); touch-action: manipulation; }
+.tcgp .op-tilt { display: block; position: relative; width: 100%; height: 100%; transform: rotateX(var(--rx, 0)) rotateY(var(--ry, 0)); transition: transform .15s linear; filter: drop-shadow(0 22px 26px rgba(4, 1, 18, .6)); animation: tcgp-float 2.6s ease-in-out infinite; }
+.tcgp .op-body, .tcgp .op-top { position: absolute; inset: 0; background: var(--pack) 0 0 / 100% 100%; }
+.tcgp .op-body { clip-path: polygon(0 11.4%, 100% 11.4%, 100% 100%, 0 100%); } .tcgp .op-top { clip-path: polygon(0 0, 100% 0, 100% 11.6%, 0 11.6%); transform-origin: 90% 10%; }
+.tcgp .op-shine { position: absolute; inset: 2.5% 3%; overflow: hidden; } .tcgp .op-shine::after { content: ""; position: absolute; top: -20%; bottom: -20%; width: 34%; left: -60%; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .5), transparent); transform: rotate(14deg); animation: tcgp-shine 2.8s ease-in-out infinite; }
+.tcgp .op-pack.shake .op-tilt { animation: tcgp-shakepack .42s linear; }
+.tcgp .op-pack.torn .op-tilt { animation: none; } .tcgp .op-pack.torn .op-shine { display: none; }
+.tcgp .op-pack.torn .op-top { animation: tcgp-tear .56s cubic-bezier(.3, .1, .6, 1) forwards; } .tcgp .op-pack.torn .op-body { animation: tcgp-fall .56s cubic-bezier(.5, 0, .9, .5) .12s forwards; }
+.tcgp .opening.flash::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 50% 45%, #fffbe6, rgba(247, 205, 82, .5) 40%, transparent 75%); pointer-events: none; animation: tcgp-flash .6s ease-out forwards; }
+@keyframes tcgp-drop { from { transform: translateY(-90vh) rotate(-14deg); } }
+@keyframes tcgp-float { 50% { transform: rotateX(var(--rx, 0)) rotateY(var(--ry, 0)) translateY(-10px) rotate(-1.4deg); } }
+@keyframes tcgp-shine { 0%, 45% { left: -60%; } 90%, 100% { left: 130%; } }
+@keyframes tcgp-shakepack { 20%, 60% { transform: translateX(-9px) rotate(-3deg) scale(1.03); } 40%, 80% { transform: translateX(9px) rotate(3deg) scale(1.05); } }
+@keyframes tcgp-tear { to { transform: translate(70%, -190%) rotate(70deg); opacity: 0; } }
+@keyframes tcgp-fall { to { transform: translateY(60%) scale(.86); opacity: 0; } }
+@keyframes tcgp-flash { to { opacity: 0; } }
+.tcgp .reveal { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; width: min(980px, 100%); }
+.tcgp .flip { position: relative; perspective: 1000px; aspect-ratio: 1 / 1.4; }
+.tcgp .flip.deal { animation: tcgp-deal .55s var(--ease) var(--d) backwards; }
+@keyframes tcgp-deal { from { transform: translate(var(--fx), var(--fy)) rotate(-24deg) scale(.55); opacity: 0; } 30% { opacity: 1; } }
+.tcgp .flip .inner { display: block; position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .5s var(--ease); }
+.tcgp .flip .face { position: absolute; inset: 0; display: block; backface-visibility: hidden; -webkit-backface-visibility: hidden; } .tcgp .flip .face .card { display: block; height: 100%; }
 .tcgp .flip .front { transform: rotateY(180deg); }
-.tcgp .flip.on.r-Rare .front .card { box-shadow: 0 0 22px 4px rgba(36,118,214,.9); }
-.tcgp .flip.on.r-Épique .front .card { box-shadow: 0 0 26px 6px rgba(136,64,214,.95); }
-.tcgp .flip.on.r-Légendaire .front .card { box-shadow: 0 0 36px 10px rgba(247,205,82,1); animation: tcgp-pulse 1.2s ease-in-out infinite; }
-@keyframes tcgp-pulse { 50% { box-shadow: 0 0 50px 16px rgba(247,205,82,.8); } }
+.tcgp .flip.on .inner { transform: rotateY(180deg); animation: tcgp-lift .5s ease-out; }
+.tcgp .flip.on.slow .inner { transition-duration: 1.05s; animation: tcgp-lift 1.05s ease-in-out; }
+@keyframes tcgp-lift { 45% { transform: rotateY(90deg) scale(1.22); } }
+.tcgp .flip::before { content: ""; position: absolute; inset: -14%; border-radius: 22%; background: radial-gradient(closest-side, var(--tint), transparent); opacity: 0; transition: opacity .3s; pointer-events: none; }
+.tcgp .flip.lit::before { opacity: .8; } .tcgp .flip.lit .front .card { box-shadow: 0 0 0 3px var(--tint); }
+@media (hover: hover) { .tcgp .flip:not(.on):hover .inner { transform: translateY(-10px) rotateY(-14deg); } }
+.tcgp .stamp { animation: tcgp-stamp .28s ease-in; z-index: 2; } @keyframes tcgp-stamp { from { transform: translate(-50%, -50%) rotate(12deg) scale(3); opacity: 0; } }
+.tcgp .op-legend { position: absolute; inset: 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: 18px; background: rgba(8, 4, 22, .86); animation: tcgp-fade .25s; cursor: pointer; overflow: hidden; }
+.tcgp .op-lcard { width: min(320px, 72vw, 46dvh); position: relative; animation: tcgp-legend .9s var(--bounce); } .tcgp .op-lcard .card { box-shadow: 0 0 0 4px var(--gold), 0 0 70px rgba(247, 205, 82, .6); }
+.tcgp .op-legend .plate { font-size: 32px; animation: tcgp-stamp2 .3s ease-in .6s backwards; }
+@keyframes tcgp-legend { from { transform: scale(.2) rotateY(540deg); } } @keyframes tcgp-stamp2 { from { transform: scale(3); opacity: 0; } }
+.tcgp .op-recap { width: min(980px, 100%); } .tcgp .pop { animation: tcgp-pop .35s var(--bounce) var(--d) backwards; border-radius: 8px; } .tcgp .pop .card { box-shadow: 0 0 0 2.5px var(--tint); }
+.tcgp .burst { position: absolute; width: 0; height: 0; z-index: 6; pointer-events: none; }
+.tcgp .burst i { position: absolute; width: 9px; height: 13px; margin: -6px; border-radius: 2px; animation: tcgp-burst var(--t) cubic-bezier(.1, .7, .4, 1) forwards; }
+.tcgp .burst i.star { width: 20px; height: 20px; border-radius: 0; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); }
+@keyframes tcgp-burst { to { transform: translate(var(--x), var(--y)) rotate(var(--r)) scale(.2); opacity: 0; } }
 
 /* duel */
-.tcgp .duel { display: grid; gap: 8px; max-width: 760px; margin: 0 auto; padding: 8px 8px 12px; }
-.tcgp .pbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); font-size: 14px; }
-.tcgp .pbar .name { font-weight: 800; margin-right: auto; display: flex; align-items: center; gap: 6px; }
-.tcgp .pbar.active { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
-.tcgp .moral { display: flex; align-items: center; gap: 6px; font-weight: 900; }
-.tcgp .moral .m { width: 90px; height: 9px; border-radius: 9px; background: #3a1622; overflow: hidden; }
-.tcgp .moral .m > div { height: 100%; background: linear-gradient(90deg, #e0485a, #ff8a5b); transition: width .4s; }
-.tcgp .cups { display: flex; gap: 2px; font-size: 15px; }
-.tcgp .cups span { filter: grayscale(1) opacity(.35); }
-.tcgp .cups span.full { filter: none; }
-.tcgp .desks { display: grid; grid-template-columns: repeat(3, min(31%, 15.5vh)); gap: 8px; justify-content: center; }
-.tcgp .desk { position: relative; aspect-ratio: 1 / 1.4; border-radius: 10px; border: 2px dashed var(--line); background: rgba(255,255,255,.02); display: grid; place-items: center; color: var(--muted); font-size: 12px; }
+.tcgp .duel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 760px; width: 100%; margin: 0 auto; padding: 12px 10px 14px; }
+.tcgp .pbar { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 5px 12px; border-radius: 14px; background: rgba(16, 14, 34, .85); border: 2px solid var(--line); }
+.tcgp .pbar .name { font-weight: 800; margin-right: auto; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .tcgp .pbar .name .ico { vertical-align: -.25em; }
+.tcgp .pbar .muted { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; }
+.tcgp .pbar.active { border-color: var(--gold); }
+.tcgp .quit { display: grid; place-items: center; width: 40px; height: 40px; margin: -4px -8px -4px 0; color: var(--muted); }
+.tcgp .moral { position: relative; display: flex; align-items: center; gap: 5px; font-size: 17px; } .tcgp .moral b { min-width: 1.2em; text-align: right; font-size: 20px; }
+.tcgp .moral .m { width: 70px; height: 11px; border-radius: 9px; background: #45162a; overflow: hidden; } .tcgp .moral .m > span { display: block; height: 100%; background: linear-gradient(90deg, #f0485a, #ff9a6b); transition: width .4s; }
+.tcgp .moral.ouch { animation: tcgp-shake .35s; }
+.tcgp .cups { display: flex; gap: 1px; font-size: 17px; } .tcgp .cups span { filter: grayscale(1); opacity: .3; } .tcgp .cups span.full { filter: none; opacity: 1; }
+.tcgp .board { display: grid; gap: 6px; padding: 10px 6px; border-radius: 18px; border: 2.5px solid var(--inkc); background: repeating-linear-gradient(90deg, rgba(16, 14, 34, .1) 0 2px, transparent 2px 90px), linear-gradient(180deg, #55307a, #3c2a86 50%, #2b3d8f); }
+.tcgp .desks, .tcgp .lanes { display: grid; grid-template-columns: repeat(3, min(30%, 15.5vh)); gap: 10px; justify-content: center; }
+.tcgp .desk { position: relative; aspect-ratio: 1 / 1.4; border-radius: 10px; border: 2px dashed rgba(255, 255, 255, .28); background: rgba(16, 14, 34, .22); display: grid; place-items: center; color: rgba(255, 255, 255, .6); font-size: 13px; text-align: center; }
 .tcgp .desk.filled { border: 0; background: none; cursor: pointer; }
-.tcgp .desk .card { width: 100%; border-radius: 9px; }
-.tcgp .desk.target { outline: 3px solid var(--gold); outline-offset: 2px; animation: tcgp-glow 1s ease-in-out infinite; cursor: pointer; border-radius: 10px; }
-@keyframes tcgp-glow { 50% { outline-color: #fff6c8; } }
-.tcgp .desk .stats { position: absolute; left: 4%; right: 4%; bottom: 3%; display: flex; justify-content: space-between; pointer-events: none; }
-.tcgp .desk .stats b { background: rgba(10,8,20,.88); border: 2px solid var(--gold); color: #fff; border-radius: 99px; min-width: 34px; text-align: center; font-size: 15px; padding: 1px 6px; }
-.tcgp .desk .stats b.hurt { border-color: var(--red); color: #ffc2c8; }
-.tcgp .desk .stats b.buff { border-color: #6ee08a; color: #c9ffd5; }
-.tcgp .desk .status { position: absolute; top: 3%; left: 3%; right: 3%; display: flex; gap: 3px; flex-wrap: wrap; pointer-events: none; }
-.tcgp .desk .status i { font-style: normal; background: rgba(10,8,20,.85); border-radius: 7px; padding: 0 5px; font-size: 12px; font-weight: 800; }
-.tcgp .desk .status i.tun { background: #7a2a3a; color: #fff; }
-.tcgp .desk.sick .card img { filter: saturate(.55) brightness(.8); }
-.tcgp .desk.hit { animation: tcgp-shake .35s; }
-@keyframes tcgp-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
-.tcgp .mid { display: grid; grid-template-columns: 70px 1fr auto; gap: 8px; align-items: center; }
-.tcgp .lieu { width: 70px; aspect-ratio: 1 / 1.4; border-radius: 8px; border: 2px dashed var(--line); display: grid; place-items: center; font-size: 10px; color: var(--muted); text-align: center; cursor: pointer; overflow: hidden; }
-.tcgp .lieu.filled { border: 0; }
-.tcgp .lieu.off .card img { filter: grayscale(1); }
-.tcgp .lastlog { font-size: 13px; color: var(--muted); background: var(--bg2); border-radius: 10px; padding: 6px 9px; height: 52px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; cursor: pointer; }
-.tcgp .lastlog div:last-child { color: var(--ink); }
-.tcgp .hand { display: flex; gap: 6px; overflow-x: auto; padding: 12px 2px 4px; scroll-snap-type: x mandatory; min-height: 136px; }
-.tcgp .hand .card { flex: 0 0 auto; width: 88px; scroll-snap-align: start; cursor: pointer; transition: transform .15s; }
-.tcgp .hand .card.playable { box-shadow: 0 0 0 2px var(--gold); }
-.tcgp .hand .card.sel { transform: translateY(-10px); box-shadow: 0 0 0 3px #fff; }
-.tcgp .hand .card .cost { position: absolute; left: 4%; top: 3%; width: 26px; height: 26px; border-radius: 50%; background: #111; color: #fff; display: grid; place-items: center; font-weight: 900; font-size: 14px; border: 2px solid #fff; }
-.tcgp .hand .card .cost.cheaper { background: #186b32; }
-.tcgp .hand .card .cost.dearer { background: #7a2a3a; }
-.tcgp .traps { display: flex; gap: 3px; }
-.tcgp .traps span { width: 16px; height: 22px; border-radius: 3px; background: linear-gradient(160deg, #6b5bd6, #2a2452); border: 1px solid var(--gold); }
-.tcgp .endbtn { min-width: 150px; }
-.tcgp .banner { position: fixed; inset: 0; z-index: 65; display: grid; place-items: center; background: rgba(8,6,20,.78); animation: tcgp-fade .2s; }
-.tcgp .banner .box { text-align: center; display: grid; gap: 12px; padding: 24px; }
-.tcgp .banner h2 { font-size: 34px; color: var(--gold); text-shadow: 0 4px 30px rgba(247,205,82,.5); }
-.tcgp .logpanel { max-height: 60vh; overflow: auto; width: min(520px, 100%); font-size: 14px; display: grid; gap: 4px; }
-.tcgp .logpanel .turn { color: var(--gold); font-weight: 800; margin-top: 6px; }
-.tcgp .logpanel .hit { color: #ffb3bb; }
-.tcgp .logpanel .trap { color: #c9b6ff; }
-.tcgp .botfeed { position: fixed; left: 50%; top: 34%; transform: translateX(-50%); z-index: 55; width: min(440px, 92vw); background: #0d0b1d; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 14px; display: grid; gap: 3px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.tcgp .desk .card { width: 100%; border-radius: 9px; box-shadow: 0 5px 0 rgba(16, 14, 34, .5); }
+.tcgp .desk.sick .card img { filter: saturate(.45) brightness(.72); }
+.tcgp .desk.target { cursor: pointer; border-radius: 10px; outline: 4px solid var(--gold); outline-offset: 2px; animation: tcgp-glow 1s ease-in-out infinite; } @keyframes tcgp-glow { 50% { outline-color: #fff; } }
+.tcgp .desk .stats { position: absolute; left: 3%; right: 3%; bottom: 3%; display: flex; justify-content: space-between; pointer-events: none; }
+.tcgp .desk .stats b { background: var(--inkc); border: 2px solid var(--gold); color: #fff; border-radius: 99px; min-width: 38px; text-align: center; font-size: 16px; line-height: 1.35; padding: 0 6px; white-space: nowrap; }
+.tcgp .desk .stats b.hurt { border-color: var(--red); color: #ffc2c8; } .tcgp .desk .stats b.buff { border-color: #6ee08a; color: #c9ffd5; }
+.tcgp .desk .status { position: absolute; top: 3%; right: 3%; display: flex; gap: 3px; flex-wrap: wrap; justify-content: flex-end; pointer-events: none; }
+.tcgp .desk .status i { font-style: normal; background: var(--inkc); border: 1.5px solid #fff; border-radius: 9px; padding: 0 5px; font-size: 14px; font-weight: 800; } .tcgp .desk .status i.tun { background: #a3324a; }
+.tcgp .desk.drop .card { animation: tcgp-dropcard .42s var(--bounce); } @keyframes tcgp-dropcard { from { transform: translateY(-34px) scale(1.25) rotate(5deg); opacity: 0; } }
+.tcgp .desk.lunge-up, .tcgp .desk.lunge-down { z-index: 4; animation: tcgp-lunge .5s ease-in-out; } .tcgp .desk.lunge-up { --to: -46%; } .tcgp .desk.lunge-down { --to: 46%; }
+@keyframes tcgp-lunge { 25% { transform: translateY(calc(var(--to) * -.2)); } 55% { transform: translateY(var(--to)) scale(1.06); } }
+.tcgp .desk.hit { animation: tcgp-shake .35s; } .tcgp .desk.hit .card::after { content: ""; position: absolute; inset: 0; background: rgba(255, 70, 90, .5); mix-blend-mode: normal; opacity: 1; animation: tcgp-flash .4s forwards; }
+@keyframes tcgp-shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+.tcgp .desk.gone { transition: transform .32s, opacity .32s; transform: scale(.7) rotate(10deg); opacity: 0; }
+.tcgp .float { position: absolute; left: 50%; top: 32%; z-index: 8; font-weight: 800; font-size: 34px; color: #fff; pointer-events: none; -webkit-text-stroke: 7px var(--inkc); paint-order: stroke fill; animation: tcgp-floatup 1s var(--ease) forwards; white-space: nowrap; }
+.tcgp .float.big { top: -10px; left: auto; right: 0; font-size: 26px; color: #ff9aa3; }
+@keyframes tcgp-floatup { 0% { transform: translate(-50%, 10px) scale(.5); } 25% { transform: translate(-50%, 0) scale(1.25); } 70% { opacity: 1; } 100% { transform: translate(-50%, -34px); opacity: 0; } }
+.tcgp .float.big { animation-name: tcgp-floatup2; } @keyframes tcgp-floatup2 { 0% { transform: translateY(8px) scale(.5); } 25% { transform: scale(1.2); } 70% { opacity: 1; } 100% { transform: translateY(-24px); opacity: 0; } }
+.tcgp .lanes > div { display: flex; justify-content: center; gap: 4px; min-height: 28px; }
+.tcgp .lanes span { display: inline-flex; align-items: center; background: var(--inkc); border-radius: 99px; padding: 2px 8px; font-weight: 800; font-size: 14px; white-space: nowrap; }
+.tcgp .up { color: var(--gold); } .tcgp .down { color: #ff8f99; } .tcgp .lanes .no { opacity: .75; }
+.tcgp .hand { display: flex; gap: 8px; overflow-x: auto; padding: 14px 4px 6px; min-height: 152px; scrollbar-width: none; } .tcgp .hand::-webkit-scrollbar { display: none; }
+.tcgp .hand .card { flex: 0 0 auto; width: 96px; height: max-content; cursor: pointer; transition: transform .2s var(--bounce); } .tcgp .hand .card:first-child { margin-left: auto; } .tcgp .hand .card:last-child { margin-right: auto; }
+.tcgp .hand .card:not(.playable) img { filter: brightness(.6); } .tcgp .hand .empty { margin: auto; }
+.tcgp .hand .card.playable { box-shadow: 0 0 0 3px var(--gold); } .tcgp .hand .card.evo { box-shadow: 0 0 0 3px #6ee08a; } .tcgp .hand .card.sel { transform: translateY(-10px); box-shadow: 0 0 0 3px #fff; }
+@media (hover: hover) { .tcgp .hand .card:hover { transform: translateY(-9px); } }
+.tcgp .hand.locked { pointer-events: none; }
+.tcgp .hand .card .cost { position: absolute; left: 4%; top: 3%; width: 28px; height: 28px; border-radius: 50%; background: var(--inkc); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 15px; border: 2px solid #fff; }
+.tcgp .hand .card .cost.cheaper { background: #186b32; } .tcgp .hand .card .cost.dearer { background: #a3324a; }
+.tcgp .evotag { position: absolute; left: 0; right: 0; bottom: 0; background: #6ee08a; color: #06240f; font-size: 12px; font-weight: 800; text-align: center; padding: 1px; }
+.tcgp .traps { display: flex; gap: 3px; } .tcgp .traps span { width: 18px; height: 25px; border-radius: 3px; background: var(--inkc) linear-gradient(135deg, #6b5bd6, #2a2059); border: 1.5px solid var(--gold); }
+.tcgp .endrow { position: sticky; bottom: 0; z-index: 12; margin: 0 -10px; padding: 9px 12px calc(11px + env(safe-area-inset-bottom)); background: linear-gradient(0deg, #150f33 78%, rgba(21, 15, 51, 0)); display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; } .tcgp .hint { flex: 1 1 180px; font-size: 14px; color: #e3dbff; }
+.tcgp .endbtn { min-width: 170px; } .tcgp .targetbar { padding: 8px 12px; border-color: var(--gold); } .tcgp .targetbar span { flex: 1; } .tcgp .targetbar .ico { vertical-align: -.25em; } .tcgp .seen { font-size: 13px; }
+.tcgp .mid { display: flex; gap: 8px; align-items: center; min-width: 0; flex-wrap: wrap; }
+.tcgp .lieu { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 11px; border-radius: 10px; background: #1d6b5c; border: 2px solid var(--inkc); font-weight: 700; font-size: 14px; } .tcgp .lieu.off { filter: grayscale(1); text-decoration: line-through; }
+.tcgp .lastlog { flex: 1 1 200px; min-width: 0; text-align: left; font-size: 13px; color: var(--muted); padding: 4px 8px; min-height: 44px; } .tcgp .lastlog div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tcgp .lastlog div:last-child { color: var(--text); }
+.tcgp .banner { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; background: rgba(10, 6, 28, .86); animation: tcgp-fade .25s; overflow: auto; padding: 16px; }
+.tcgp .banner .box { display: grid; gap: 16px; justify-items: center; text-align: center; max-width: 480px; } .tcgp .banner .plate { animation: tcgp-pop .45s var(--bounce); } .tcgp .banner .score { font-size: 34px; font-weight: 800; } .tcgp .banner .score small { font-size: 16px; color: var(--muted); }
+.tcgp .recapt { display: grid; gap: 8px; text-align: left; } .tcgp .recapt b { color: var(--gold); }
+.tcgp .logpanel { max-height: 60vh; overflow: auto; width: min(520px, 100%); font-size: 14px; display: grid; gap: 4px; } .tcgp .logpanel .turn { color: var(--gold); font-weight: 800; margin-top: 6px; } .tcgp .logpanel .hit { color: #ffb3bb; } .tcgp .logpanel .trap { color: #c9b6ff; }
+.tcgp .spotcard { position: fixed; inset: 0; z-index: 290; display: grid; place-content: center; justify-items: center; gap: 14px; background: rgba(10, 6, 28, .6); animation: tcgp-fade .15s; cursor: pointer; } .tcgp .spotcard .card { width: min(250px, 60vw, 40dvh); animation: tcgp-dropcard .35s var(--bounce); }
+.tcgp .turnflash { position: fixed; inset: 0; z-index: 280; display: grid; place-items: center; pointer-events: none; animation: tcgp-turn 1.1s forwards; } .tcgp .turnflash .plate { font-size: 34px; } @keyframes tcgp-turn { 0% { opacity: 0; transform: translateX(-60px); } 20%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateX(60px); } }
 
-/* deck */
-.tcgp .decklist { display: grid; gap: 4px; }
-.tcgp .decklist .line { display: grid; grid-template-columns: 26px 1fr auto auto; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 9px; background: var(--panel); font-size: 14px; }
-.tcgp .decklist .line .c { width: 24px; height: 24px; border-radius: 50%; background: #111; display: grid; place-items: center; font-weight: 900; font-size: 13px; border: 1px solid #fff4; }
-.tcgp .r-Commune { color: #cfd3d9; } .tcgp .r-Peu\ commune { color: #7fe39a; } .tcgp .r-Rare { color: #8cc4ff; } .tcgp .r-Épique { color: #cfa6ff; } .tcgp .r-Légendaire { color: var(--gold); }
-.tcgp .rules { display: grid; gap: 10px; font-size: 15px; }
-.tcgp .rules b { color: var(--gold); }
-.tcgp input[type=text] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; width: 100%; }
-.tcgp select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; }
-@media (min-width: 700px) { .tcgp .hand .card { width: 104px; } .tcgp .cardgrid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); } }
-@media (prefers-reduced-motion: reduce) { .tcgp * { animation: none !important; transition: none !important; } }
+/* coach de la démo */
+.tcgp .coach { position: sticky; top: 8px; z-index: 20; display: grid; gap: 6px; padding: 12px 14px; background: var(--cream); color: var(--inkc); border: 3px solid var(--inkc); border-radius: 16px; box-shadow: 0 0 0 2px var(--gold), 0 10px 24px rgba(5, 2, 20, .45); }
+.tcgp .coach .muted { color: #5d5677; font-weight: 700; font-size: 13px; } .tcgp .coach .row b { font-size: 17px; } .tcgp .coach .btn { justify-self: start; } .tcgp .coach .up { color: #8a5b00; } .tcgp .coach .down { color: #bd2338; } .tcgp .coach.wait { background: #e6dcff; }
+.tcgp .spot { position: relative; z-index: 3; box-shadow: 0 0 0 3px #fff, 0 0 0 7px var(--gold); animation: tcgp-spot 1.1s ease-in-out infinite; border-radius: 12px; } @keyframes tcgp-spot { 0%, 100% { box-shadow: 0 0 0 3px #fff, 0 0 0 7px var(--gold); } 50% { box-shadow: 0 0 0 3px #fff, 0 0 0 13px rgba(247, 205, 82, .35); } }
+.tcgp .demo { display: grid; grid-template-columns: 74px 1fr; gap: 16px; align-items: center; } .tcgp .demo.big { grid-template-columns: 120px 1fr; background: radial-gradient(80% 90% at 15% 50%, #5636c4, #2a2059 65%); } .tcgp .demo img { width: 100%; border-radius: 8px; transform: rotate(-4deg); } .tcgp .demo > div { display: grid; gap: 10px; justify-items: start; }
+.tcgp .duelsetup { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .tcgp .duelsetup label { display: grid; gap: 5px; font-weight: 700; min-width: 0; } .tcgp .duelsetup .btn { grid-column: 1 / -1; }
 
-/* dans le site : la barre du jeu passe en haut (le site a déjà la sienne en bas), et le fond épouse la page */
-.tcgp.embedded { border-radius: 18px; overflow: clip; display: flex; flex-direction: column; scroll-margin-top: 130px; }
-.tcgp.embedded .topbar { position: static; order: 0; }
-.tcgp.embedded .nav { position: static; order: 1; border: 0; border-bottom: 1px solid var(--line); padding: 6px 4px; }
-.tcgp.embedded .nav button { min-width: 0; flex: 1; padding: 4px 2px; }
-.tcgp.embedded .wrap { order: 2; width: 100%; padding-bottom: 24px; }
-.tcgp.embedded .modal, .tcgp.embedded .opening, .tcgp.embedded .banner { z-index: 300; }
-.tcgp.embedded .toast { z-index: 320; bottom: 110px; }
-.tcgp.embedded .duel { grid-template-columns: minmax(0, 1fr); width: 100%; }
-.tcgp.embedded .mid { grid-template-columns: 60px minmax(0, 1fr) auto; }
-@media (max-width: 480px) { .tcgp.embedded .pbar { flex-wrap: wrap; gap: 4px 8px; } .tcgp.embedded .desks { gap: 6px; } }
+/* decks et règles */
+.tcgp .decklist { display: grid; gap: 4px; } .tcgp .decklist .line { display: grid; grid-template-columns: 28px 1fr auto auto; gap: 8px; align-items: center; min-height: 40px; padding: 5px 10px; border-radius: 10px; background: var(--panel); cursor: pointer; }
+.tcgp .decklist .line .c { width: 26px; height: 26px; border-radius: 50%; background: var(--inkc); display: grid; place-items: center; font-weight: 800; font-size: 14px; border: 1.5px solid #fff; }
+.tcgp .r-Commune { color: #d5d9df; } .tcgp .r-Peu\ commune, .tcgp .r-Peu.commune { color: #7fe39a; } .tcgp .r-Rare { color: #8cc4ff; } .tcgp .r-Épique { color: #d3adff; } .tcgp .r-Légendaire { color: var(--gold); }
+.tcgp .rules { display: grid; gap: 11px; } .tcgp .rules b { color: var(--gold); }
+.tcgp input[type=text], .tcgp select { font: inherit; font-size: 16px; color: var(--text); background: var(--inkc); border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; width: 100%; min-width: 0; } .tcgp select { width: auto; } .tcgp .duelsetup select { width: 100%; }
+
+@media (min-width: 700px) { .tcgp .hand .card { width: 112px; } .tcgp .cardgrid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px; } }
+@media (max-width: 640px) {
+  .tcgp .reveal { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; } .tcgp .flip { width: calc((100% - 24px) / 3); max-width: 21dvh; }
+  .tcgp .topbar { padding: 12px 10px 8px; } .tcgp .topbar .lbl { display: none; } .tcgp .topbar .logo { font-size: 16px; padding-inline: 12px; } .tcgp .nav { padding: 0 8px; gap: 3px; } .tcgp .nav button { flex-direction: column; gap: 1px; font-size: 12px; min-height: 54px; } .tcgp .nav .ico { width: 21px; height: 21px; }
+  .tcgp .wrap { padding: 14px 10px 22px; } .tcgp .hero { padding: 200px 14px 16px; gap: 10px; min-height: 0; background: linear-gradient(0deg, #150f33 0 calc(100% - 215px), rgba(21, 15, 51, 0) calc(100% - 150px)), var(--img) 96% 0 / auto 215px no-repeat #150f33; } .tcgp .hero .row { width: 100%; } .tcgp .hero .btn { flex: 1 1 auto; padding-inline: 10px; white-space: nowrap; }
+  .tcgp .offer { padding: 12px; gap: 12px; } .tcgp .facs { display: flex; overflow-x: auto; scrollbar-width: none; margin: 0 -10px; padding: 0 10px; } .tcgp .fac { flex: 0 0 142px; }
+  .tcgp .moral .m { width: 40px; } .tcgp .pbar { gap: 7px; padding-inline: 10px; } .tcgp .cups { font-size: 15px; } .tcgp .duel { padding-inline: 6px; } .tcgp .endbtn { flex: 1 1 100%; } .tcgp .hint { flex-basis: 100%; } .tcgp .hand { min-height: 134px; padding-top: 11px; } .tcgp .hand .card { width: 84px; } .tcgp .desk .stats { left: 1%; right: 1%; } .tcgp .desk .stats b { font-size: 14px; min-width: 0; padding: 0 5px; } .tcgp .desks, .tcgp .lanes { grid-template-columns: repeat(3, min(30%, 11.6dvh)); } .tcgp .pbar { min-height: 42px; }
+  .tcgp .duelsetup { grid-template-columns: minmax(0, 1fr); } .tcgp .lanes span { padding-inline: 6px; font-size: 13px; }
+}
+.tcgp.calm *, .tcgp.calm *::before, .tcgp.calm *::after { animation: none !important; transition: none !important; } .tcgp.calm .opening.flash::after { display: none; }
+
+/* dans le site */
+.tcgp.embedded { border-radius: 24px; overflow: clip; scroll-margin-top: 130px; }
+.tcgp.playing { position: fixed; inset: 0; z-index: 250; min-height: 0; border-radius: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.tcgp.playing .duel { padding-top: calc(10px + env(safe-area-inset-top)); padding-bottom: 0; }

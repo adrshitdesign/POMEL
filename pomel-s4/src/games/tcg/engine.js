@@ -69,7 +69,7 @@ function draw(G, i, n = 1) {
   const P = G.p[i];
   for (let k = 0; k < n; k++) { if (!P.deck.length) { log(G, `${P.name} n'a plus de cartes à piocher.`); return; } P.hand.push(P.deck.pop()); }
 }
-function mkPerso(G, id, owner) {
+export function mkPerso(G, id, owner) {
   const c = card(G, id);
   return { uid: G.uid++, id, owner, atk: c.atk, maxd: c.def, hp: c.def, age: 0, sick: true, tmp: 0, skip: 0,
     tunnels: [], objs: [], f: {}, evolved: false, plan: 0, puff: false };
@@ -420,7 +420,7 @@ function playCard(G, i, h, target) {
   if (c.type === 'Personnage') {
     if (c.cafe === 1 && O.traps.includes('le-controle-surprise')) {
       O.traps.splice(O.traps.indexOf('le-controle-surprise'), 1); O.discard.push('le-controle-surprise'); P.hand.push(id);
-      log(G, `Piège ! Contrôle Surprise : ${c.nom} retourne en main.`, 'trap'); return;
+      log(G, `Piège ! Contrôle Surprise : ${c.nom} retourne en main.`, 'trap'); fx(G, { kind: 'trap', side: opp(i), id: 'le-controle-surprise' }); return;
     }
     if (c.faction === 'Projet' && P.f.kickoff) P.f.kickoff = false;
     const arrivee = P.f.arrivee; P.f.arrivee = false;
@@ -461,7 +461,7 @@ function evolve(G, i, h, k) {
   if (P.played >= P.limit) throw new Error('Limite de cartes atteinte.');
   P.cafe -= cost; P.hand.splice(h, 1); P.played += 1;
   if (cost === 0) P.f.formateurFree = false;
-  if (O.traps.includes('le-tuto-obsolete')) { O.traps.splice(O.traps.indexOf('le-tuto-obsolete'), 1); O.discard.push('le-tuto-obsolete'); P.discard.push(id); log(G, `Piège ! Le Tuto Obsolète annule l'évolution.`, 'trap'); return; }
+  if (O.traps.includes('le-tuto-obsolete')) { O.traps.splice(O.traps.indexOf('le-tuto-obsolete'), 1); O.discard.push('le-tuto-obsolete'); P.discard.push(id); log(G, `Piège ! Le Tuto Obsolète annule l'évolution.`, 'trap'); fx(G, { kind: 'trap', side: opp(i), id: 'le-tuto-obsolete' }); return; }
   const old = P.desk[k], np = mkPerso(G, id, i);
   np.sick = old.sick; np.age = old.age; np.evolved = true; np.objs = old.objs; np.plan = old.plan;
   for (const ob of old.objs) { if (ob === 'le-badge-de-competence') np.atk += 2; if (ob === 'la-gourde-reutilisable' || ob === 'le-mug-a-son-nom') { np.maxd += 1; np.hp += 1; } if (ob === 'le-fond-perdu' || ob === 'l-anciennete-d-un-an') { np.maxd += 2; np.hp += 2; } if (ob === 'le-pomelo-d-or') { np.atk += 3; np.maxd += 3; np.hp += 3; } }
@@ -562,6 +562,23 @@ export function canAttack(G, p) {
   return true;
 }
 
+// Ce que feront les Personnages du camp i à la fin de leur prochain tour (pour l'affichage seulement ; les pièges n'y figurent pas).
+// Renvoie, par bureau : null (vide) ou { can, why, dmg, face } (face = true s'il y a quelqu'un en face)
+export function forecast(G, i) {
+  const P = G.p[i], O = G.p[opp(i)], mine = G.active === i;
+  return P.desk.map((p, k) => {
+    if (!p) return null;
+    const turn = mine ? P.turn : P.turn + 1, odd = turn % 2 === 1;
+    const why = p.tunnels.length ? 'tunnel' : p.f.away ? 'absent' : p.puff ? 'pause' : p.skip ? 'saute'
+      : (mine && p.sick) ? 'arrive'
+      : (mine ? G.noCombat || P.f.noAttack || P.f.noAttackThis || p.f.noAttackThis : P.f.noAttackNext) ? 'empeche'
+      : (odd && ['le-dev-qui-pousse-en-prod-le-vendredi', 'le-chef-de-projet-international'].includes(p.id)) ? 'empeche' : null;
+    const d = O.desk[k], face = !!(d && !d.f.away);
+    const dmg = (power(G, p) + (face && ADV[card(G, p.id).faction] === card(G, d.id).faction ? 1 : 0)) * (p.f.double ? 2 : 1);
+    return { can: !why, why, dmg, face };
+  });
+}
+
 function attack(G, i, k, p) {
   const O = G.p[opp(i)], d = O.desk[k];
   let dmg = power(G, p);
@@ -569,12 +586,12 @@ function attack(G, i, k, p) {
   const tt = O.traps.includes('le-tt-cache') && !lieuIs(G, 'le-pointage');
   if (dmg >= 3 && O.traps.includes('le-vpn-qui-saute')) {
     O.traps.splice(O.traps.indexOf('le-vpn-qui-saute'), 1); O.discard.push('le-vpn-qui-saute');
-    log(G, `Piège ! Le VPN saute : ${card(G, p.id).nom} rate son attaque et retourne en main.`, 'trap'); removePerso(G, p, 'hand'); return;
+    log(G, `Piège ! Le VPN saute : ${card(G, p.id).nom} rate son attaque et retourne en main.`, 'trap'); fx(G, { kind: 'trap', side: opp(i), desk: k, id: 'le-vpn-qui-saute' }); removePerso(G, p, 'hand'); return;
   }
-  if (dmg >= 2 && tt) { O.traps.splice(O.traps.indexOf('le-tt-cache'), 1); O.discard.push('le-tt-cache'); log(G, `Piège ! Le TT Caché annule l'attaque de ${card(G, p.id).nom}.`, 'trap'); return; }
-  fx(G, { kind: 'attack', side: i, desk: k });
+  if (dmg >= 2 && tt) { O.traps.splice(O.traps.indexOf('le-tt-cache'), 1); O.discard.push('le-tt-cache'); log(G, `Piège ! Le TT Caché annule l'attaque de ${card(G, p.id).nom}.`, 'trap'); fx(G, { kind: 'trap', side: opp(i), desk: k, id: 'le-tt-cache' }); return; }
+  const ev = { kind: 'attack', side: i, desk: k, dmg, target: !!(d && !d.f.away) }; fx(G, ev);
   if (d && !d.f.away) {
-    d.hp -= dmg;
+    d.hp -= dmg; ev.hp = Math.max(0, d.hp);
     log(G, `${card(G, p.id).nom} attaque ${card(G, d.id).nom} (−${dmg}).`, 'hit');
     if (d.hp <= 0) { log(G, `${card(G, d.id).nom} quitte le terrain.`, 'hit'); destroy(G, d); }
   } else if (dmg > 0) {
@@ -714,9 +731,11 @@ function botTarget(G, i, id, list) {
   if (id === 'le-plat-du-monop' || id === 'le-redemarrage') return mine.reduce((a, b) => (maxDef(G, b) - b.hp + b.tunnels.length * 2) > (maxDef(G, a) - a.hp + a.tunnels.length * 2) ? b : a);
   return mine.reduce((a, b) => value(G, b) > value(G, a) ? b : a);
 }
-export function aiPlayTurn(G, maxSteps = 40) {
+// Le tour du bot, action par action, sans toucher à la partie : l'interface les rejoue une à une. Le hasard est dans G, donc le résultat est le même.
+export function aiPlan(G) { const out = []; aiPlayTurn(JSON.parse(JSON.stringify(G)), 40, (a) => out.push(a)); return out; }
+export function aiPlayTurn(G, maxSteps = 40, onAct = null) {
   const i = G.active, P = G.p[i];
-  const safe = (a) => { try { act(G, a); return true; } catch (e) { return false; } };
+  const safe = (a) => { try { act(G, a); onAct?.(a); return true; } catch (e) { return false; } };
   // 1. traiter les Tunnels des Personnages qui valent le coup
   const treatAll = (minPow) => {
     for (let k = 0; k < 3; k++) {
@@ -753,7 +772,7 @@ export function aiPlayTurn(G, maxSteps = 40) {
   P.desk.forEach((p, k) => { if (p && p.objs.includes('la-puff') && !p.puff && p.hp <= maxDef(G, p) / 2) safe({ type: 'puff', desk: k }); });
   // Frigo adverse
   if (G.lieu && G.lieu.id === 'le-frigo-commun' && G.lieu.owner !== i && G.lieu.frigo && P.cafe >= 1) safe({ type: 'frigo' });
-  if (!G.over && G.active === i) act(G, { type: 'end' });
+  if (!G.over && G.active === i) { act(G, { type: 'end' }); onAct?.({ type: 'end' }); }
   return G;
 }
 

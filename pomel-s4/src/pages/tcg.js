@@ -5,6 +5,8 @@ import cards from '../games/tcg/cards.json';
 import { mount } from '../games/tcg/app.js';
 import { act, store } from '../lib/store.js';
 import { confirmBox } from '../lib/ui.js';
+import { sfx } from '../lib/sfx.js';
+import { setPref } from '../lib/prefs.js';
 
 const call = (fn, args) => act(fn, args, { quiet: true, refresh: false });
 
@@ -15,12 +17,13 @@ export default {
     if (!st?.state) { el.innerHTML = '<div class="page"><div class="empty"></div></div>'; el.querySelector('.empty').textContent = st?.message || 'Chargement impossible. Réessaie dans un instant.'; return; }
     const shadow = el.querySelector('[data-tcg]').attachShadow({ mode: 'open' }), root = document.createElement('div');
     shadow.innerHTML = `<style>${css}</style>`; shadow.append(root);
-    await mount(root, {
-      user: { id: store.me.id, pseudo: store.me.pseudo }, assetsBase: './tcg/',
+    const app = await mount(root, {
+      user: { id: store.me.id, pseudo: store.me.pseudo }, assetsBase: './tcg/', sfx, motionOn: () => setPref('motion', 'full'),
       loadState: async () => st.state, getBalance: async () => st.balance,
       open: (kind) => call('tcg_open', { kind }), craft: (card) => call('tcg_craft', { card }), shred: (card) => call('tcg_shred', { card }),
       decks: (decks) => call('tcg_decks', { decks }), duelStart: () => call('tcg_duel_start'), duelEnd: (result) => call('tcg_duel_end', { result }),
       confirm: (t) => confirmBox(t, { ok: 'Oui', danger: true }),
     }, { embedded: true, cards });
+    return () => app.destroy();
   },
 };
