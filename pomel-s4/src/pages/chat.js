@@ -7,18 +7,21 @@ import { api } from '../api/index.js';
 import { bus } from '../lib/ui.js';
 import { avatarHtml, nameHtml, avatarSvg } from '../lib/people.js';
 import { openAvatarEditor } from '../lib/avatar-editor.js';
+import { mountFeed } from './fil.js';
 import { STICKERS, stickerOf, stickerSvg, stickerToken } from '../lib/stickers.js';
 
 const CHANNELS = [['general', 'Général'], ['jeux', 'Jeux'], ['off', 'Hors sujet']];
 const EMOJIS = ['❤️', '😂', '🔥', '👏', '😮', '💯'];
 
 export default {
-  async mount(el) {
+  async mount(el, { view = 'chat' } = {}) {
     let channel = 'general', msgs = [], replyTo = null, people = [];
     api.call('profiles_list').then((l) => { people = l || []; draw(false); }).catch(() => {});
     el.innerHTML = `<div class="page" style="gap:24px">
-      <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">Chat</span><h1 class="h2">On parle <b>de quoi ?</b></h1></div>
-      <div class="pills" role="tablist">${CHANNELS.map(([k, l]) => `<button class="pill ${k === channel ? 'on' : ''}" data-ch="${k}" role="tab">${l}</button>`).join('')}</div></div>
+      <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">Chat et direct</span><h1 class="h2">On parle <b>de quoi ?</b></h1></div>
+        <div class="pills live-tabs" role="tablist">${[['chat', 'Chat'], ['fil', 'En direct']].map(([k, l]) => `<button class="pill ${k === view ? 'on' : ''}" data-view="${k}" role="tab">${l}</button>`).join('')}</div></div>
+      <div class="live" data-live="${view}"><section class="live-chat">
+      <div class="pills" role="tablist">${CHANNELS.map(([k, l]) => `<button class="pill ${k === channel ? 'on' : ''}" data-ch="${k}" role="tab">${l}</button>`).join('')}</div>
       <div class="chat">
         <div class="chat-log" data-log aria-live="polite"></div>
         <div class="chat-replying hidden" data-replying></div>
@@ -31,8 +34,13 @@ export default {
           <textarea id="chatInput" class="textarea" name="text" rows="1" maxlength="600" placeholder="Écris un message…"></textarea>
           <button class="btn btn-primary btn-icon" aria-label="Envoyer">${icon('send')}</button>
         </form>
-      </div>
+      </div></section>
+      <aside class="live-feed" data-livefeed></aside></div>
     </div>`;
+    const live = el.querySelector('[data-live]'), wide = matchMedia('(min-width: 1080px)');
+    const chatShown = () => wide.matches || live.dataset.live === 'chat';
+    let offLive = null, gone = false;
+    mountFeed(el.querySelector('[data-livefeed]')).then((off) => { if (gone) off(); else offLive = off; });
     const log = el.querySelector('[data-log]');
     const form = el.querySelector('[data-form]');
     const ta = form.text;
@@ -108,6 +116,8 @@ export default {
     ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(160, ta.scrollHeight) + 'px'; showMentions(); });
     el.querySelector('[data-draw]').addEventListener('click', async () => { const d = await openAvatarEditor({ bg: '#F6EBD3', shapes: [] }, ''); if (d && d.shapes.length) send({ text: '', drawing: d }); });
     el.addEventListener('click', async (e) => {
+      const vw = e.target.closest('[data-view]');
+      if (vw) { live.dataset.live = vw.dataset.view; el.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b === vw)); if (chatShown()) { log.scrollTop = log.scrollHeight; seen(); } return; }
       const mn = e.target.closest('[data-mention]');
       if (mn) { pickMention(mn.dataset.mention); return; }
       const sp = el.querySelector('[data-stickerpop]');
@@ -138,8 +148,8 @@ export default {
     await load();
     // Le chat est lu : la pastille disparaît (et reste à zéro tant qu'on est ici)
     let seenT = null;
-    const seen = () => { clearTimeout(seenT); seenT = setTimeout(() => api.call('chat_seen').catch(() => {}), 1500); bus.emit('chat:seen'); };
-    api.call('chat_seen').catch(() => {}); bus.emit('chat:seen');
+    const seen = () => { if (!chatShown()) return; clearTimeout(seenT); seenT = setTimeout(() => api.call('chat_seen').catch(() => {}), 1500); bus.emit('chat:seen'); };
+    if (chatShown()) { api.call('chat_seen').catch(() => {}); bus.emit('chat:seen'); }
     const offSeen = bus.on('rt:chat', seen);
     const off1 = bus.on('rt:chat', async (m) => {
       if (m.channel !== channel || msgs.some((x) => x.id === m.id)) return;
@@ -147,7 +157,7 @@ export default {
       msgs.push(m); draw(false);
     });
     const off2 = bus.on('rt:chat_update', (m) => { const i = msgs.findIndex((x) => x.id === m.id); if (i >= 0) { msgs[i] = { ...msgs[i], ...m, author: msgs[i].author }; draw(false); } });
-    return () => { off1(); off2(); offSeen(); clearTimeout(seenT); api.call('chat_seen').catch(() => {}); };
+    return () => { gone = true; offLive?.(); off1(); off2(); offSeen(); clearTimeout(seenT); if (chatShown()) api.call('chat_seen').catch(() => {}); };
   },
 };
 

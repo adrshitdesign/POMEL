@@ -1,4 +1,5 @@
 import { icon } from '../lib/icons.js';
+import { shortHead } from '../lib/help.js';
 import { esc } from '../lib/dom.js';
 import { nf } from '../lib/fmt.js';
 import { act, store } from '../lib/store.js';
@@ -24,8 +25,7 @@ export default {
     let j = await api.call('jardin_get');
     let pending = 0, local = j.seeds, stock = j.stock, syncing = false;
     el.innerHTML = `<div class="page">
-      <div class="page-head"><span class="eyebrow">Le Verger</span><h1 class="h1">Clique, récolte,<br><b>plante ton arbre.</b></h1>
-      <p class="lead">Chaque clic sur le pomelo te donne des pépins. Échange-les contre des Pomels (100 pépins = 1 Pomel) ou plante un arbre dans le verger commun pour 10 000 pépins. Lundi, les trois plus gros planteurs de la semaine gagnent ${WEEKLY_PRIZES.map(nf).join(', ')} Pomels.</p></div>
+      ${shortHead({ eyebrow: 'Le Verger', title: 'Clique, récolte, <b>plante ton arbre</b>', rules: `<p class="small">Chaque clic sur le pomelo donne des pépins. 100 pépins = 1 Pomel, 10 000 pépins = un arbre dans le verger commun.</p><p class="small">Chaque arbre fait grandir le grand arbre de l’étage : à chaque étape, tous ceux qui ont planté cette semaine sont payés.</p><p class="small">Lundi, les trois plus gros planteurs gagnent ${WEEKLY_PRIZES.map(nf).join(', ')} Pomels.</p>` })}
       <section class="split">
         <div class="main card pad-lg" style="align-items:center;text-align:center">
           <span class="label">Tes pépins</span>
@@ -40,6 +40,7 @@ export default {
           <div class="card"><span class="label">Améliorations</span><div class="stack" data-upg style="--gap:10px"></div></div>
         </div>
       </section>
+      <section class="card pad-lg bigtree" data-bigtree></section>
       <section class="section">
         <div class="row-between"><span class="eyebrow">Le verger commun</span><span class="muted small">Clique dans le verger pour planter (10 000 pépins)</span></div>
         <div class="orchard" data-orchard role="button" tabindex="0" aria-label="Planter un arbre dans le verger"></div>
@@ -87,7 +88,17 @@ export default {
       if (r) { j = r; local = r.seeds; stock = r.stock; toast('Amélioration achetée.', { ico: 'sprout' }); drawStats(); }
     });
 
+    const drawBig = (o) => {
+      const n = o.trees.length, S = o.steps || [], lvl = S.filter((s) => n >= s.n).length, next = S[lvl], max = S.at(-1)?.n || 1, mine = o.trees.some((t) => t.user_id === store.me.id);
+      $('[data-bigtree]').innerHTML = `<div class="bt-art">${bigTree(lvl)}</div>
+        <div class="stack grow" style="--gap:12px"><span class="label">Le grand arbre de l’étage</span>
+          <h2 class="h3">${next ? `Encore ${next.n - n} arbre${next.n - n > 1 ? 's' : ''} <b>et il grandit</b>` : 'Il est <b>immense.</b>'}</h2>
+          <div class="bt-bar"><i style="width:${Math.min(100, (n / max) * 100)}%"></i>${S.map((s) => `<span class="${n >= s.n ? 'on' : ''}" style="left:${(s.n / max) * 100}%"></span>`).join('')}</div>
+          <ol class="bt-steps">${S.map((s) => `<li class="${n >= s.n ? 'on' : ''}"><b>${s.n} arbres</b><span>+${nf(s.gain)}${(o.paid || []).includes(s.n) ? ' reçus' : ''}</span></li>`).join('')}</ol>
+          <p class="muted small">${mine ? 'Tu as planté cette semaine : chaque étape te paie.' : 'Plante un arbre cette semaine et chaque étape te paie, même celles déjà passées.'}</p></div>`;
+    };
     const drawOrchard = (o) => {
+      drawBig(o);
       const trees = o.trees.slice().sort((a, b) => a.y - b.y);
       $('[data-orchard]').innerHTML = `<svg viewBox="0 0 600 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <defs><radialGradient id="og" cx="50%" cy="0%" r="90%"><stop offset="0" stop-color="#1E3A28"/><stop offset="1" stop-color="#0D1712"/></radialGradient></defs>
@@ -115,6 +126,16 @@ export default {
   },
 };
 
+// Le grand arbre : 5 tailles, de la pousse à l'arbre couvert de pomelos
+function bigTree(lvl) {
+  const h = [22, 58, 84, 108, 126][lvl], r = [0, 24, 36, 48, 60][lvl], y = 172 - h, R = seededR(lvl + 7);
+  const blob = (x, dy, k) => `<circle cx="${100 + x * r}" cy="${y + dy * r}" r="${r * k}" fill="${dy < 0 ? '#3B7D48' : '#2F6B3E'}"/>`;
+  const fruits = Array.from({ length: [0, 2, 5, 9, 15][lvl] }, () => { const a = R() * 6.28, d = Math.sqrt(R()) * r * 1.15; return `<circle cx="${100 + Math.cos(a) * d}" cy="${y + Math.sin(a) * d * 0.8}" r="${4 + lvl * 0.6}" fill="#F5CF4A"/>`; }).join('');
+  return `<svg viewBox="0 0 200 190" role="img" aria-label="Le grand arbre, taille ${lvl + 1} sur 5"><ellipse cx="100" cy="174" rx="${34 + lvl * 12}" ry="8" fill="rgba(0,0,0,.35)"/>
+    <path d="M${100 - 3 - lvl * 2} 174 Q${99 - lvl} ${174 - h * 0.5} 98 ${y} L102 ${y} Q${101 + lvl} ${174 - h * 0.5} ${100 + 3 + lvl * 2} 174 Z" fill="#6B4B2E"/>
+    ${lvl ? blob(-0.75, 0.25, 0.7) + blob(0.75, 0.25, 0.72) + blob(0, 0.3, 0.8) + blob(-0.4, -0.35, 0.72) + blob(0.42, -0.4, 0.7) + blob(0, -0.75, 0.6) + fruits : '<path d="M100 152 Q84 142 82 154 Q92 160 100 153 Q112 138 120 148 Q112 158 100 153" fill="#3B7D48"/>'}</svg>`;
+}
+function seededR(s) { return () => (s = (s * 16807) % 2147483647) / 2147483647; }
 function tree(t) {
   let s = t.seed || 1; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const x = 30 + t.x * 540, y = 60 + t.y * 320, h = 26 + R() * 18, w = 18 + R() * 12;

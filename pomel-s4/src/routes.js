@@ -24,11 +24,11 @@ export const ROUTES = {
   // parent = page « cachée » rattachée à un onglet (l'onglet reste allumé quand on y est)
   classements: { u: 'social', label: 'Classement', icon: 'podium', load: () => import('./pages/classements.js') },
   chat: { u: 'social', label: 'Chat', icon: 'chat', load: () => import('./pages/chat.js') },
-  fil: { u: 'social', label: 'En direct', icon: 'feed', load: () => import('./pages/fil.js') },
+  fil: { u: 'social', label: 'En direct', icon: 'feed', hidden: true, parent: 'chat', load: () => import('./pages/chat.js'), params: { view: 'fil' } }, // réuni avec le chat (janv. 2027)
   missions: { u: 'jouer', label: 'Missions', icon: 'target', load: () => import('./pages/missions.js') },
   paris: { u: 'social', label: 'Paris', icon: 'dice', load: () => import('./pages/paris.js') },
   joueurs: { u: 'social', label: 'Joueurs', icon: 'users', hidden: true, parent: 'classements', load: () => import('./pages/joueurs.js') },
-  proverbe: { u: 'social', label: 'Proverbe', icon: 'quote', hidden: true, parent: 'fil', load: () => import('./pages/proverbe.js') },
+  proverbe: { u: 'social', label: 'Proverbe', icon: 'quote', hidden: true, parent: 'chat', load: () => import('./pages/proverbe.js') },
   quetes: { u: 'jouer', label: 'Missions', icon: 'target', hidden: true, parent: 'missions', load: () => import('./pages/missions.js') },
 
   boutique: { u: 'marche', label: 'Boutique', icon: 'bag', load: () => import('./pages/boutique.js') },

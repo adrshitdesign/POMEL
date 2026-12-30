@@ -1,4 +1,5 @@
 import { icon } from '../lib/icons.js';
+import { shortHead } from '../lib/help.js';
 import { esc, formData } from '../lib/dom.js';
 import { nf, countdown } from '../lib/fmt.js';
 import { act, store } from '../lib/store.js';
@@ -10,8 +11,7 @@ import { unbox } from '../lib/unbox.js';
 export default {
   async mount(el) {
     el.innerHTML = `<div class="page">
-      <div class="page-head"><span class="eyebrow">Hôtel des Ventes</span><h1 class="h1">Invente un titre,<br><b>vends-le 24 heures.</b></h1>
-      <p class="lead">Chaque jour, tu peux mettre en vente un titre de ton invention. Pendant 24 h, tout le monde peut l’acheter, autant de fois qu’il y a d’acheteurs. Chaque vente te rapporte son prix.</p></div>
+      ${shortHead({ eyebrow: 'Hôtel des Ventes', title: 'Invente un titre, <b>vends-le 24 heures</b>', rules: '<p class="small">Un titre de ton invention par jour. Pendant 24 h, tout le monde peut l’acheter, autant de fois qu’il y a d’acheteurs.</p><p class="small">Chaque vente te rapporte son prix.</p>' })}
       <form class="card pad-lg" data-form>
         <span class="label">Nouveau titre <span data-limit></span></span>
         <div class="row" style="align-items:flex-end">

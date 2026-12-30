@@ -12,3 +12,17 @@ self.addEventListener('fetch', (e) => {
   }
   if (e.request.mode === 'navigate') e.respondWith(fetch(e.request).then((r) => { caches.open(CACHE).then((c) => c.put('./', r.clone())); return r; }).catch(() => caches.match('./')));
 });
+// Notifications envoyées par le serveur, même site fermé
+self.addEventListener('push', (e) => {
+  let d = {}; try { d = e.data.json(); } catch {}
+  e.waitUntil(self.registration.showNotification(d.title || 'Pomel', { body: d.body || 'Du nouveau pour toi.', icon: './icons/icon-192.png', badge: './icons/icon-192.png', tag: d.tag, data: { link: d.link } }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const link = /^#\/[\w/-]*$/.test(e.notification.data?.link || '') ? e.notification.data.link : '#/accueil', url = new URL('./' + link, self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (l) => {
+    const c = l.find((x) => x.url.startsWith(self.registration.scope));
+    if (c) { await c.focus().catch(() => {}); c.postMessage({ go: link }); return; }
+    return self.clients.openWindow(url);
+  }));
+});

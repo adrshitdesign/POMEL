@@ -236,6 +236,30 @@
 .cr-motif { display: grid; grid-template-columns: 200px 1fr; gap: 14px; padding: 12px 0; border-top: 1px solid rgba(13, 23, 18, .1); }
 .cr-motif .t { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #5B6B60; }
 @media (max-width: 640px) { .cr-doc { padding: 24px; } .cr-motif { grid-template-columns: 1fr; gap: 4px; } }
+.cr-doc .btn-lg { scroll-margin-bottom: 24px; }
+/* Téléphone, pendant la partie : stats sur une ligne chacune, pour garder la question à l'écran */
+@media (max-width: 640px) {
+  .cr-play { scroll-margin-top: 150px; }
+  .cr-play .btn-lg { scroll-margin-bottom: 100px; }
+  .cr-play .cr-doc { padding: 16px; }
+  .cr-play .cr-doc > .row-between, .cr-play [data-title], .cr-play [data-sub] { display: none; }
+  .cr-play [data-etat] { margin-top: 0 !important; }
+  .cr-play [data-etat] .cr-stats { grid-template-columns: 1fr 1.5fr auto auto; gap: 6px; }
+  .cr-play [data-etat] .cr-stat { padding: 7px 9px; gap: 2px; border-radius: 10px; min-width: 0; }
+  .cr-play [data-etat] .cr-stat .mono { font-size: 9px; }
+  .cr-play [data-etat] .cr-stat b { font-size: 12.5px; line-height: 1.2; }
+  .cr-play [data-grille] { margin-top: 8px !important; }
+  .cr-play [data-grille] .cr-stats { grid-template-columns: 1fr; gap: 2px; }
+  .cr-play [data-grille] .cr-stat { display: grid; grid-template-columns: 92px 1fr 42px 22px; align-items: center; gap: 8px; padding: 2px 8px; background: none; }
+  .cr-play [data-grille] .cr-stat .row-between { display: contents; }
+  .cr-play [data-grille] .cr-stat .bar { order: 1; } .cr-play [data-grille] .cr-stat b { order: 2; font-size: 14px !important; } .cr-play [data-grille] .cr-stat .delta { order: 3; }
+  .cr-play [data-grille] .cr-stat.low b { color: #C23347; }
+  .cr-play .cr-relations { margin: 6px -16px 0 !important; padding: 0 16px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .cr-play .cr-relations span { white-space: nowrap; flex: none; }
+  .cr-play [data-corps] { margin-top: 16px !important; }
+  .cr-play [data-corps] .lead { font-size: 16.5px; line-height: 1.45; }
+  .cr-play .cr-opt { padding: 12px 14px; }
+}
 .cr-relations { display: flex; flex-wrap: wrap; gap: 6px; }
 .cr-relations span { font-family: var(--mono); font-size: 11px; padding: 4px 8px; border-radius: 8px; background: rgba(13, 23, 18, .06); }
 
@@ -794,6 +818,9 @@ html.game-fs-on, html.game-fs-on body { overflow: hidden; overscroll-behavior: n
 :root[data-motion="reduce"] .title-badge, :root[data-motion="reduce"] .rar-tag, :root[data-motion="reduce"] .pbadge, :root[data-motion="reduce"] .vit-card, :root[data-motion="reduce"] .vit-card::before, :root[data-motion="reduce"] .shop-item::after { animation: none !important; }
 .list .li-main > .title-badge, .list .li-main .title-badge { align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 /* Carrière : dossier du jour */
+.cr-legendes { display: flex; flex-wrap: wrap; gap: 6px; }
+.cr-legendes span { font-size: 12.5px; font-weight: 600; padding: 6px 10px; border-radius: 10px; border: 1px dashed var(--line-2); color: var(--muted); min-width: 34px; text-align: center; }
+.cr-legendes .on { border: 1px solid var(--line-2); background: var(--surface); color: inherit; }
 .cr-today { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cr-today .label { display: inline-flex; align-items: center; gap: 6px; width: 100%; }
 .cr-today .label svg { width: 14px; height: 14px; }

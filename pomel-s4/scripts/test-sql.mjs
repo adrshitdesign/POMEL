@@ -781,11 +781,11 @@ await signup('Planteur');
 await run(`update profiles set jardin = jsonb_set(jardin, '{seeds}', '1000000') where id = '${ids.Planteur}'`);
 await run(`insert into orchard_trees (user_id, x, y, seed, week) select '${ids.Planteur}', 0.5, 0.5, 1, _week() from generate_series(1, 50)`);
 await as('Planteur', 'orchard_plant', { x: 0.2, y: 0.2 }, '50 arbres');
-// Carrière : 40 parties libres par jour, 120 badges au plus
+// Carrière : 40 parties libres par jour, 400 badges au plus
 await signup('Carrier');
-for (let k = 0; k < 4; k++) await as('Carrier', 'carriere_submit', { ranked: false, choices: [], result: { fin: 'fin' + k, score: 10 }, flags: Array.from({ length: 200 }, (_, i) => `b${k}_${i}`) });
-ok((await db.query(`select jsonb_array_length(carriere_reg -> 'badges') n from profiles where id = $1`, [ids.Carrier])).rows[0].n === 120, 'carrière : 120 badges au plus');
-await run(`insert into carriere_runs (user_id, day, ranked, score, fin) select '${ids.Carrier}', _day(), false, 1, 'x' from generate_series(1, 36)`);
+for (let k = 0; k < 11; k++) await as('Carrier', 'carriere_submit', { ranked: false, choices: [], result: { fin: 'fin' + k, score: 10 }, flags: Array.from({ length: 200 }, (_, i) => `b${k}_${i}`) });
+ok((await db.query(`select jsonb_array_length(carriere_reg -> 'badges') n from profiles where id = $1`, [ids.Carrier])).rows[0].n === 400, 'carrière : 400 badges au plus');
+await run(`insert into carriere_runs (user_id, day, ranked, score, fin) select '${ids.Carrier}', _day(), false, 1, 'x' from generate_series(1, 29)`);
 await as('Carrier', 'carriere_submit', { ranked: false, choices: [], result: { fin: 'x', score: 1 }, flags: [] }, '40 parties libres');
 
 // Défi du jour Drive : top 3 de la veille payé au changement de jour, avec notification (déc. 2026)
@@ -883,6 +883,15 @@ ok((await db.query(`select cap from games where id = 'g2048'`)).rows[0].cap === 
   await as('Adr', 'admin_feature', { id: 'tcg', mode: 'auto' });
   for (const [f, a] of [['tcg_load', {}], ['tcg_open', { kind: 'free' }], ['tcg_duel_start', {}]]) await as('Nova', f, a, 'pas encore ouvert');
   await as('Adr', 'tcg_load').then((r) => ok(r?.state?.confettis === 0, 'TCG : un admin peut l’essayer fermé'));
+  { const b0 = await bal('Adr'), tx = async () => (await db.query(`select count(*)::int n from tx where user_id = '${ids.Adr}'`)).rows[0].n, t0 = await tx();
+    for (const kind of ['free', 'free', 'single', 'box']) await as('Adr', 'tcg_open', { kind });
+    ok(await bal('Adr') === b0 && await tx() === t0 && (await st('Adr')).opened === 8 && (await st('Adr')).test === true, 'TCG : mode test, aucun Pomel touché');
+    await as('Adr', 'admin_feature', { id: 'tcg', mode: 'open' });
+    const r = await as('Adr', 'tcg_load'); ok(r.state.opened === 0 && !r.state.test && !Object.keys(r.state.owned).length, 'TCG : test effacé à l’ouverture');
+    ok((await db.query(`select count(*)::int n from tcg_openings where user_id = '${ids.Adr}'`)).rows[0].n === 0, 'TCG : journal de test effacé');
+    if (b0 >= 3000) ok((await as('Adr', 'tcg_open', { kind: 'single' })).balance === b0 - 3000, 'TCG : payant une fois ouvert');
+    await as('Adr', 'admin_feature', { id: 'tcg', mode: 'auto' });
+    ok(!(await as('Adr', 'tcg_load')).state.test || b0 < 3000, 'TCG : une vraie collection n’est jamais prise pour un test'); }
   await as('Adr', 'admin_feature', { id: 'tcg', mode: 'open' });
   const f = await as('Nova', 'tcg_open', { kind: 'free' }); ok(f?.packs.length === 1 && f.packs[0].length === 5 && f.balance === 200000, 'TCG : booster gratuit');
   ok(f.packs[0].map((c) => c.rarete).slice(0, 4).join() === 'Commune,Commune,Peu commune,Peu commune', 'TCG : emplacements'); await as('Nova', 'tcg_open', { kind: 'free' }, 'déjà pris'); await as('Nova', 'tcg_open', { kind: 'x' }, 'inconnu');
@@ -912,6 +921,66 @@ ok((await db.query(`select cap from games where id = 'g2048'`)).rows[0].cap === 
   for (const n of ['PleinB', 'PleinC', 'PleinD', 'PleinE']) await as(n, 'group_join', { id: g5.id });
   await as('PleinF', 'group_join', { id: g5.id }, '5 max');
   ok((await as('PleinA', 'groups_list')).find((x) => x.id === g5.id).members.length === 5, 'groupe : 5 membres au plus');
+}
+
+{ // Janvier 2027 : objectif de groupe, grand arbre, choix comparés, liste d'échanges, résumé Conquête, notifications
+  await run(`insert into features (id, name, day, goal, ord) select x, x, 0, 0, 99 from unnest(array['groupes', 'verger', 'pokepom', 'conquete', 'carriere']) x on conflict (id) do update set day = 0, after = null`);
+  const q1 = async (sql) => (await db.query(sql)).rows[0];
+  for (const n of ['AxeA', 'AxeB', 'AxeC']) await signup(n);
+  const bal = async (n) => Number((await q1(`select balance b from profiles where id = '${ids[n]}'`)).b);
+  const g = await as('AxeA', 'group_create', { name: 'Axes' });
+  ok((await as('AxeA', 'groups_list')).find((x) => x.id === g.id).goal === null, 'groupe : pas d’objectif seul');
+  await as('AxeB', 'group_join', { id: g.id });
+  let v = (await as('AxeA', 'groups_list')).find((x) => x.id === g.id);
+  ok(v.goal === 60 && v.members.every((m) => m.week_pts === 0), 'groupe : objectif à deux = 60');
+  const a0 = await bal('AxeA'), b0 = await bal('AxeB');
+  await as('AxeA', 'notifs'); ok(await bal('AxeA') === a0, 'groupe : rien avant l’objectif');
+  await run(`update profiles set scores = (select jsonb_object_agg(id, jsonb_build_object('best', 9000000, 'week', _week(), 'week_best', 9000000)) from games) where id = '${ids.AxeA}'`);
+  v = (await as('AxeA', 'groups_list')).find((x) => x.id === g.id); ok(v.week_score === v.members.reduce((a, m) => a + m.week_pts, 0) && v.week_score >= 60, 'groupe : points par membre');
+  await as('AxeA', 'notifs'); await as('AxeA', 'notifs');
+  ok(await bal('AxeA') === a0 + 750 && await bal('AxeB') === b0, 'groupe : payé une fois, et seulement à qui a marqué');
+  await as('AxeA', 'group_leave'); await as('AxeA', 'group_create', { name: 'Axes bis' }); await as('AxeC', 'group_join', { id: (await q1(`select group_id g from profiles where id = '${ids.AxeA}'`)).g });
+  await as('AxeA', 'notifs'); ok(await bal('AxeA') === a0 + 750, 'groupe : changer de groupe ne paie pas deux fois');
+  // grand arbre
+  await run('delete from orchard_trees; delete from orchard_steps');
+  await run(`insert into orchard_trees (user_id, x, y, seed, week) select '${ids.AxeB}', .5, .5, 1, _week() from generate_series(1, 9)`);
+  await run(`update profiles set jardin = jsonb_set(coalesce(jardin, '{}'), '{seeds}', '50000') where id in ('${ids.AxeB}', '${ids.AxeC}')`);
+  const c1 = await bal('AxeC'), b1 = await bal('AxeB'), o = await as('AxeC', 'orchard_plant', { x: .2, y: .2 });
+  ok(o.trees.length === 10 && o.steps.length === 4 && o.paid.join() === '10' && await bal('AxeC') === c1 + 150 && await bal('AxeB') === b1 + 150, 'grand arbre : étape payée à tous les planteurs');
+  await as('AxeC', 'orchard_plant', { x: .3, y: .2 }); ok(await bal('AxeC') === c1 + 150, 'grand arbre : une étape payée une seule fois');
+  // choix comparés
+  await as('AxeA', 'carriere_compare', {}, 'Joue d');
+  const run1 = (n, i) => run(`insert into carriere_runs (user_id, day, ranked, choices, score, fin) values ('${ids[n]}', _day(), true, '[{"ev":"creation:x","i":0},{"ev":"e1","i":${i}}]', 10, 'usure')`);
+  await run(`delete from carriere_runs where day = _day()`); await run1('AxeA', 0); await run1('AxeB', 1); await run1('AxeC', 1);
+  const cmp = await as('AxeA', 'carriere_compare'); ok(cmp.length === 1 && cmp[0].i === 1 && cmp[0].who.join() === 'AxeB,AxeC', 'carrière : choix des collègues');
+  // je cherche / je donne
+  await as('AxeA', 'pokepom_wish_set', { want: JSON.stringify(['pomeline']), give: JSON.stringify([]) });
+  await as('AxeB', 'pokepom_wish_set', { want: JSON.stringify(['<b>']), give: '[]' }, 'invalide'); await as('AxeB', 'pokepom_wish_set', { want: JSON.stringify(Array(7).fill('a')), give: '[]' }, 'invalide');
+  const w = await as('AxeB', 'pokepom_wishes'); ok(w.others.length === 1 && w.others[0].want[0] === 'pomeline' && w.mine.want.length === 0, 'PokePom : liste de recherche');
+  await run('delete from pokepom_raids');
+  await run(`insert into kv (key, value) values ('pommon/${ids.AxeB}', '{}') on conflict do nothing`);
+  ok((await as('AxeB', 'notifs')).raid === 3 && (await as('AxeC', 'notifs')).raid === 0, 'PokePom : rappel du raid');
+  // Conquête
+  const cs = await as('AxeA', 'conquete_state'); const sid = Object.keys(cs.stations)[0];
+  await run(`update conquete_state set snap_prev = jsonb_build_object('day', '2026-01-01', 'stations', stations), stations = jsonb_set(stations, '{${sid},team}', '"zestes"')`);
+  const ch = (await as('AxeA', 'conquete_state')).since; ok(ch.day === '2026-01-01' && ch.changes.length <= 1 && ch.changes.every((x) => x.id === sid && x.to === 'zestes'), 'Conquête : ce qui a bougé');
+  // notifications
+  await as('AxeA', 'push_subscribe', { endpoint: 'https://evil.example/x', p256dh: 'A'.repeat(87), auth: 'A'.repeat(22) }, 'compatible');
+  await as('AxeA', 'push_subscribe', { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', p256dh: 'A'.repeat(87), auth: 'A'.repeat(22) });
+  ok(await as('AxeA', 'push_key') === null, 'push : éteint tant que rien n’est réglé');
+  const sec = (await q1('select secret s from push_config')).s;
+  await run(`select _notify('${ids.AxeA}', 'defi', 'Un défi', '#/accueil')`); const nid = (await q1(`select max(id) i from inbox where user_id = '${ids.AxeA}'`)).i;
+  ok((await q1(`select push_job('faux', ${nid}) j`)).j === null, 'push : mot de passe exigé');
+  const job = (await q1(`select push_job('${sec}', ${nid}) j`)).j; ok(job.text === 'Un défi' && job.subs.length === 1, 'push : envoi préparé');
+  await run(`select push_keys_set('${sec}', 'pub', 'priv'); select push_keys_set('${sec}', 'pub2', 'priv2')`); ok((await q1('select pub p from push_config')).p === 'pub', 'push : clés créées une seule fois');
+  await run(`select push_gone('${sec}', array['https://fcm.googleapis.com/fcm/send/abc'])`); ok((await q1('select count(*)::int n from push_subs')).n === 0, 'push : appareil parti, retiré');
+  // simulation du serveur Supabase : la notification part, avec les limites
+  await run(`create schema net; create table net.sent (body jsonb); create function net.http_post(url text, body jsonb) returns bigint language sql as $$ insert into net.sent values (body); select 1::bigint $$; update push_config set url = 'https://x'`);
+  await as('AxeA', 'push_subscribe', { endpoint: 'https://web.push.apple.com/abc', p256dh: 'A'.repeat(87), auth: 'A'.repeat(22) });
+  await run(`update profiles set last_seen = now() - interval '1 hour' where id = '${ids.AxeA}'; delete from push_count`);
+  await run(`select _notify('${ids.AxeA}', 'fil', 'réaction'); select _notify('${ids.AxeB}', 'defi', 'pas inscrit'); select _notify('${ids.AxeA}', 'defi', 'n' || i) from generate_series(1, 9) i`);
+  const h = (await q1("select extract(hour from now() at time zone 'Europe/Paris')::int h")).h; ok((await q1('select count(*)::int n from net.sent')).n === (h >= 8 && h < 22 ? 6 : 0), 'push : 6 par jour, de 8 h à 22 h');
+  ok((await q1("select count(*)::int n from information_schema.role_table_grants where table_name in ('push_config', 'push_subs', 'group_goals', 'orchard_steps', 'pokepom_wishes') and grantee in ('anon', 'authenticated')")).n === 0, 'nouvelles tables fermées au navigateur');
 }
 
 console.log(`\n${passes} vérifications OK, ${fails} échec(s)`);

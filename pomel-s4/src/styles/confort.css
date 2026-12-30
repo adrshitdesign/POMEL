@@ -245,3 +245,63 @@ html:not(.pm-fs) .pm-home.pm-menu-on .pm-only-fs[onclick*="info"] { display: inl
 }
 .game-overlay.ended .icon-tile { display: none; }
 :root[data-theme="light"] .game-hud .kpi { background: var(--surface); }
+
+/* ── Janvier 2027 ─────────────────────────────────────────────── */
+/* Accueil : bas de page replié sur téléphone */
+.fold > summary { display: none; list-style: none; }
+.fold > summary::-webkit-details-marker { display: none; }
+.today-more { display: none; }
+@media (max-width: 760px) {
+  .fold > summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); cursor: pointer; }
+  .fold > summary .eyebrow { flex: 1; } .fold > summary svg { width: 18px; height: 18px; transition: transform .2s; } .fold[open] > summary svg { transform: rotate(180deg); }
+  .fold[open] > summary { margin-bottom: 18px; } .fold > .section > .eyebrow:first-child { display: none; }
+  .page:has(> .fold) { gap: 26px; } .page > .fold + .fold { margin-top: -12px; }
+  .today-list:not(.all) .today-row.extra { display: none; }
+  .today-list:not(.all) .today-more { display: inline-flex; align-self: center; min-height: 40px; }
+}
+/* Chat et En direct côte à côte ; sur petit écran, un seul à la fois */
+.live { display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); }
+.live-chat, .live-feed { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.live[data-live="chat"] .live-feed, .live[data-live="fil"] .live-chat { display: none; }
+@media (min-width: 1080px) {
+  .live { grid-template-columns: minmax(0, 1fr) 360px; }
+  .live[data-live] .live-feed, .live[data-live] .live-chat { display: flex; }
+  .live-tabs { display: none; }
+  .live-feed .feed { max-height: calc(100vh - var(--topbar-h) - 268px); min-height: 400px; overflow-y: auto; }
+}
+.feed.compact li { padding: 11px 14px; gap: 10px; cursor: default; }
+.feed.compact .f-text { font-size: 14.5px; } .feed.compact .f-time { min-width: 40px; font-size: 11px; }
+.feed.compact .f-reacts .react:not(.has):not(.mine) { display: none; }
+.feed.compact li.open .f-reacts .react { display: inline-flex; opacity: 1; }
+@media (hover: hover) { .feed.compact li:hover .f-reacts .react { display: inline-flex; } }
+.f-n { font: 600 11px/1 var(--mono); font-style: normal; color: var(--zest); padding: 3px 6px; border-radius: 99px; background: var(--zest-soft); white-space: nowrap; }
+/* Boutons plus faciles à toucher au doigt */
+@media (hover: none), (max-width: 760px) {
+  .pills .pill { min-height: 42px; } .react, .f-reacts .react { height: 36px; min-width: 44px; padding: 0 11px; justify-content: center; font-size: 15px; }
+  .msg-tools button { min-width: 42px; min-height: 42px; } .chat-form .btn-icon { min-width: 44px; min-height: 44px; }
+  .list .btn-icon.btn-sm { width: 42px; height: 42px; } .bell-item { min-height: 48px; } .help > summary { min-width: 42px; min-height: 42px; }
+}
+/* Jeux : le prochain à dépasser, à la place du record */
+.game-hud .kpi.chase .label { color: var(--zest); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.game-hud .kpi { min-width: 0; }
+.game-hud .kpi.passed { animation: kpiPassed .7s var(--ease); }
+@keyframes kpiPassed { 30% { background: var(--zest); color: var(--ink); transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .game-hud .kpi.passed { animation: none; } }
+.bell-go { display: block; margin-top: 4px; color: var(--zest); font-size: 13px; }
+/* Conquête : ce qui a bougé */
+.cq-since { display: flex; flex-direction: column; gap: 6px; }
+/* Verger : le grand arbre */
+.bigtree { display: flex; flex-direction: row; align-items: center; gap: 28px; }
+.bt-art { flex: none; width: 200px; } .bt-art svg { width: 100%; display: block; }
+.bt-bar { position: relative; height: 10px; border-radius: 99px; background: var(--surface-2); }
+.bt-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: linear-gradient(90deg, var(--leaf), var(--zest)); }
+.bt-bar span { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -14px; border-radius: 50%; background: var(--surface-2); border: 2px solid var(--muted); } .bt-bar span.on { background: var(--zest); border-color: var(--zest); }
+.bt-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.bt-steps li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line); font-size: 13px; color: var(--muted); } .bt-steps li.on { border-color: var(--leaf); color: var(--text); }
+@media (max-width: 760px) { .bigtree { flex-direction: column; align-items: stretch; gap: 14px; } .bt-art { width: 140px; align-self: center; } .bt-steps { grid-template-columns: 1fr 1fr; } }
+/* Carrière : choix comparés */
+.cr-cmp { display: flex; flex-direction: column; gap: 6px; } .cr-cmp .mine em { font-style: normal; color: var(--leaf); font-size: 13px; }
+.cr-cmp-more > summary { list-style: none; } .cr-cmp-more[open] > summary { display: none; }
+@media (max-width: 760px) { .hero.spun .hero-fruit .fruit-btn { width: 130px !important; } } /* roulette déjà tirée : le pomelo se fait petit */
+.short-head:not(:has(.short-acts > .btn)) { flex-wrap: nowrap; }
+@media (max-width: 760px) { .live-tabs { width: 100%; } .live-tabs .pill { flex: 1; } .row-between:has(> .live-tabs) h1 { display: none; } }

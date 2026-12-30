@@ -268,3 +268,21 @@ create table if not exists tcg_openings (id bigint generated always as identity 
 alter table tcg_cards enable row level security;
 alter table tcg_state enable row level security;
 alter table tcg_openings enable row level security;
+
+-- ═══ Janvier 2027 : objectif de groupe, arbre commun, « je cherche / je donne », résumé Conquête, notifications sur téléphone ═══
+create table if not exists group_goals (week text not null, user_id uuid not null references profiles(id) on delete cascade, group_id uuid not null, at timestamptz not null default now(), primary key (week, user_id));
+create table if not exists orchard_steps (week text not null, step int not null, user_id uuid not null references profiles(id) on delete cascade, primary key (week, step, user_id));
+create table if not exists pokepom_wishes (user_id uuid primary key references profiles(id) on delete cascade, want jsonb not null default '[]', give jsonb not null default '[]', at timestamptz not null default now());
+alter table conquete_state add column if not exists snap jsonb;
+alter table conquete_state add column if not exists snap_prev jsonb;
+-- Notifications push : appareils inscrits, compteur du jour, et réglages (clés et mot de passe interne, lus seulement par nos fonctions)
+create table if not exists push_subs (endpoint text primary key, user_id uuid not null references profiles(id) on delete cascade, p256dh text not null, auth text not null, at timestamptz not null default now());
+create index if not exists push_subs_user on push_subs (user_id);
+create table if not exists push_count (user_id uuid primary key references profiles(id) on delete cascade, day date not null, n int not null default 0);
+create table if not exists push_config (id int primary key default 1 check (id = 1), url text, secret text not null, pub text, priv text);
+alter table group_goals enable row level security;
+alter table orchard_steps enable row level security;
+alter table pokepom_wishes enable row level security;
+alter table push_subs enable row level security;
+alter table push_count enable row level security;
+alter table push_config enable row level security;

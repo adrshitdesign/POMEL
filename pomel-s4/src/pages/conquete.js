@@ -1,4 +1,5 @@
 import { icon } from '../lib/icons.js';
+import { shortHead } from '../lib/help.js';
 import { esc } from '../lib/dom.js';
 import { nf, timeAgo } from '../lib/fmt.js';
 import { act, store } from '../lib/store.js';
@@ -8,13 +9,15 @@ import { netMapSvg, lineLegend } from '../lib/netmap.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
 import { STATIONS, STATION_BY_ID, TEAMS, TEAM_IDS, LINES, adjacency, MAX_STRENGTH, ACTIONS_PER_DAY } from '../data/network.js';
 
+const sinceTxt = (d) => { const n = Math.round((Date.parse(new Date().toLocaleDateString('sv-SE')) - Date.parse(d)) / 864e5); return n <= 1 ? 'hier' : new Date(d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long' }); };
+
 export default {
   async mount(el) {
     let st = await api.call('conquete_state');
     let sel = 'VCH';
     el.innerHTML = `<div class="page" style="gap:36px">
-      <div class="page-head"><span class="eyebrow">Conquête du réseau</span><h1 class="h1">Tiens les gares.<br><b>Tiens Versailles.</b></h1>
-      <p class="lead">Quatre équipes, cinq lignes, trente-six gares. Chaque jour, tu as ${ACTIONS_PER_DAY} actions : renforcer une gare de ton équipe, ou racheter la concession d’une gare voisine. Chaque gare tenue rapporte un point par jour.</p></div>
+      ${shortHead({ eyebrow: 'Conquête du réseau', title: 'Tiens les gares, <b>tiens Versailles</b>', rules: `<p class="small">Quatre équipes, cinq lignes, trente-six gares. Chaque jour, ${ACTIONS_PER_DAY} actions : renforcer une gare de ton équipe, ou racheter une gare voisine.</p><p class="small">Chaque gare tenue rapporte un point par jour à ton équipe.</p>` })}
+      <div data-since></div>
       <div data-incident></div>
       <section class="split">
         <div class="main stack"><div class="cq-map" data-map></div><div class="row-between">${lineLegend()}<span class="mono xsmall muted">POINTILLÉS : LIGNE PERTURBÉE · CERCLE BLEU : GARE GELÉE</span></div></div>
@@ -32,6 +35,10 @@ export default {
       const team = TEAMS[st.my_team];
       const inc = st.incident;
       $('[data-incident]').innerHTML = `<div class="incident ${inc.kind === 'calme' ? 'calm' : ''}">${icon(inc.kind === 'calme' ? 'check' : 'info')}<div class="stack" style="--gap:4px"><b>${esc(inc.label)}${inc.line ? ` · ${esc(LINES[inc.line].name)}` : ''}</b><span class="small">${esc(inc.text)}${inc.frozen ? ` Gare gelée : ${esc(STATION_BY_ID[inc.frozen].name)}.` : ''}</span></div></div>`;
+      // Ce qui a changé de mains depuis hier, en une phrase par équipe concernée
+      const ch = st.since?.changes || [], nm = (l) => l.slice(0, 3).map((c) => esc(STATION_BY_ID[c.id]?.name || c.id)).join(', ') + (l.length > 3 ? ` et ${l.length - 3} autre${l.length > 4 ? 's' : ''}` : '');
+      const won = ch.filter((c) => c.to === st.my_team), lost = ch.filter((c) => c.from === st.my_team), rest = ch.length - won.length - lost.length;
+      $('[data-since]').innerHTML = st.since?.day ? `<div class="card pad-sm cq-since"><span class="label">Depuis ${sinceTxt(st.since.day)}</span>${ch.length ? `${won.length ? `<span><b class="leaf">+${won.length}</b> Ton équipe prend ${nm(won)}.</span>` : ''}${lost.length ? `<span><b class="flesh">−${lost.length}</b> Ton équipe perd ${nm(lost)}.</span>` : ''}${rest ? `<span class="muted">${rest} gare${rest > 1 ? 's ont' : ' a'} changé de mains entre les autres équipes.</span>` : ''}` : '<span class="muted">Aucune gare n’a changé de mains.</span>'}</div>` : '';
       $('[data-map]').innerHTML = netMapSvg(st.stations, { interactive: true, selected: sel, incident: inc });
       const s = STATION_BY_ID[sel], ss = st.stations[sel];
       const owner = ss.team ? TEAMS[ss.team] : null;

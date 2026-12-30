@@ -5,26 +5,34 @@
 // statistiques de l'étage, rendu dans la DA Agrume.
 // ═══════════════════════════════════════════════════════════
 import { BOITE, SALLES, SERVICES, ORDRE_DIFFICULTE, CREATION, EVENEMENTS, BADGES, MUSEE, FINS } from './data.js';
+import { NOUVEAU_DES, LEGENDES, SEUIL_LEGENDE, LEGENDES_ANCIENNES } from './lore.js';
 import { seeded } from '../../api/rules.js';
 import { esc } from '../../lib/dom.js';
 
-export { BADGES, FINS, SERVICES };
+export { BADGES, FINS, SERVICES, LEGENDES };
+
+// Lore du TCG (événements, légendes) : tout de suite en mode libre, à date fixe en classée
+export const estNouveau = (seed) => { const m = /^carriere\|(\d{4}-\d\d-\d\d)/.exec(seed); return !m || m[1] >= NOUVEAU_DES; };
 
 const NOMS_STATS = { technique: 'Technique', reseau: 'Réseau', credibilite: 'Crédibilité', mental: 'Mental', assiduite: 'Assiduité' };
 const MAXI = 10, MAX_CHOIX = 4, REPOS = 7, NB_STATS = 5, MOIS_MAX = 24;
+const REGLAGES = { production: { seuilLicenciement: 1, convocation: 0.09, essai: 4 } }; // Production moins brutale (30 déc.)
 const PLAFOND_FORCE = { prod_convocation: 3, dossier_direction: 2 };
-const DIFF_MULT = { ACCESSIBLE: 1, STANDARD: 1.1, EXIGEANT: 1.2, DIFFICILE: 1.35, HARDCORE: 1.5, 'LÉGENDAIRE': 1.7 };
-const FIN_BONUS = { regne: 160, direction: 130, doyen: 110, survivant: 90, carriere: 70, demission: 35, ecarte: 25, revendicatif: 5, burnout: 0, licencie: 0, absences: 0 };
-const GOOD_FINS = ['direction', 'regne', 'doyen', 'survivant', 'carriere', 'demission'];
+// Multiplicateurs resserrés (30 déc.) : à jeu égal les services se valent ; la Production, plus dure, paie environ 5 % de mieux que le meilleur des autres quand on la réussit.
+const MULT_ANCIEN = { ACCESSIBLE: 1, STANDARD: 1.1, EXIGEANT: 1.2, DIFFICILE: 1.35, HARDCORE: 1.5, 'LÉGENDAIRE': 1.7 };
+const MULT = { ACCESSIBLE: 1.1, STANDARD: 1.13, EXIGEANT: 1.15, DIFFICILE: 1.18, HARDCORE: 1.34, 'LÉGENDAIRE': 1.45 };
+const multDe = (difficulte, nouveau) => (nouveau ? MULT : MULT_ANCIEN)[difficulte] || 1;
+const FIN_BONUS = { regne: 160, direction: 130, doyen: 110, survivant: 90, carriere: 70, demission: 35, rc: 45, legende: 115, ecarte: 25, revendicatif: 5, burnout: 0, licencie: 0, absences: 0 };
+const GOOD_FINS = ['direction', 'regne', 'doyen', 'survivant', 'carriere', 'demission', 'rc', 'legende'];
 
 // Calcul du score compétitif (exporté pour l'afficher dans les règles)
-export function scoreCarriere(S) {
+export function scoreCarriere(S, nouveau = true) {
   const svc = SERVICES[S.service];
   const total = Object.values(S.stats).reduce((a, b) => a + b, 0);
   const note = Math.round((total / (NB_STATS * MAXI)) * 100);
   const annees = Math.max(0, Math.min(S.exercice, (svc.dureeMax || BOITE.dureeMax) + 1) - 1);
   const base = note * 2 + annees * 6 + S.poste * 25 + (FIN_BONUS[S.fin] ?? 0) + S.flags.filter((f) => BADGES[f]).length * 3;
-  return { score: Math.round(base * (DIFF_MULT[svc.difficulte] || 1)), note, annees };
+  return { score: Math.round(base * multDe(svc.difficulte, nouveau)), note, annees };
 }
 
 // Dossier du jour (déc. 2026) : en carrière classée, les 4 choix de départ (service, domicile, tempérament,
@@ -38,13 +46,13 @@ export function dossierDuJour(seed) {
     const [o, i] = ok[Math.floor(r() * ok.length)];
     if (q.cle === 'service') salaire = SERVICES[o.valeur].echelons[0].salaire;
     salaire += o.salaire || 0;
-    out.push({ cle: q.cle, champ: q.champ, i, label: q.cle === 'service' ? SERVICES[o.valeur].nom : String(o.label).split(' — ')[0], note: q.cle === 'service' ? `${SERVICES[o.valeur].difficulte} · score ×${DIFF_MULT[SERVICES[o.valeur].difficulte] || 1}` : (String(o.label).split(' — ')[1] || '') });
+    out.push({ cle: q.cle, champ: q.champ, i, label: q.cle === 'service' ? SERVICES[o.valeur].nom : String(o.label).split(' — ')[0], note: q.cle === 'service' ? `${SERVICES[o.valeur].difficulte} · score ×${multDe(SERVICES[o.valeur].difficulte, estNouveau(seed))}` : (String(o.label).split(' — ')[1] || '') });
   }
   return out;
 }
 
 export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEnd, stats = null, preset = null }) {
-  const R = (tag) => seeded(`${seed}|${tag}`);
+  const R = (tag) => seeded(`${seed}|${tag}`), nouveau = estNouveau(seed);
   let S = nouvelEtat(), etapeCreation = 0, verrou = false, deltas = {};
   const choices = [];
 
@@ -56,7 +64,7 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
       mois: 0, graines: [], recoltes: [], salle: null, matricule: BOITE.matricule + '-' + String(1000 + Math.floor(R('mat')() * 9000)),
     };
   }
-  const svc = () => SERVICES[S.service];
+  const svc = () => (nouveau && REGLAGES[S.service] ? { ...SERVICES[S.service], ...REGLAGES[S.service] } : SERVICES[S.service]);
   const echelons = () => svc().echelons;
   const posteAct = () => echelons()[Math.min(S.poste, echelons().length - 1)];
   const borne = (v) => Math.max(0, Math.min(MAXI, v));
@@ -94,6 +102,7 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
     if (c.relTous) autresServices().forEach((k) => bouge(k, c.relTous));
     if (c.relCible && S.cible) bouge(S.cible, c.relCible);
   }
+  const nbLegendes = () => S.flags.filter((f) => LEGENDES[f]).length;
   function appliquer(eff, sal) {
     if (eff && typeof eff === 'object' && eff.mois) S.mois = Math.max(0, Math.min(MOIS_MAX, S.mois + eff.mois));
     if (eff) for (const k in eff) {
@@ -134,12 +143,13 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
       h += `<div class="cr-stat ${v <= 2 ? 'low' : ''}"><div class="row-between"><span class="mono xsmall">${NOMS_STATS[k].toUpperCase()}</span><span class="delta ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d ? (d > 0 ? '+' : '') + d : ''}</span></div>
         <b style="font-size:22px">${v}<span style="opacity:.4;font-weight:300">/10</span></b><div class="bar"><i style="width:${v * 10}%"></i></div></div>`;
     }
-    h += '</div><div class="cr-relations" style="margin-top:12px">' + autresServices().map((k) => { const v = S.relations[k]; return `<span style="${v >= 2 ? 'background:rgba(46,138,74,.15)' : v <= -2 ? 'background:rgba(194,51,71,.15)' : ''}">${esc(SERVICES[k].nom)} ${v > 0 ? '+' + v : v}</span>`; }).join('');
+    h += '</div><div class="cr-relations" style="margin-top:12px">';
+    const rel = autresServices().map((k) => { const v = S.relations[k]; return `<span style="${v >= 2 ? 'background:rgba(46,138,74,.15)' : v <= -2 ? 'background:rgba(194,51,71,.15)' : ''}">${esc(SERVICES[k].nom)} ${v > 0 ? '+' + v : v}</span>`; }).join('');
     const j = svc().jauge;
     const pts = Array.from({ length: 5 }, (_, i) => (i < S.fiche ? '●' : '○')).join('');
     const etat = j ? (S.fiche >= 4 ? j.haut : S.fiche >= 2 ? j.moyen : j.bas) : S.fiche >= 4 ? 'surveillé de près' : S.fiche >= 2 ? 'noté comme revendicatif' : 'rien à signaler';
     const alerte = j ? S.fiche <= 1 : S.fiche >= 4;
-    h += `<span style="${alerte ? 'background:rgba(194,51,71,.18);color:#C23347' : ''}">${esc(j ? j.nom : 'Dossier direction')} ${pts} · ${esc(etat)}</span></div>`;
+    h += `<span class="cr-key" style="${alerte ? 'background:rgba(194,51,71,.18);color:#C23347' : ''}">${esc(j ? j.nom : 'Dossier direction')} ${pts} · ${esc(etat)}</span>${rel}</div>`;
     $('[data-grille]').innerHTML = h;
   }
 
@@ -156,6 +166,7 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
     b.onclick = fn;
     $('[data-corps]').appendChild(b);
     b.focus({ preventScroll: true });
+    b.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); // sur téléphone, la conséquence arrivait hors de l'écran
   }
 
   // ── Création ──
@@ -189,7 +200,7 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
       if (q.cle === 'service') {
         const s = SERVICES[o.valeur];
         const locked = s.verrou && !(registry.debloques || []).includes(o.valeur);
-        return opt(`${s.nom} · ${s.difficulte}`, i, { disabled: locked, note: locked ? `Verrouillé — ${s.verrou}` : `${s.resume} Entrée ${s.echelons[0].salaire} k€ · ${s.echelons.length} échelon${s.echelons.length > 1 ? 's' : ''} · score ×${DIFF_MULT[s.difficulte]}` });
+        return opt(`${s.nom} · ${s.difficulte}`, i, { disabled: locked, note: locked ? `Verrouillé — ${s.verrou}` : `${s.resume} Entrée ${s.echelons[0].salaire} k€ · ${s.echelons.length} échelon${s.echelons.length > 1 ? 's' : ''} · score ×${multDe(s.difficulte, nouveau)}` });
       }
       const trop = o.coutMin && S.salaire < o.coutMin;
       return opt(o.label, i, { disabled: trop, note: trop ? `Hors budget à ${S.salaire} k€ — il en faudrait ${o.coutMin}` : '' });
@@ -222,6 +233,7 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
       if (n >= (e.uniq === false ? 2 : 1)) return false;
       if (e.service && !e.service.includes(S.service)) return false;
       if (e.graine) return false;
+      if (e.v2 && !nouveau) return false;
       if (svc().exclusif && !e.service) return false;
       if (e.hors && e.hors.includes(S.service)) return false;
       const vu = S.derniers[e.id];
@@ -331,6 +343,7 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
     if (S.fin) return ecranFin();
     if (S.exercice > dureeService()) {
       S.fin = svc().patron ? 'regne' : svc().finPlafond ? svc().finPlafond : S.poste >= echelons().length - 1 && scoreTotal() >= 44 && S.fiche <= 1 ? 'direction' : 'carriere';
+      if (nouveau && !svc().patron && S.fin !== 'direction' && nbLegendes() >= SEUIL_LEGENDE) S.fin = 'legende';
       return ecranFin();
     }
     deltas = {};
@@ -340,6 +353,7 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
     if (!ev) { S.fin = 'carriere'; return ecranFin(); }
     S.utilises.push(ev.id); S.derniers[ev.id] = S.exercice;
     preparerCible(ev);
+    root.classList.add('cr-play');
     rendreEtat(); rendreGrille();
     const evStats = stats?.events?.[ev.id];
     const evTotal = evStats ? Object.values(evStats).reduce((a, b) => a + b, 0) : 0;
@@ -365,11 +379,14 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
     if (c.sup && S.sup >= 15 && !S.flags.includes('heuressup')) S.flags.push('heuressup');
     appliquerRelations(c);
     S.journal.push({ ex: S.exercice, titre: texteCible(ev.titre), choix: texteCible(c.label), ev: ev.id, i });
+    const leg = nouveau ? (LEGENDES[c.flag] ? c.flag : LEGENDES_ANCIENNES[ev.id]) : null, legNeuve = leg && !S.flags.includes(leg);
     if (c.flag && !S.flags.includes(c.flag)) S.flags.push(c.flag);
+    if (leg && !S.flags.includes(leg)) S.flags.push(leg);
     if (c.graine) S.graines.push({ id: c.graine.id, ex: S.exercice + c.graine.dans, cause: texteCible(c.label), plante: S.exercice });
     rendreEtat(); rendreGrille();
     bloc('Conséquence', esc(texteCible((v && v.retour) || c.retour)));
     if (S.relNotes.length) bloc('Relations', esc(S.relNotes.join(' · ')));
+    if (legNeuve) bloc('Légende croisée', `<b>${esc(LEGENDES[leg])}</b> · ${nbLegendes()} dans cette carrière${nbLegendes() === SEUIL_LEGENDE ? '. À force, on commence à parler de toi aussi.' : ''}`);
     if (c.mutation) return proposerMutation();
     if (c.fin) {
       let sauve = false;
@@ -422,6 +439,8 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
       demission: () => `Départ à ton initiative, après ${S.exercice - 1} exercices.`,
       survivant: () => `Tu as tenu ${dureeService()} exercices en ${s.nom}, où l’ancienneté moyenne se compte en mois.`,
       doyen: () => `${S.exercice - 1} ans en ${s.nom}, où le précédent record était de cinq ans.`,
+      rc: () => `Signature à l’amiable à l’exercice ${S.exercice}, avec ${S.mois} mois d’avance de côté.`,
+      legende: () => `${nbLegendes()} légendes croisées en ${S.exercice - 1} exercices. Tu en es une.`,
       direction: () => `Haut de l’échelle atteint, dossier direction à ${S.fiche}/5. On ne promeut pas quelqu’un qu’on a fiché.`,
       carriere: () => `Carrière menée jusqu’au bout des ${dureeService()} exercices, sans rupture.`,
     };
@@ -435,7 +454,9 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
   }
   function ecranFin() {
     const f = FINS[S.fin] || FINS.carriere;
-    const { score, note, annees } = scoreCarriere(S);
+    const { score, note, annees } = scoreCarriere(S, nouveau);
+    root.classList.remove('cr-play');
+    root.scrollIntoView({ behavior: 'smooth', block: 'start' });
     rendreEtat(); rendreGrille();
     $('[data-title]').innerHTML = 'Fiche<br><b>de sortie</b>';
     const obtenus = S.flags.filter((x) => BADGES[x]);

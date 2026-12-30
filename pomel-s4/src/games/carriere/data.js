@@ -6,6 +6,8 @@
    Ne rien modifier sous la ligne "MOTEUR".
    ═══════════════════════════════════════════════════════════════════ */
 
+import { EVENEMENTS_LORE, BADGES_LORE, FINS_LORE } from './lore.js';
+
 const BOITE = {
   nom: "POMEL",
   ville: "Versailles",
@@ -293,7 +295,7 @@ const EVENEMENTS = [
       { label: "Tu demandes à partir avec un accord", eff: { mental: 1, credibilite: -1 },
         retour: "Refusé. On te garde. C'est présenté comme un compliment.", flag: "porte" },
       { label: "Tu réclames la mise en place d'un CSE", eff: { credibilite: 4, reseau: 2, mental: -2 },
-        retour: "La boîte a dépassé le seuil légal depuis longtemps et il n'existe toujours aucune instance. Tu le demandes par écrit, avec l'article. On te répond que c'est « en réflexion ». Ça l'est encore le jour de ton départ.", fiche: 2, graine: { id: "g_retrait", dans: 3 }, flag: "cse" }
+        retour: "La boîte a dépassé le seuil légal depuis longtemps et il n'existe toujours aucune instance. Tu le demandes par écrit, avec l'article. On te répond que c'est « en réflexion ». La réflexion finit par s'afficher près de la machine à café, avec quatre annexes.", fiche: 2, graine: { id: "g_retrait", dans: 3 }, flag: "cse" }
     ]
   },
   {
@@ -390,7 +392,7 @@ const EVENEMENTS = [
     texte: "Un collègue du service saute. Motif officiel : trois retards. Il était là depuis quatre ans, ce qui fait de lui l'un des plus anciens du service. La nouvelle circule à midi, l'annonce est repostée à 14h.",
     choix: [
       { label: "Tu l'aides à monter son dossier", eff: { credibilite: 3, reseau: 2, mental: -2 },
-        retour: "Il n'y a aucune instance dans la boîte pour porter ça, alors vous le montez à deux, le soir, après 18h, sur votre temps. La procédure était bancale : il obtient un accord. Ton nom reste attaché à ce dossier.", fiche: 1, flag: "defense" },
+        retour: "Aucune instance de la boîte ne porte ça ce jour-là, alors vous le montez à deux, le soir, après 18h, sur votre temps. La procédure était bancale : il obtient un accord. Ton nom reste attaché à ce dossier.", fiche: 1, flag: "defense" },
       { label: "Tu organises un pot de départ", eff: { reseau: 3, mental: -1 },
         retour: "Trente personnes en salle de pause un jeudi 18h, et une pièce de plus au mur du fond. La direction n'est pas venue. Tout le monde l'a noté." },
       { label: "Tu ne dis rien et tu vérifies tes propres pointages", eff: { assiduite: 2, mental: -2 },
@@ -1977,5 +1979,9 @@ const FINS = {
   ecarte:    { tampon: "ÉCARTÉ PAR SES PAIRS", texte: "Personne ne t'a licencié : ça ne se fait pas à ce niveau. On t'a retiré tes dossiers un par un, on a cessé de t'inviter, et un jour ton avis n'a plus été demandé. Tu n'as jamais été jugé trop dur. Tu as été jugé trop tendre." },
   regne:     { tampon: "TOUJOURS EN PLACE",   texte: "Vingt-deux exercices de l'autre côté de la cloison. Tu as vu passer quatre générations d'opérateurs et tu ne connais le prénom d'aucun. Ton dossier à toi n'a jamais existé." }
 };
+
+EVENEMENTS.push(...EVENEMENTS_LORE);
+Object.assign(BADGES, BADGES_LORE);
+Object.assign(FINS, FINS_LORE);
 
 export { BOITE, SALLES, SERVICES, ORDRE_DIFFICULTE, CREATION, EVENEMENTS, BADGES, MUSEE, FINS };

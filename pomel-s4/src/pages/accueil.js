@@ -6,7 +6,7 @@ import { store, refreshMe } from '../lib/store.js';
 import { api } from '../api/index.js';
 import { mountFruit, jarHtml, jarUpdate } from '../lib/fruit.js';
 import { netMapSvg, lineLegend } from '../lib/netmap.js';
-import { feedItemHtml } from '../lib/feed.js';
+import { feedItemHtml, groupFeed } from '../lib/feed.js';
 import { TEAMS } from '../data/network.js';
 import { GAMES, STREAK_REWARDS, bpThemeFor, SHOP, GAME_ROUTE, scoreText, scoreLabel } from '../data/catalog.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
@@ -78,15 +78,15 @@ export default {
         <div class="mine-grid" data-mine><div class="card skeleton" style="height:180px"></div><div class="card skeleton" style="height:180px"></div></div>
       </section>
 
-      <section class="section">
+      <details class="fold" data-fold="briefing"><summary><span class="eyebrow">Briefing du jour</span>${icon('down')}</summary><section class="section">
         <span class="eyebrow">Briefing du jour</span>
         <div class="terminal" aria-live="polite">
           <div class="row-between label" style="margin-bottom:10px"><span>POMEL://BRIEFING</span><button class="btn btn-quiet btn-sm mono" data-replay style="height:28px;font-size:11px;letter-spacing:.14em">↻ REJOUER</button></div>
           <div data-term></div>
         </div>
-      </section>
+      </section></details>
 
-      <section class="split">
+      <details class="fold" data-fold="direct"><summary><span class="eyebrow">${isOpen('conquete') || all ? 'Le réseau et le direct' : 'En direct'}</span>${icon('down')}</summary><section class="split">
         ${isOpen('conquete') || all ? `<div class="main section">
           <div class="row-between"><span class="eyebrow">Le réseau</span><a class="btn btn-quiet btn-sm" href="#/conquete">Ouvrir la Conquête ${icon('arrow')}</a></div>
           <a class="card netmini" href="#/conquete" style="color:inherit" data-net><div class="skeleton" style="aspect-ratio:1000/640"></div></a>
@@ -95,14 +95,14 @@ export default {
           <div class="row-between"><span class="eyebrow">En direct <span class="dot pulse" style="margin-left:4px"></span></span><a class="btn btn-quiet btn-sm" href="#/fil">Tout voir</a></div>
           <ul class="list feed" data-feed></ul>
         </div>
-      </section>
+      </section></details>
 
       ${all ? `<section class="section" data-season-wrap>
         <div class="row-between"><span class="eyebrow">La saison <span class="tag">admin</span></span><a class="btn btn-quiet btn-sm" href="#/saison">Toute la saison ${icon('arrow')}</a></div>
         <div class="card pad-lg season-home" data-season></div>
       </section>` : ''}
 
-      <section class="bank-hero">
+      <details class="fold" data-fold="banque"><summary><span class="eyebrow">Ton bocal</span><b class="tnum" data-balmini>${nf(me.balance)}</b>${icon('down')}</summary><section class="bank-hero">
         <div class="txt">
           <span class="eyebrow">Banque</span>
           <h2 class="h1">Ton bocal,<br><b data-bal>${nf(me.balance)} Pomels.</b></h2>
@@ -110,8 +110,13 @@ export default {
           <div class="row"><a class="btn btn-primary" href="#/banque">${icon('jar')}Voir la banque</a><a class="btn btn-ghost" href="#/boutique">${icon('bag')}Dépenser</a></div>
         </div>
         <div class="jar-wrap">${jarHtml(me.balance)}</div>
-      </section>
+      </section></details>
     </div>`;
+    // Téléphone : le bas de page est replié (on retient ce que le joueur ouvre) ; sur ordinateur tout est ouvert
+    const small = matchMedia('(max-width: 760px)');
+    const folds = () => el.querySelectorAll('[data-fold]').forEach((d) => { let on = false; try { on = localStorage.getItem('pomel-fold-' + d.dataset.fold) === '1'; } catch {} d.open = !small.matches || on; });
+    folds(); small.addEventListener('change', folds);
+    el.querySelectorAll('[data-fold]').forEach((d) => d.querySelector('summary').addEventListener('click', (e) => { if (!small.matches) { e.preventDefault(); return; } try { localStorage.setItem('pomel-fold-' + d.dataset.fold, d.open ? '0' : '1'); } catch {} }));
 
     // Arrivée, installation, objet épinglé : au-dessus de la liste du jour, seulement s'il y a quelque chose à dire
     let alive = true, perGame = 0;
@@ -123,6 +128,7 @@ export default {
       const i = e.target.closest('[data-app]'); if (i) { await installClick(i.dataset.app); drawArrivals(); return; }
       const c = e.target.closest('[data-chest]');
       if (c) { c.disabled = true; const r = await act('day_chest').catch(() => null); if (r) { toastGain(r.reward, 'Coffre du jour'); const b = c.getBoundingClientRect(); zestBurst(b.left + b.width / 2, b.top); } loadToday(); return; }
+      if (e.target.closest('[data-todaymore]')) { el.querySelector('[data-today]').classList.add('all'); return; }
       if (e.target.closest('[data-tofruit]')) el.querySelector('[data-fruit]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
     setTimeout(() => arrivalRecaps(() => alive), 900);
@@ -143,7 +149,7 @@ export default {
     // Données
     const [notifs, bp, conq, carr, feed, day0] = await Promise.all([
       api.call('notifs').catch(() => ({})), isOpen('battlepass') ? api.call('bp_state').catch(() => null) : null, isOpen('conquete') ? api.call('conquete_state').catch(() => null) : null,
-      isOpen('carriere') ? api.call('carriere_today').catch(() => null) : null, api.call('feed_list', { limit: 7 }).catch(() => []), api.call('day_state').catch(() => null),
+      isOpen('carriere') ? api.call('carriere_today').catch(() => null) : null, api.call('feed_list', { limit: 40 }).catch(() => []), api.call('day_state').catch(() => null),
     ]);
 
     // Pour toi : événements, défis reçus, collègues en ligne, prochain objectif
@@ -179,11 +185,15 @@ export default {
 
     // Cartes du jour
     // « Aujourd'hui » (déc. 2026) : toutes les actions du jour sur une seule liste, cochée au fur et à mesure
+    // On t'a dépassé depuis hier : une ligne « Prends ta revanche »
+    let rival = null;
+    api.call('inbox_list').then((r) => { rival = (r?.items || []).find((x) => x.kind === 'depasse' && !x.read && Date.now() - Date.parse(x.at) < 36 * 36e5) || null; if (rival) drawToday(); }).catch(() => {});
     let earnSt = null, hist = [], lastN = notifs, lastB = bp, day = day0;
     const drawToday = (n = lastN, b = lastB) => {
       lastN = n; lastB = b;
       const box = el.querySelector('[data-today]'); if (!box) return;
-      const { html, done, total, now } = todayList(store.me, n, b, conq, carr, earnSt, hist, day);
+      el.querySelector('.hero')?.classList.toggle('spun', !!store.me.spun_today);
+      const { html, done, total, now } = todayList(store.me, n, b, conq, carr, earnSt, hist, day, rival);
       box.innerHTML = html;
       const nb = el.querySelector('[data-now]'); if (nb) nb.innerHTML = nowHtml(now);
       const c = el.querySelector('[data-today-count]'); if (c) c.innerHTML = `${done} / ${total} fait${done > 1 ? 's' : ''}`;
@@ -225,19 +235,20 @@ export default {
 
     // Fil
     const feedEl = el.querySelector('[data-feed]');
-    feedEl.innerHTML = feed.length ? feed.map((f) => feedItemHtml(f)).join('') : '<li class="muted">Rien pour l’instant.</li>';
-    const offFeed = bus.on('rt:feed', (f) => { if (feed.some((x) => x.id === f.id)) return; feed.push(f); feedEl.insertAdjacentHTML('afterbegin', feedItemHtml(f, { fresh: true })); while (feedEl.children.length > 7) feedEl.lastElementChild.remove(); });
+    const drawFeed = (fresh) => { feedEl.innerHTML = feed.length ? groupFeed(feed).slice(0, 6).map((f) => feedItemHtml(f, { fresh: f.id === fresh })).join('') : '<li class="muted">Rien pour l’instant.</li>'; };
+    drawFeed();
+    const offFeed = bus.on('rt:feed', (f) => { if (feed.some((x) => x.id === f.id)) return; feed.unshift(f); drawFeed(f.id); });
 
     // Bocal
     let bal = me.balance;
     const offMe = bus.on('me', (m) => {
       if (!m || m.balance === bal) return;
       jarUpdate(el, bal, m.balance);
-      el.querySelector('[data-bal]').textContent = `${nf(m.balance)} Pomels.`;
+      el.querySelector('[data-bal]').textContent = `${nf(m.balance)} Pomels.`; el.querySelector('[data-balmini]').textContent = nf(m.balance);
       bal = m.balance; fruit.caption();
     });
 
-    return () => { clearInterval(timer); clearInterval(mineTimer); fruit.dispose(); offFeed(); offQuote(); offMe(); offFeat(); offMeToday(); offActed(); noelOff(); alive = false; offArr.forEach((f) => f()); };
+    return () => { small.removeEventListener('change', folds); clearInterval(timer); clearInterval(mineTimer); fruit.dispose(); offFeed(); offQuote(); offMe(); offFeat(); offMeToday(); offActed(); noelOff(); alive = false; offArr.forEach((f) => f()); };
   },
 };
 
@@ -286,7 +297,7 @@ function nowHtml(r) {
   return `<div class="card now ${x.urgent ? 'urgent' : ''}"><span class="now-ico">${icon(x.ic)}</span><span class="grow"><b>${x.t}</b><span class="muted">${x.d}</span></span>${x.action ? `<button class="btn btn-primary btn-lg" data-action="${x.action}">${x.btn}</button>` : `<a class="btn btn-primary btn-lg" href="${x.href}">${x.btn}</a>`}</div>`;
 }
 
-function todayList(me, n, bp, conq, carr, earn, hist, day) {
+function todayList(me, n, bp, conq, carr, earn, hist, day, rival) {
   // day : l'avis du serveur (day_state). C'est lui qui ouvre le coffre, donc c'est lui qui coche.
   const srv = Object.fromEntries((day?.items || []).map((i) => [i.id, i.done]));
   const rows = [], row = (o) => { if (o.id && day) { if (o.id in srv) o.done = o.done || srv[o.id]; else o.opt = true; } rows.push(o); };
@@ -295,6 +306,8 @@ function todayList(me, n, bp, conq, carr, earn, hist, day) {
   if (n.quetes) row({ ic: 'sword', t: `${n.quetes} mission${n.quetes > 1 ? 's' : ''} à traiter`, d: 'Quelqu’un compte sur toi.', href: '#/missions', btn: 'Voir', urgent: true });
   if (n.marche) row({ ic: 'shades', t: 'Demande d’achat au Marché Noir', d: 'Quelqu’un veut un de tes titres.', href: '#/marche-noir', btn: 'Répondre', urgent: true });
   if (n.proverbe) row({ ic: 'quote', t: 'Le proverbe du jour', d: 'Tu as été tiré au sort pour l’écrire.', href: '#/proverbe', btn: 'Écrire', urgent: true });
+  if (rival) row({ ic: 'podium', t: 'Prends ta revanche', d: esc(rival.text.replace(' À toi de répondre.', '')), href: esc(rival.link || '#/classements'), btn: 'Rejouer', opt: true, hot: true });
+  if (n.raid) row({ ic: 'pokepom', t: 'Raid PokePom de la semaine', d: n.raid === 9 ? 'Le boss est tombé : ta récompense t’attend.' : `Il te reste ${n.raid} attaque${n.raid > 1 ? 's' : ''} aujourd’hui contre le boss.`, href: '#/pokepom/raid', btn: n.raid === 9 ? 'Récupérer' : 'Attaquer', opt: true, hot: true });
   // la routine du jour
   row({ id: 'streak', ic: 'flame', t: 'Série quotidienne', d: me.streak?.claimed_today ? `${me.streak.days} jour${me.streak.days > 1 ? 's' : ''} d’affilée` : 'Valide ta série du jour.', done: !!me.streak?.claimed_today, action: 'streak', btn: 'Valider' });
   const nextSpin = (() => { const t = new Date(); if (t.getHours() > 9 || (t.getHours() === 9 && t.getMinutes() >= 15)) t.setDate(t.getDate() + 1); t.setHours(9, 15, 0, 0); return t - Date.now(); })();
@@ -317,19 +330,20 @@ function todayList(me, n, bp, conq, carr, earn, hist, day) {
   const tot = primes.reduce((a, h) => a + h.amount, 0);
   const banner = tot > 0 ? `<a class="today-prime" href="#/banque">${icon('coin')}<span><b>+${nf(tot)} Pomels de primes</b> ces derniers jours (${primes.length} classement${primes.length > 1 ? 's' : ''}). Le détail est dans ta banque.</span>${icon('arrow')}</a>` : '';
   const counted = rows.filter((r) => !r.opt && !r.urgent), done = counted.filter((r) => r.done).length;
-  const order = [...rows.filter((r) => r.urgent), ...rows.filter((r) => !r.urgent && !r.done), ...rows.filter((r) => r.done)];
+  const order = [...rows.filter((r) => r.urgent), ...rows.filter((r) => !r.urgent && !r.done && (!r.opt || r.hot)), ...rows.filter((r) => !r.urgent && !r.done && r.opt && !r.hot), ...rows.filter((r) => r.done)];
   const full = done === counted.length, chest = day && !day.claimed && full;
   const left = counted.length - done;
   const chestRow = day ? `<div class="chest ${day.claimed ? 'got' : chest ? 'ready' : ''}">${icon('gift')}<span class="grow"><b>Coffre du jour · ${nf(day.reward)} Pomels</b><span class="muted xsmall">${day.claimed ? 'Ouvert. Le prochain est pour demain.' : chest ? 'Tout est coché, il est à toi.' : `Encore ${left} ligne${left > 1 ? 's' : ''} à cocher. Les lignes « bonus » ne comptent pas.`}</span></span>${chest ? '<button class="btn btn-primary btn-sm" data-chest>Ouvrir</button>' : day.claimed ? '<span class="tr-done mono xsmall leaf">FAIT</span>' : ''}</div>` : '';
   const todo = order.filter((r) => !r.done && !r.wait && !r.opt), first = todo.find((r) => r.id !== 'roulette');
-  const now = { chest, row: first, fruit: !first && todo.length > 0 };
+  // Tout est fait : on propose la revanche ou le raid plutôt que « rien à faire »
+  const now = { chest, row: first || (todo.length ? null : rows.find((r) => r.hot)), fruit: !first && todo.length > 0 };
   const html = banner + `<div class="today-bar" role="progressbar" aria-label="Actions du jour" aria-valuenow="${done}" aria-valuemin="0" aria-valuemax="${counted.length}"><i style="width:${counted.length ? (done / counted.length) * 100 : 0}%"></i></div>
-    <ul class="today-rows">${order.map((r) => `<li class="today-row ${r.done ? 'done' : ''} ${r.urgent ? 'urgent' : ''}">
+    <ul class="today-rows">${order.map((r, i) => `<li class="today-row ${r.done ? 'done' : ''} ${r.urgent ? 'urgent' : ''} ${i >= 5 ? 'extra' : ''}">
       <span class="tr-check" aria-hidden="true">${r.done ? icon('check') : ''}</span>
       <span class="tr-ico">${icon(r.ic)}</span>
       <span class="tr-main"><b>${r.t}${r.opt ? ' <em class="tr-opt">bonus</em>' : ''}</b><span class="muted xsmall">${r.d}</span></span>
       ${r.done ? '<span class="tr-done mono xsmall">FAIT</span>' : r.wait ? '<span class="tr-done mono xsmall">PLUS TARD</span>' : r.action ? `<button class="btn btn-sm ${r.urgent ? 'btn-pink' : 'btn-primary'}" data-action="${r.action}">${r.btn}</button>` : `<a class="btn btn-sm ${r.urgent ? 'btn-pink' : 'btn-ghost'}" href="${r.href}">${r.btn}</a>`}
-    </li>`).join('')}</ul>` + chestRow;
+    </li>`).join('')}</ul>${order.length > 5 ? `<button type="button" class="btn btn-quiet btn-sm today-more" data-todaymore>Voir les ${order.length - 5} autres</button>` : ''}` + chestRow;
   return { html, done, total: counted.length, now };
 }
 

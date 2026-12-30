@@ -277,6 +277,24 @@ alter table tcg_cards enable row level security;
 alter table tcg_state enable row level security;
 alter table tcg_openings enable row level security;
 
+-- ═══ Janvier 2027 : objectif de groupe, arbre commun, « je cherche / je donne », résumé Conquête, notifications sur téléphone ═══
+create table if not exists group_goals (week text not null, user_id uuid not null references profiles(id) on delete cascade, group_id uuid not null, at timestamptz not null default now(), primary key (week, user_id));
+create table if not exists orchard_steps (week text not null, step int not null, user_id uuid not null references profiles(id) on delete cascade, primary key (week, step, user_id));
+create table if not exists pokepom_wishes (user_id uuid primary key references profiles(id) on delete cascade, want jsonb not null default '[]', give jsonb not null default '[]', at timestamptz not null default now());
+alter table conquete_state add column if not exists snap jsonb;
+alter table conquete_state add column if not exists snap_prev jsonb;
+-- Notifications push : appareils inscrits, compteur du jour, et réglages (clés et mot de passe interne, lus seulement par nos fonctions)
+create table if not exists push_subs (endpoint text primary key, user_id uuid not null references profiles(id) on delete cascade, p256dh text not null, auth text not null, at timestamptz not null default now());
+create index if not exists push_subs_user on push_subs (user_id);
+create table if not exists push_count (user_id uuid primary key references profiles(id) on delete cascade, day date not null, n int not null default 0);
+create table if not exists push_config (id int primary key default 1 check (id = 1), url text, secret text not null, pub text, priv text);
+alter table group_goals enable row level security;
+alter table orchard_steps enable row level security;
+alter table pokepom_wishes enable row level security;
+alter table push_subs enable row level security;
+alter table push_count enable row level security;
+alter table push_config enable row level security;
+
 -- ═══ Données du catalogue (générées par scripts/build-sql.mjs) ═══
 truncate catalog, group_catalog, roulette_prizes, games, drive_tracks, tcg_cards, stations, edges, teams, incidents, features;
 insert into catalog (id, type, name, price, hidden, bp, req, req_game, req_score, until) values
@@ -1059,7 +1077,7 @@ begin
   if inc.kind = 'colis' then
     select s.id into frozen from stations s where ln = any(s.lines) order by (c.stations -> s.id ->> 'strength')::int desc, s.id limit 1;
   end if;
-  update conquete_state set day = d, points = pts,
+  update conquete_state set day = d, points = pts, snap_prev = coalesce(c.snap, jsonb_build_object('day', c.day, 'stations', c.stations)), snap = jsonb_build_object('day', d, 'stations', c.stations),
     incident = jsonb_build_object('kind', inc.kind, 'label', inc.label, 'text', inc.text, 'line', case when inc.kind = 'calme' then null else ln end, 'frozen', frozen)
   where id = 1;
 end $$;
@@ -1161,10 +1179,19 @@ create or replace function inbox_read() returns boolean language sql security de
   update inbox set read = true where user_id = _uid() and not read returning true
 $$;
 create or replace function notifs() returns jsonb language plpgsql security definer set search_path = public as $$
-declare u uuid := _uid(); p profiles;
+declare u uuid := _uid(); p profiles; raid int := 0;
 begin
   select * into p from profiles where id = u;
+  perform _group_goal_check(p.group_id);
+  -- Raid PokePom : attaques qu'il te reste aujourd'hui (seulement si tu as déjà joué à PokePom), ou 9 si une récompense t'attend
+  if _feature_open('pokepom') and exists (select 1 from kv where key = 'pommon/' || u) then
+    select case when r.beaten_at is null then 3 - coalesce((select tries from pokepom_raid_hits where week = r.week and user_id = u and day = _day()), 0)
+      when exists (select 1 from pokepom_raid_hits where week = r.week and user_id = u and dmg > 0) and not exists (select 1 from pokepom_raid_hits where week = r.week and user_id = u and claimed) then 9 else 0 end
+      into raid from pokepom_raids r where r.week = _week();
+    raid := coalesce(raid, 3);
+  end if;
   return jsonb_build_object(
+    'raid', raid,
     'quetes', (select count(*) from quetes where (target_id = u and status in ('pending', 'accepted')) or (creator_id = u and status = 'done')),
     'missions', (select count(*) from missions where (creator_id = u and status = 'done') or (taker_id = u and status = 'taken')),
     'marche', (select count(*) from marche where seller_id = u and status = 'reserved'),
@@ -2302,6 +2329,13 @@ begin
 end $$;
 
 -- ── Groupes ─────────────────────────────────────────────────────
+-- Points de la semaine d’un joueur (places dans les classements + duels de PFC gagnés)
+create or replace function _group_pts(u uuid) returns int language sql stable as $$
+  select (coalesce((select sum(case r when 1 then 10 when 2 then 7 when 3 then 5 else 2 end) from (
+      select p.id uid, row_number() over (partition by gm.id order by (p.scores -> gm.id ->> 'week_best')::bigint desc) r
+      from games gm cross join profiles p where p.scores -> gm.id ->> 'week' = _week() and (p.scores -> gm.id ->> 'week_best')::bigint > 0) x where uid = u), 0)
+    + 3 * (select count(*) from pfc where status = 'resolved' and winner_id = u and _week((resolved_at at time zone 'Europe/Paris')::date) = _week()))::int
+$$;
 create or replace function _group_view(g groups) returns jsonb language sql stable as $$
   with mem as (select * from profiles where group_id = g.id),
   ranks as (
@@ -2309,7 +2343,8 @@ create or replace function _group_view(g groups) returns jsonb language sql stab
     from games gm cross join profiles p
     where p.scores -> gm.id ->> 'week' = _week() and (p.scores -> gm.id ->> 'week_best')::bigint > 0)
   select to_jsonb(g) || jsonb_build_object(
-    'members', (select coalesce(jsonb_agg(_pub(m) order by m.pseudo), '[]') from mem m),
+    'members', (select coalesce(jsonb_agg(_pub(m) || jsonb_build_object('week_pts', _group_pts(m.id)) order by m.pseudo), '[]') from mem m),
+    'goal', (select case when count(*) >= 2 then 20 + 20 * count(*) end from mem), 'goal_gain', 750,
     'week_score', (select coalesce(sum(case r when 1 then 10 when 2 then 7 when 3 then 5 else 2 end), 0) from ranks where uid in (select id from mem))
       + 3 * (select count(*) from pfc where status = 'resolved' and _week((resolved_at at time zone 'Europe/Paris')::date) = _week() and winner_id in (select id from mem)))
 $$;
@@ -2551,8 +2586,10 @@ begin
   perform _credit(u, p_pomels, 'jardin', 'Verger — ' || _nf(p_pomels * 100) || ' pépins échangés');
   return _jardin_view(j);
 end $$;
+-- Étapes du grand arbre : nombre d’arbres plantés dans la semaine et gain pour chaque planteur
+create or replace function _orchard_steps() returns jsonb language sql immutable as $$ select '[{"n":10,"gain":150},{"n":25,"gain":250},{"n":50,"gain":400},{"n":80,"gain":600}]'::jsonb $$;
 create or replace function orchard_get() returns jsonb language sql security definer set search_path = public as $$
-  select jsonb_build_object('week', _week(), 'trees', coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('author', p.pseudo) order by t.at), '[]'))
+  select jsonb_build_object('week', _week(), 'steps', _orchard_steps(), 'paid', (select coalesce(jsonb_agg(step), '[]') from orchard_steps where week = _week() and user_id = auth.uid()), 'trees', coalesce(jsonb_agg(to_jsonb(t) || jsonb_build_object('author', p.pseudo) order by t.at), '[]'))
   from orchard_trees t join profiles p on p.id = t.user_id where t.week = _week() and auth.uid() is not null
 $$;
 create or replace function orchard_plant(p_x real, p_y real) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -2565,6 +2602,7 @@ begin
   if (select count(*) from orchard_trees where user_id = u and at > now() - interval '1 day') >= 50 then perform _err('50 arbres par jour au plus : reviens demain.'); end if;
   update profiles set jardin = j || jsonb_build_object('seeds', (j ->> 'seeds')::numeric - 10000) where id = u;
   insert into orchard_trees (user_id, x, y, seed, week) values (u, greatest(0, least(1, coalesce(p_x, random()))), greatest(0, least(1, coalesce(p_y, random()))), floor(random() * 1000000)::int, _week());
+  perform _orchard_pay();
   perform _feed('jardin', u, 'a planté un arbre dans le verger.');
   return orchard_get();
 end $$;
@@ -2810,11 +2848,11 @@ begin
   end if;
   select carriere_reg into reg from profiles where id = u for update;
   reg := jsonb_set(reg, '{parties}', to_jsonb(coalesce((reg ->> 'parties')::int, 0) + 1));
-  -- Fins et badges : listes bornées (60 et 120) et textes courts, sinon un script gonflerait le profil sans fin
+  -- Fins et badges : listes bornées (60 et 400) et textes courts, sinon un script gonflerait le profil sans fin
   if not reg -> 'fins' @> to_jsonb(fin) and coalesce(jsonb_array_length(reg -> 'fins'), 0) < 60 then reg := jsonb_set(reg, '{fins}', (reg -> 'fins') || to_jsonb(fin)); end if;
   if fin = 'direction' and not reg -> 'debloques' @> '"direction"' then reg := jsonb_set(reg, '{debloques}', (reg -> 'debloques') || '"direction"'); end if;
   for f in select * from jsonb_array_elements(case when jsonb_typeof(p_flags) = 'array' then p_flags else '[]' end) limit 40 loop
-    exit when coalesce(jsonb_array_length(reg -> 'badges'), 0) >= 120;
+    exit when coalesce(jsonb_array_length(reg -> 'badges'), 0) >= 400;
     if jsonb_typeof(f) = 'string' and not reg -> 'badges' @> to_jsonb(left(f #>> '{}', 40)) then reg := jsonb_set(reg, '{badges}', (reg -> 'badges') || to_jsonb(left(f #>> '{}', 40))); end if;
   end loop;
   update profiles set carriere_reg = reg where id = u;
@@ -2914,6 +2952,9 @@ begin
   return jsonb_build_object('stations', c.stations, 'points', c.points,
     'held', (select jsonb_object_agg(t.id, (select count(*) from jsonb_each(c.stations) e where e.value ->> 'team' = t.id)) from teams t),
     'members', (select jsonb_object_agg(t.id, (select count(*) from profiles x where x.team = t.id)) from teams t),
+    -- Ce qui a changé de mains depuis le matin du dernier jour joué
+    'since', jsonb_build_object('day', c.snap_prev ->> 'day', 'changes', (select coalesce(jsonb_agg(jsonb_build_object('id', e.key, 'from', c.snap_prev -> 'stations' -> e.key ->> 'team', 'to', e.value ->> 'team') order by e.key), '[]')
+      from jsonb_each(c.stations) e where c.snap_prev is not null and e.value ->> 'team' is distinct from c.snap_prev -> 'stations' -> e.key ->> 'team')),
     'incident', c.incident, 'log', (select coalesce(jsonb_agg(x), '[]') from (select x from jsonb_array_elements(c.log) x limit 25) y),
     'my_team', p.team, 'actions_left', 3 - coalesce((p.conquete ->> 'used')::int, 0), 'my_captures', coalesce((p.conquete ->> 'captures')::int, 0),
     'top', (select coalesce(jsonb_agg(_pub(x) || jsonb_build_object('captures', (x.conquete ->> 'captures')::int) order by (x.conquete ->> 'captures')::int desc), '[]')
@@ -3493,13 +3534,18 @@ order by g.track, g.user_id, g.score desc
 on conflict (track, user_id) do nothing;
 
 -- ── TCG Pomel ────────────────────────────────────────────────────
--- Mêmes règles que src/games/tcg/collection.js. Fermé aux joueurs tant que la nouveauté « tcg » n'est pas ouverte ; un admin peut l'essayer avant.
+-- Mêmes règles que src/games/tcg/collection.js. Fermé aux joueurs tant que la nouveauté « tcg » n'est pas ouverte ; un admin peut l'essayer avant,
+-- en mode test (state.test) : boosters gratuits, aucun Pomel touché, collection effacée à l'ouverture.
 create or replace function _tcg_in() returns uuid language plpgsql security definer set search_path = public as $$
-declare u uuid := _uid();
+declare u uuid := _uid(); ouvert boolean := _feature_open('tcg');
 begin
   perform _live();
   if not coalesce((select is_admin from profiles where id = u), false) then perform _need('tcg'); end if;
+  if ouvert and exists (select 1 from tcg_state where user_id = u and state ? 'test') then
+    delete from tcg_state where user_id = u; delete from tcg_openings where user_id = u;
+  end if;
   insert into tcg_state (user_id, state) values (u, '{"v":1,"owned":{},"holo":{},"confettis":0,"pityCount":0,"opened":0,"lastFreeWeek":null,"decks":[],"stats":{"wins":0,"losses":0,"draws":0},"botWins":{"day":null,"n":0},"titles":[]}') on conflict do nothing;
+  if not ouvert then update tcg_state set state = state || '{"test":true}' where user_id = u and not state ? 'test' and state -> 'owned' = '{}'; end if;
   return u;
 end $$;
 create or replace function _tcg_n(p jsonb, k text) returns int language sql immutable as $$ select coalesce((p ->> k)::int, 0) $$;
@@ -3523,10 +3569,10 @@ declare u uuid := _tcg_in(); s jsonb; price int; packs jsonb := '[]'; pack jsonb
 begin
   if coalesce(p_kind, '') not in ('single', 'box', 'free') then perform _err('Type de booster inconnu.'); end if;
   select state into s from tcg_state where user_id = u for update;
-  if p_kind = 'free' and s ->> 'lastFreeWeek' = _week() then perform _err('Ton booster gratuit de la semaine est déjà pris.'); end if;
-  price := case p_kind when 'single' then 3000 when 'box' then 13500 else 0 end;
+  if p_kind = 'free' and not s ? 'test' and s ->> 'lastFreeWeek' = _week() then perform _err('Ton booster gratuit de la semaine est déjà pris.'); end if;
+  price := case when s ? 'test' then 0 when p_kind = 'single' then 3000 when p_kind = 'box' then 13500 else 0 end;
   if price > 0 then perform _credit(u, -price, 'tcg', case p_kind when 'box' then 'TCG Pomel — coffret de 5 boosters' else 'TCG Pomel — booster' end);
-  else s := s || jsonb_build_object('lastFreeWeek', _week()); end if;
+  elsif not s ? 'test' then s := s || jsonb_build_object('lastFreeWeek', _week()); end if;
   pity := _tcg_n(s, 'pityCount'); n := case p_kind when 'box' then 5 else 1 end;
   for k in 1..n loop
     pity := pity + 1; pack := '[]';
@@ -3602,6 +3648,135 @@ begin
   return _tcg_out(u, s, jsonb_build_object('reward', gain));
 end $$;
 
+-- ═══ Janvier 2027 ═══════════════════════════════════════════════
+
+-- ── Groupes : objectif commun de la semaine ─────────────────────
+-- 20 points + 20 par membre (2 membres au moins). Dès qu'il est atteint, chaque membre qui a marqué des points cette
+-- semaine reçoit 750 Pomels, une seule fois par semaine même en changeant de groupe. Versé tout seul, rien à réclamer.
+create or replace function _group_goal_check(g uuid) returns void language plpgsql security definer set search_path = public as $$
+declare n int; tot int; r record;
+begin
+  if g is null or not _feature_open('groupes') then return; end if;
+  select count(*) into n from profiles where group_id = g;
+  if n < 2 or not exists (select 1 from profiles p where p.group_id = g and not p.banned and not exists (select 1 from group_goals x where x.week = _week() and x.user_id = p.id)) then return; end if;
+  select coalesce(sum(_group_pts(id)), 0) into tot from profiles where group_id = g;
+  if tot < 20 + 20 * n then return; end if;
+  for r in select id from profiles where group_id = g and not banned and _group_pts(id) > 0 order by id loop
+    insert into group_goals (week, user_id, group_id) values (_week(), r.id, g) on conflict do nothing;
+    if found then
+      perform _credit(r.id, 750, 'group', 'Objectif de groupe de la semaine');
+      perform _notify(r.id, 'prime', 'Objectif de groupe atteint : +750 Pomels pour chacun de vous.', '#/groupes');
+    end if;
+  end loop;
+end $$;
+
+-- ── Verger : le grand arbre de l'étage ──────────────────────────
+-- Il grandit avec tous les arbres plantés dans la semaine. À chaque étape, tous ceux qui ont planté sont payés ;
+-- celui qui plante plus tard touche aussi les étapes déjà passées.
+create or replace function _orchard_pay() returns void language plpgsql security definer set search_path = public as $$
+declare tot int; s jsonb; r record;
+begin
+  select count(*) into tot from orchard_trees where week = _week();
+  for s in select x from jsonb_array_elements(_orchard_steps()) x where (x ->> 'n')::int <= tot loop
+    for r in select distinct t.user_id from orchard_trees t join profiles p on p.id = t.user_id where t.week = _week() and not p.banned order by t.user_id loop
+      insert into orchard_steps (week, step, user_id) values (_week(), (s ->> 'n')::int, r.user_id) on conflict do nothing;
+      if found then
+        perform _credit(r.user_id, (s ->> 'gain')::bigint, 'jardin', 'Grand arbre — étape ' || (s ->> 'n') || ' arbres');
+        if r.user_id <> _uid() then perform _notify(r.user_id, 'prime', 'Le grand arbre a grandi (' || (s ->> 'n') || ' arbres plantés) : +' || (s ->> 'gain') || ' Pomels.', '#/verger'); end if;
+      end if;
+    end loop;
+  end loop;
+end $$;
+
+-- ── Carrière : qui a choisi quoi (seulement après avoir joué) ───
+create or replace function carriere_compare() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); mine carriere_runs;
+begin
+  select * into mine from carriere_runs where user_id = u and day = _day() and ranked;
+  if mine.id is null then perform _err('Joue d’abord la carrière du jour.'); end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('ev', x.ev, 'i', x.i, 'who', x.who)) from (
+    select c ->> 'ev' ev, (c ->> 'i')::int i, jsonb_agg(distinct p.pseudo) who
+    from carriere_runs r join profiles p on p.id = r.user_id, jsonb_array_elements(r.choices) c
+    where r.day = _day() and r.ranked and not p.banned and r.user_id <> u
+      and c ->> 'ev' in (select m ->> 'ev' from jsonb_array_elements(mine.choices) m where m ->> 'ev' not like 'creation:%')
+    group by 1, 2) x), '[]');
+end $$;
+
+-- ── PokePom : « je cherche / je donne » ─────────────────────────
+create or replace function pokepom_wish_set(p_want jsonb, p_give jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); l jsonb;
+begin
+  perform _need('pokepom');
+  foreach l in array array[p_want, p_give] loop
+    if l is null or jsonb_typeof(l) <> 'array' or jsonb_array_length(l) > 6
+      or exists (select 1 from jsonb_array_elements(l) e where jsonb_typeof(e) <> 'string' or e #>> '{}' !~ '^[a-zA-Z0-9_-]{1,40}$') then perform _err('Liste invalide : 6 PokePoms au plus.'); end if;
+  end loop;
+  insert into pokepom_wishes (user_id, want, give, at) values (u, p_want, p_give, now()) on conflict (user_id) do update set want = excluded.want, give = excluded.give, at = now();
+  return pokepom_wishes();
+end $$;
+create or replace function pokepom_wishes() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  return jsonb_build_object(
+    'mine', coalesce((select jsonb_build_object('want', want, 'give', give) from pokepom_wishes where user_id = u), '{"want":[],"give":[]}'),
+    'others', coalesce((select jsonb_agg(jsonb_build_object('player', _pub(p), 'want', w.want, 'give', w.give) order by w.at desc) from pokepom_wishes w join profiles p on p.id = w.user_id
+      where w.user_id <> u and not p.banned and w.want || w.give <> '[]'), '[]'));
+end $$;
+
+-- ── Notifications sur le téléphone, même site fermé ─────────────
+-- Une notification de la cloche part vers les appareils inscrits, par la fonction Edge « push ». Limites : seulement ce qui
+-- attend le joueur, de 8 h à 22 h, 6 par jour, et rien s'il est déjà sur le site.
+insert into push_config (id, secret) values (1, replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')) on conflict (id) do nothing;
+create or replace function push_key() returns text language sql security definer set search_path = public as $$
+  select case when url is null then null else pub end from push_config where id = 1 and auth.uid() is not null
+$$;
+create or replace function push_subscribe(p_endpoint text, p_p256dh text, p_auth text) returns boolean language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  -- Uniquement les services des navigateurs : personne ne doit pouvoir faire appeler une autre adresse par le serveur
+  if coalesce(p_endpoint, '') !~ '^https://(fcm\.googleapis\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|[a-z0-9.-]+\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)/' or length(p_endpoint) > 1000
+    or coalesce(p_p256dh, '') !~ '^[A-Za-z0-9_-]{80,100}$' or coalesce(p_auth, '') !~ '^[A-Za-z0-9_-]{16,40}$' then perform _err('Cet appareil n’est pas compatible.'); end if;
+  insert into push_subs (endpoint, user_id, p256dh, auth) values (p_endpoint, u, p_p256dh, p_auth) on conflict (endpoint) do update set user_id = u, p256dh = excluded.p256dh, auth = excluded.auth, at = now();
+  delete from push_subs where user_id = u and endpoint not in (select endpoint from push_subs where user_id = u order by at desc limit 5);
+  return true;
+end $$;
+create or replace function push_unsubscribe(p_endpoint text) returns boolean language plpgsql security definer set search_path = public as $$
+begin delete from push_subs where endpoint = p_endpoint and user_id = _uid(); return true; end $$;
+create or replace function _push_send() returns trigger language plpgsql security definer set search_path = public as $$
+declare c push_config; h int := extract(hour from now() at time zone 'Europe/Paris'); k int;
+begin
+  if new.kind not in ('quete', 'mission', 'pfc', 'pokepom', 'defi', 'mention', 'prime', 'depasse') or h < 8 or h >= 22 then return new; end if;
+  if not exists (select 1 from push_subs where user_id = new.user_id) then return new; end if;
+  if exists (select 1 from profiles where id = new.user_id and last_seen > now() - interval '1 minute') then return new; end if;
+  select * into c from push_config where id = 1;
+  if c.url is null or to_regnamespace('net') is null then return new; end if;
+  insert into push_count (user_id, day, n) values (new.user_id, _day(), 1)
+    on conflict (user_id) do update set n = case when push_count.day = _day() then push_count.n + 1 else 1 end, day = _day() returning n into k;
+  if k > 6 then return new; end if;
+  execute 'select net.http_post(url := $1, body := $2)' using c.url, jsonb_build_object('id', new.id, 'secret', c.secret);
+  return new;
+exception when others then return new; -- une notification perdue ne doit jamais bloquer un jeu ou un échange
+end $$;
+drop trigger if exists push_send on inbox;
+create trigger push_send after insert on inbox for each row execute function _push_send();
+-- Les trois fonctions suivantes sont appelées par la fonction Edge, qui prouve qui elle est avec le mot de passe interne
+create or replace function push_job(p_secret text, p_id bigint default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare c push_config; n inbox;
+begin
+  select * into c from push_config where id = 1;
+  if p_secret is null or p_secret <> c.secret then return null; end if;
+  select * into n from inbox where id = p_id;
+  return jsonb_build_object('pub', c.pub, 'priv', c.priv, 'text', n.text, 'link', n.link, 'kind', n.kind,
+    'subs', coalesce((select jsonb_agg(jsonb_build_object('endpoint', endpoint, 'p256dh', p256dh, 'auth', auth)) from push_subs where user_id = n.user_id), '[]'));
+end $$;
+create or replace function push_keys_set(p_secret text, p_pub text, p_priv text) returns boolean language plpgsql security definer set search_path = public as $$
+begin update push_config set pub = p_pub, priv = p_priv where id = 1 and secret = p_secret and pub is null; return found; end $$;
+create or replace function push_gone(p_secret text, p_endpoints text[]) returns boolean language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (select 1 from push_config where secret = p_secret) then return false; end if;
+  delete from push_subs where endpoint = any(p_endpoints); return true;
+end $$;
+
 -- ── Droits d'exécution ──────────────────────────────────────────
 -- Pomels gagnés : recalculé depuis l'historique (même résultat si on relance)
 update profiles p set won = coalesce((select sum(_won(t.type, t.amount, t.label)) from tx t where t.user_id = p.id), 0);
@@ -3612,7 +3787,7 @@ begin
   for f in select p.oid::regprocedure sig, p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' loop
     if f.proname like '\_%' then
       execute format('revoke all on function %s from public, anon, authenticated', f.sig);
-    elsif f.proname = 'pseudo_available' then
+    elsif f.proname in ('pseudo_available', 'push_job', 'push_keys_set', 'push_gone') then
       execute format('grant execute on function %s to anon, authenticated', f.sig);
     else
       execute format('revoke all on function %s from public, anon', f.sig);

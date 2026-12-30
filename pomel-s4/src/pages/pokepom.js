@@ -89,7 +89,7 @@ function loadScript() {
 }
 
 export default {
-  async mount(el) {
+  async mount(el, { arg = null } = {}) {
     el.innerHTML = `<div class="page" style="gap:20px">
       <div class="row-between pm-head"><div class="stack" style="--gap:10px"><span class="eyebrow">PokePom · Aventure</span><h1 class="h2">Attrape-les, <b>entraîne-les.</b></h1></div>
       <div class="row" style="gap:10px"><span class="tag">${icon('lock')}Sauvegarde sur ton compte</span><button type="button" class="btn btn-ghost btn-sm pm-fsbtn" data-pmfs>${icon('expand')}<span>Plein écran</span></button></div></div>
@@ -144,6 +144,7 @@ export default {
       const page = document.getElementById('page-pokepom');
       if (page) { page.classList.add('active'); page.style.maxWidth = 'none'; page.style.padding = '0'; }
       await window.pmGoTo('home');
+      if (arg === 'raid') setTimeout(() => window.pmS4Raid?.(), 400); // lien « Raid de la semaine » de l'accueil
       if (LAND.matches) onLand();
       // Téléphone : on propose le plein écran d'entrée, sur la carte
       const wrap = document.querySelector('.pm-mapwrap');

@@ -2823,11 +2823,43 @@
     } catch (e) {} finally { claiming = false; }
   }
   setInterval(() => { if (typeof _pmView !== 'undefined' && _pmView === 'home' && document.getElementById('pm-map-canvas')) claimTrades(); }, 20000);
+  /* « Je cherche / je donne » : chacun affiche jusqu'à 6 PokePoms, et l'étage voit d'un coup d'œil qui peut troquer avec qui */
+  const ppName = (id) => (PM_DEX[id] ? PM_DEX[id].name : id);
+  const wishChips = (l, k) => l.map((id) => `<button type="button" class="pm-s4-chip" data-wdel="${k}" data-id="${esc2(id)}" title="Retirer">${esc2(ppName(id))} ×</button>`).join('') || '<span class="pm-s4-note">Rien.</span>';
+  function wishHtml(W, mine) {
+    const dex = Object.keys(PM_DEX).filter((id) => id !== 'pomelor').sort((a, b) => ppName(a).localeCompare(ppName(b), 'fr')), own = [...new Set(mine.map((i) => i.pokepomId))].filter((id) => id !== 'pomelor');
+    const sel = (k, ids) => `<select data-wadd="${k}"><option value="">Ajouter…</option>${ids.map((id) => `<option value="${esc2(id)}">${esc2(ppName(id))}</option>`).join('')}</select>`;
+    const rows = W.others.map((o) => {
+      const can = o.want.filter((id) => own.includes(id)), gets = o.give.filter((id) => W.mine.want.includes(id));
+      return { n: can.length + gets.length * 2, h: `<div class="pm-s4-wish ${can.length || gets.length ? 'hit' : ''}"><b>${esc2(o.player ? o.player.pseudo : '?')}</b><span>cherche ${o.want.map((id) => (can.includes(id) ? `<button type="button" class="pm-s4-chip on" data-wgive="${esc2(id)}" data-wto="${esc2(o.player.id)}" title="Tu l’as : préparer l’échange">${esc2(ppName(id))}, tu l’as</button>` : esc2(ppName(id)))).join(', ') || 'rien de précis'}</span><span>donne ${o.give.map((id) => (gets.includes(id) ? `<b class="ok">${esc2(ppName(id))}, tu le cherches</b>` : esc2(ppName(id)))).join(', ') || 'rien de précis'}</span></div>` };
+    }).sort((a, b) => b.n - a.n).map((x) => x.h).join('');
+    return `<section class="pm-s4-tsec"><h4>Je cherche, je donne</h4><div class="pm-s4-wmine"><div><span class="pm-s4-note">Je cherche</span><div data-wlist="want">${wishChips(W.mine.want, 'want')}</div>${sel('want', dex)}</div><div><span class="pm-s4-note">Je donne</span><div data-wlist="give">${wishChips(W.mine.give, 'give')}</div>${sel('give', own)}</div></div>${rows || '<p class="pm-s4-note">Personne n’a encore rempli sa liste. Commence, les autres verront ce que tu cherches.</p>'}</section>`;
+  }
+  function wishBind(ov, W, mine) {
+    const save = async (k, l) => {
+      const next = { want: W.mine.want, give: W.mine.give, [k]: l };
+      try { const r = await API('pokepom_wish_set', next); W.mine = r.mine; } catch (e) { toast(e.message || 'Liste non enregistrée.'); }
+      ov.querySelector(`[data-wlist="${k}"]`).innerHTML = wishChips(W.mine[k], k);
+    };
+    ov.addEventListener('change', (e) => {
+      const s = e.target.closest('[data-wadd]'); if (!s || !s.value) return;
+      const k = s.dataset.wadd, id = s.value; s.value = '';
+      if (W.mine[k].includes(id)) return;
+      if (W.mine[k].length >= 6) { toast('Six PokePoms au plus.'); return; }
+      save(k, [...W.mine[k], id]);
+    });
+    ov.addEventListener('click', (e) => {
+      const d = e.target.closest('[data-wdel]'); if (d) return save(d.dataset.wdel, W.mine[d.dataset.wdel].filter((x) => x !== d.dataset.id));
+      const g = e.target.closest('[data-wgive]'); if (!g) return;
+      const i = mine.find((x) => x.pokepomId === g.dataset.wgive), to = ov.querySelector('[data-to]'), give = ov.querySelector('[data-give]');
+      if (i && to && give) { to.value = g.dataset.wto; give.value = i.uid; ov.querySelector('[data-offer]').focus(); toast('Échange prêt : vérifie, puis « Proposer l’échange ».'); }
+    });
+  }
   window.pmS4Trades = async function (withId) {
     await claimTrades();
     const p = pmGetPlayer();
-    let data = { incoming: [], outgoing: [] }, players = [];
-    try { [data, players] = await Promise.all([API('pokepom_trades'), API('profiles_list')]); } catch (e) { toast('Échanges indisponibles pour le moment.'); return; }
+    let data = { incoming: [], outgoing: [] }, players = [], W = { mine: { want: [], give: [] }, others: [] };
+    try { [data, players, W] = await Promise.all([API('pokepom_trades'), API('profiles_list'), API('pokepom_wishes').catch(() => W)]); } catch (e) { toast('Échanges indisponibles pour le moment.'); return; }
     const me = state && state.code;
     const mine = tradeable(p);
     const opts = mine.map((i) => `<option value="${esc2(i.uid)}">${esc2(instLabel(i))}</option>`).join('');
@@ -2836,11 +2868,13 @@
     ov.innerHTML = `<div class="pm-s4-box" style="width:min(760px,100%)">
       <div class="pm-s4-row"><div class="pm-s4-chap"><span>Échanges</span><b>Troque tes PokePoms avec l’étage</b></div><button class="pm-btn" data-close>Fermer</button></div>
       <section class="pm-s4-tsec"><h4>Proposer</h4>${mine.length ? `<div class="pm-s4-row" style="justify-content:flex-start"><select data-to>${players.filter((x) => x.id !== me).map((x) => `<option value="${esc2(x.id)}" ${x.id === withId ? 'selected' : ''}>${esc2(x.pseudo)}</option>`).join('')}</select><select data-give>${opts}</select><button class="pm-btn" data-offer>Proposer l’échange</button></div><p class="pm-s4-note">Le PokePom part en attente jusqu’à la réponse. S’il est refusé, il te revient. Les PokePoms de ton équipe ne s’échangent pas.</p>` : '<p class="pm-s4-note">Il te faut au moins un PokePom hors de ton équipe pour proposer un échange.</p>'}</section>
+      ${wishHtml(W, mine)}
       <section class="pm-s4-tsec"><h4>On te propose (${data.incoming.length})</h4>${data.incoming.length ? data.incoming.map((t) => `<div class="pm-s4-trow">${card(t.give)}<div class="pm-s4-tside"><span>De <b>${esc2(t.from ? t.from.pseudo : '?')}</b></span>${mine.length ? `<select data-back="${t.id}">${opts}</select><div class="pm-s4-row" style="justify-content:flex-start"><button class="pm-btn" data-accept="${t.id}">Accepter et donner</button><button class="pm-btn" data-decline="${t.id}">Refuser</button></div>` : '<span class="pm-s4-note">Ajoute un PokePom hors équipe pour pouvoir répondre.</span>'}</div></div>`).join('') : '<p class="pm-s4-note">Rien pour l’instant.</p>'}</section>
       <section class="pm-s4-tsec"><h4>En attente (${data.outgoing.length})</h4>${data.outgoing.length ? data.outgoing.map((t) => `<div class="pm-s4-trow">${card(t.give)}<div class="pm-s4-tside"><span>Pour <b>${esc2(t.to ? t.to.pseudo : '?')}</b></span><button class="pm-btn" data-cancel="${t.id}">Annuler</button></div></div>`).join('') : '<p class="pm-s4-note">Aucun échange en attente.</p>'}</section>
     </div>`;
     document.body.appendChild(ov);
     ov.querySelectorAll('canvas[data-pp]').forEach((cv) => _drawPP(cv, cv.dataset.pp));
+    wishBind(ov, W, mine);
     const busy = async (fn) => { ov.querySelectorAll('button').forEach((b) => { b.disabled = true; }); try { await fn(); } catch (e) { toast(e.message || 'Opération refusée.'); } ov.remove(); window.pmS4Trades(); };
     ov.addEventListener('click', (e) => {
       if (e.target === ov || e.target.closest('[data-close]')) return ov.remove();
@@ -3662,6 +3696,7 @@
     .pm-s4-trow{display:flex;gap:14px;align-items:center;padding:10px;border-radius:14px;background:rgba(0,0,0,.2)}
     .pm-s4-tside{display:flex;flex-direction:column;gap:8px;font-size:14px}
     .pm-s4-tcard{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px;border-radius:14px;background:rgba(0,0,0,.22);min-width:150px;text-align:center;font-size:13px}
+    .pm-s4-chip{border:1px solid rgba(244,239,230,.2);background:rgba(244,239,230,.06);color:inherit;border-radius:999px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer;margin:2px 4px 2px 0}.pm-s4-chip.on{background:var(--zest,#F5CF4A);border-color:var(--zest,#F5CF4A);color:#0D1712}.pm-s4-wmine{display:grid;grid-template-columns:1fr 1fr;gap:14px}.pm-s4-wmine>div{display:flex;flex-direction:column;gap:6px;min-width:0}.pm-s4-wmine select{width:100%}.pm-s4-wish{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:9px 12px;border-radius:12px;background:rgba(0,0,0,.18);font-size:13.5px;margin-top:6px}.pm-s4-wish.hit{outline:1px solid var(--zest,#F5CF4A)}.pm-s4-wish .ok{color:#86D19A}
     .pm-s4-tcard canvas{width:64px;height:64px;image-rendering:pixelated}.pm-s4-tcard.empty{border:1px dashed rgba(244,239,230,.2);justify-content:center;min-height:120px;color:var(--muted,#A3B4A8)}
     .pm-s4-pens{display:grid;grid-template-columns:1fr 1fr;gap:12px}
     .pm-s4-eggs{display:flex;flex-direction:column;gap:8px}.pm-s4-egg{display:grid;grid-template-columns:28px 1fr 70px;gap:10px;align-items:center;font-size:13px}.pm-s4-egg span{font-size:22px}.pm-s4-egg em{font-style:normal;color:var(--muted,#A3B4A8)}
@@ -3690,7 +3725,7 @@
       .pm-map-dpad-btn{width:58px!important;height:58px!important;border-radius:50%!important;background:rgba(13,23,18,.72)!important;border:1px solid rgba(244,239,230,.25)!important;color:#F4EFE6;backdrop-filter:blur(6px)}
       .pm-battle-arena{display:flex;flex-direction:column}.pm-battle-log{order:3;max-height:120px}
       .pm-s4-pens{grid-template-columns:1fr}.pm-s4-tiers{grid-template-columns:repeat(2,1fr)}.pm-s4-chal{grid-template-columns:1fr 50px 64px}
-      .pm-s4-trow{flex-direction:column;align-items:stretch}.pm-s4-tsec .pm-s4-row{flex-wrap:wrap}
+      .pm-s4-wmine{grid-template-columns:1fr}.pm-s4-trow{flex-direction:column;align-items:stretch}.pm-s4-tsec .pm-s4-row{flex-wrap:wrap}
     }
     .pm-s4-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px 0 10px;vertical-align:-1px}
     .pm-s4-modal{position:fixed;inset:0;z-index:9000;background:rgba(6,10,8,.8);display:grid;place-items:center;padding:16px}

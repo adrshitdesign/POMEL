@@ -1,4 +1,5 @@
 import { icon } from '../lib/icons.js';
+import { shortHead } from '../lib/help.js';
 import { esc } from '../lib/dom.js';
 import { timeAgo } from '../lib/fmt.js';
 import { act, store } from '../lib/store.js';
@@ -19,8 +20,7 @@ export default {
     let target = arg ? (await players()).find((p) => p.id === arg) : null;
     let hand = null;
     el.innerHTML = `<div class="page">
-      <div class="page-head"><span class="eyebrow">Pierre-Feuille-Ciseaux</span><h1 class="h1">Un duel par jour.<br><b>Choisis ta main.</b></h1>
-      <p class="lead">Lance un défi à un·e collègue. Ta main reste secrète jusqu’à sa réponse. Une seule partie par jour, lancée ou acceptée : ${PFC_REWARD} Pomels si tu gagnes, 200 en cas d’égalité, 100 sinon. Les victoires comptent aussi pour le score de ton groupe.</p></div>
+      ${shortHead({ eyebrow: 'Pierre-Feuille-Ciseaux', title: 'Un duel par jour, <b>choisis ta main</b>', rules: `<p class="small">Lance un défi à un·e collègue : ta main reste secrète jusqu’à sa réponse. Une seule partie par jour, lancée ou acceptée.</p><p class="small">${PFC_REWARD} Pomels si tu gagnes, 200 en cas d’égalité, 100 sinon. Les victoires comptent aussi pour ton groupe.</p>` })}
       <section class="split">
         <div class="main card pad-lg">
           <span class="label">Nouveau défi</span>

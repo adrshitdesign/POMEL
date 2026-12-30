@@ -110,7 +110,14 @@ function featureOpen(id, coll = null) {
   return (coll ?? collective()) >= f.goal;
 }
 function need(id) { if (!featureOpen(id)) err(`${FEATURE_BY_ID[id].name} n’est pas encore ouvert. Patience, ça arrive.`); }
-const tcgOf = (u) => { if (!u.is_admin) need('tcg'); return (u.tcg ||= TCG.newState()); };
+// Avant l'ouverture, un admin joue en mode test : boosters gratuits, collection effacée à l'ouverture
+const tcgOf = (u) => {
+  let ouvert = true; try { need('tcg'); } catch (e) { if (!u.is_admin) throw e; ouvert = false; }
+  if (ouvert && u.tcg?.test) u.tcg = null;
+  u.tcg ||= TCG.newState();
+  if (!ouvert && !Object.keys(u.tcg.owned).length) u.tcg.test = true;
+  return u.tcg;
+};
 const tcgOut = (u, extra = {}) => ({ state: JSON.parse(JSON.stringify(tcgOf(u))), balance: u.balance, ...extra });
 const PRE_OK = new Set(['game_start', 'score_submit']); // le Serpent est jouable dès la veille de l'ouverture
 const LIVE_ONLY = new Set(['drive_submit', 'gift_send', 'transfer', 'shop_buy', 'shop_mystery', 'game_start', 'score_submit', 'duel_create', 'chat_send', 'chat_react', 'feed_react', 'proverbe_publish', 'proverbe_react']);
@@ -326,6 +333,8 @@ function conqueteRoll(d) {
     const days = Math.max(1, Math.min(7, daysBetween(C.day, d)));
     for (const t of TEAM_IDS) C.points[t] = (C.points[t] || 0) + days * Object.values(C.stations).filter((s) => s.team === t).length;
   }
+  const now = JSON.parse(JSON.stringify(C.stations));
+  C.snap_prev = C.snap || { day: C.day, stations: now }; C.snap = { day: d, stations: now };
   C.day = d;
   const r = seeded('incident|' + d);
   const inc = INCIDENTS[Math.floor(r() * INCIDENTS.length)];
@@ -463,7 +472,11 @@ const H = {
   notifs: (ctx) => {
     const id = ctx.me.id, d = dayKey();
     const p = DB.proverbes[d];
+    groupGoalCheck(ctx.me.group_id);
+    let raid = 0;
+    if (featureOpen('pokepom') && DB.kv['pommon/' + id]) { const r = raidView(ctx.me); raid = r.beaten ? (r.claimable ? 9 : 0) : 3 - r.tries_today; }
     return {
+      raid,
       quetes: DB.quetes.filter((q) => (q.target_id === id && ['pending', 'accepted'].includes(q.status)) || (q.creator_id === id && q.status === 'done')).length,
       missions: DB.missions.filter((m) => (m.creator_id === id && m.status === 'done') || (m.taker_id === id && m.status === 'taken')).length,
       marche: DB.marche.filter((l) => l.seller_id === id && l.status === 'reserved').length,
@@ -1023,7 +1036,8 @@ const H = {
   tcg_load: (ctx) => tcgOut(ctx.me),
   tcg_open: (ctx, { kind }) => {
     const u = ctx.me, s = tcgOf(u); ensure(['single', 'box', 'free'].includes(kind), 'Type de booster inconnu.');
-    if (kind === 'free') { ensure(s.lastFreeWeek !== weekKey(), 'Ton booster gratuit de la semaine est déjà pris.'); s.lastFreeWeek = weekKey(); }
+    if (s.test) { /* mode test : rien à payer */ }
+    else if (kind === 'free') { ensure(s.lastFreeWeek !== weekKey(), 'Ton booster gratuit de la semaine est déjà pris.'); s.lastFreeWeek = weekKey(); }
     else credit(u, kind === 'box' ? -13500 : -3000, 'tcg', kind === 'box' ? 'TCG Pomel — coffret de 5 boosters' : 'TCG Pomel — booster');
     const packs = Array.from({ length: kind === 'box' ? 5 : 1 }, () => TCG.addCards(s, TCG.drawBooster(TCG_CARDS, s))); TCG.newTitles(TCG_CARDS, s);
     return tcgOut(u, { packs });
@@ -1224,13 +1238,14 @@ const H = {
     j.seeds -= pomels * 100; credit(ctx.me, pomels, 'jardin', `Verger — ${(pomels * 100).toLocaleString('fr-FR')} pépins échangés`);
     return jardinView(ctx.me);
   },
-  orchard_get: () => ({ week: DB.week, trees: (DB.orchard.trees || []).filter((t) => t.week === DB.week).map((t) => ({ ...t, author: userById(t.user_id)?.pseudo })) }),
+  orchard_get: (ctx) => ({ week: DB.week, steps: TREE_STEPS, paid: DB.orchard.paid?.[DB.week]?.[ctx.me.id] || [], trees: (DB.orchard.trees || []).filter((t) => t.week === DB.week).map((t) => ({ ...t, author: userById(t.user_id)?.pseudo })) }),
   orchard_plant: (ctx, { x, y }) => {
     const j = ctx.me.jardin; ensure(j.seeds >= 10000, 'Il faut 10 000 pépins pour planter un arbre.');
     ensure(DB.orchard.trees.filter((t) => t.user_id === ctx.me.id && Date.now() - Date.parse(t.at) < 864e5).length < 50, '50 arbres par jour au plus : reviens demain.');
     j.seeds -= 10000;
     const t = { id: uid('tr'), user_id: ctx.me.id, x: Math.max(0, Math.min(1, +x || Math.random())), y: Math.max(0, Math.min(1, +y || Math.random())), seed: Math.floor(Math.random() * 1e6), week: DB.week, at: nowIso() };
     DB.orchard.trees.push(t);
+    orchardPay(ctx.me);
     feed('jardin', ctx.me, 'a planté un arbre dans le verger.');
     return H.orchard_get(ctx);
   },
@@ -1265,6 +1280,16 @@ const H = {
     notify(t.from_id, 'pokepom', `${ctx.me.pseudo} a accepté ton échange de PokePom.`, '#/pokepom');
     return { status: 'done', received: t.give };
   },
+  pokepom_wishes: (ctx) => {
+    const W = DB.wishes || {};
+    return { mine: W[ctx.me.id] || { want: [], give: [] }, others: Object.entries(W).filter(([id, w]) => id !== ctx.me.id && userById(id) && (w.want.length || w.give.length)).map(([id, w]) => ({ player: pub(userById(id)), ...w })) };
+  },
+  pokepom_wish_set: (ctx, { want, give }) => {
+    for (const l of [want, give]) ensure(Array.isArray(l) && l.length <= 6 && l.every((x) => /^[a-zA-Z0-9_-]{1,40}$/.test(x)), 'Liste invalide : 6 PokePoms au plus.');
+    (DB.wishes ||= {})[ctx.me.id] = { want, give };
+    return H.pokepom_wishes(ctx);
+  },
+  push_key: () => null, // pas de serveur d'envoi ici : la cloche garde les alertes du navigateur
   pokepom_trade_cancel: (ctx, { id }) => {
     const t = (DB.trades || []).find((x) => x.id === id && x.from_id === ctx.me.id && x.status === 'open'); ensure(t, 'Échange introuvable ou déjà traité.');
     t.status = 'cancelled'; t.done_at = new Date().toISOString(); return { status: 'cancelled' };
@@ -1341,7 +1366,7 @@ const H = {
     const fin = String(result?.fin || '').slice(0, 30);
     if (fin && !reg.fins.includes(fin) && reg.fins.length < 60) reg.fins.push(fin);
     if (fin === 'direction' && !reg.debloques.includes('direction')) reg.debloques.push('direction');
-    (Array.isArray(flags) ? flags : []).slice(0, 40).forEach((f) => { if (typeof f !== 'string' || reg.badges.length >= 120) return; f = f.slice(0, 40); if (!reg.badges.includes(f)) reg.badges.push(f); });
+    (Array.isArray(flags) ? flags : []).slice(0, 40).forEach((f) => { if (typeof f !== 'string' || reg.badges.length >= 400) return; f = f.slice(0, 40); if (!reg.badges.includes(f)) reg.badges.push(f); });
     const run = { id: uid('cr'), user_id: ctx.me.id, day: d, ranked: !!ranked, choices: Array.isArray(choices) ? choices.slice(0, 40) : [], ...pickResult(result), at: nowIso() };
     if (run.ranked) {
       ensure(!DB.carriere.some((r) => r.day === d && r.ranked && r.user_id === ctx.me.id), 'Tu as déjà joué la carrière du jour.');
@@ -1372,6 +1397,13 @@ const H = {
     if (!run.ranked) { const wk = weekStart(), best = {}; DB.carriere.filter((r) => !r.ranked && r.day >= wk).forEach((r) => { best[r.user_id] = Math.max(best[r.user_id] || 0, r.score); }); free_rank = 1 + Object.entries(best).filter(([id, sc]) => id !== ctx.me.id && sc > best[ctx.me.id]).length; }
     return { run, rank: run.ranked ? runs.findIndex((r) => r.id === run.id) + 1 : null, count: runs.length, balance: ctx.me.balance, registry: reg, capped, free_rank };
   },
+  carriere_compare: (ctx) => {
+    const runs = DB.carriere.filter((r) => r.day === dayKey() && r.ranked), mine = runs.find((r) => r.user_id === ctx.me.id);
+    ensure(mine, 'Joue d’abord la carrière du jour.');
+    const evs = new Set(mine.choices.map((c) => c.ev).filter((e) => !e.startsWith('creation:'))), out = {};
+    runs.filter((r) => r !== mine).forEach((r) => r.choices.forEach((c) => { if (!evs.has(c.ev)) return; const k = c.ev + '|' + c.i; (out[k] ||= { ev: c.ev, i: c.i, who: [] }).who.push(userById(r.user_id)?.pseudo); }));
+    return Object.values(out);
+  },
   carriere_stats: (ctx, { day }) => {
     const runs = DB.carriere.filter((r) => r.day === (day || dayKey()) && r.ranked);
     const ev = {};
@@ -1396,6 +1428,7 @@ const H = {
     const members = Object.fromEntries(TEAM_IDS.map((t) => [t, Object.values(DB.users).filter((u) => u.team === t).length]));
     const held = Object.fromEntries(TEAM_IDS.map((t) => [t, Object.values(C.stations).filter((s) => s.team === t).length]));
     return {
+      since: { day: C.snap_prev?.day || null, changes: C.snap_prev ? Object.keys(C.stations).filter((k) => (C.stations[k].team || null) !== (C.snap_prev.stations[k]?.team || null)).map((k) => ({ id: k, from: C.snap_prev.stations[k]?.team || null, to: C.stations[k].team || null })) : [] },
       stations: C.stations, points: C.points, held, members, incident: C.incident, log: C.log.slice(0, 25), my_team: ctx.me.team,
       actions_left: ACTIONS_PER_DAY - ctx.me.conquete.used, my_captures: ctx.me.conquete.captures,
       top: Object.values(DB.users).filter((u) => u.conquete.captures).sort((a, b) => b.conquete.captures - a.conquete.captures).slice(0, 8).map((u) => ({ ...pub(u), captures: u.conquete.captures })),
@@ -1643,16 +1676,32 @@ function betView(b, me) {
   const expires = new Date(b.created_at).getTime() + 3 * 86400000;
   return { ...b, entries: undefined, count: b.entries.length, total1: t1, total2: t2, mine, creator: pub(userById(b.creator_id)), expires_at: new Date(expires).toISOString() };
 }
-function groupView(g) {
-  const members = Object.values(DB.users).filter((u) => u.group_id === g.id);
-  const wk = weekKey();
-  let score = 0;
+const TREE_STEPS = [{ n: 10, gain: 150 }, { n: 25, gain: 250 }, { n: 50, gain: 400 }, { n: 80, gain: 600 }];
+function orchardPay(me) {
+  const T = DB.orchard.trees.filter((t) => t.week === DB.week), P = ((DB.orchard.paid ||= {})[DB.week] ||= {});
+  for (const s of TREE_STEPS.filter((x) => x.n <= T.length)) for (const id of new Set(T.map((t) => t.user_id))) {
+    const l = (P[id] ||= []); if (l.includes(s.n) || !userById(id)) continue;
+    l.push(s.n); credit(userById(id), s.gain, 'jardin', `Grand arbre — étape ${s.n} arbres`);
+    if (id !== me.id) notify(id, 'prime', `Le grand arbre a grandi (${s.n} arbres plantés) : +${s.gain} Pomels.`, '#/verger');
+  }
+}
+function groupPts(m) {
+  const wk = weekKey(); let score = 0;
   for (const game of Object.keys(GAMES)) {
     const ranked = Object.values(DB.users).filter((u) => u.scores[game]?.week === wk && u.scores[game].week_best > 0).sort((a, b) => b.scores[game].week_best - a.scores[game].week_best);
-    members.forEach((m) => { const r = ranked.findIndex((x) => x.id === m.id); if (r >= 0) score += [10, 7, 5][r] || 2; });
+    const r = ranked.findIndex((x) => x.id === m.id); if (r >= 0) score += [10, 7, 5][r] || 2;
   }
-  score += DB.pfc.filter((c) => c.status === 'resolved' && weekKey(new Date(c.resolved_at)) === wk && members.some((m) => m.id === c.winner_id)).length * 3;
-  return { ...g, members: members.map(pub), week_score: score };
+  return score + 3 * DB.pfc.filter((c) => c.status === 'resolved' && c.winner_id === m.id && weekKey(new Date(c.resolved_at)) === wk).length;
+}
+function groupGoalCheck(gid) {
+  if (!gid || !featureOpen('groupes')) return;
+  const wk = weekKey(), M = Object.values(DB.users).filter((u) => u.group_id === gid), paid = ((DB.groupGoals ||= {})[wk] ||= []);
+  if (M.length < 2 || M.reduce((a, m) => a + groupPts(m), 0) < 20 + 20 * M.length) return;
+  M.filter((m) => groupPts(m) > 0 && !paid.includes(m.id)).forEach((m) => { paid.push(m.id); credit(m, 750, 'group', 'Objectif de groupe de la semaine'); notify(m.id, 'prime', 'Objectif de groupe atteint : +750 Pomels pour chacun de vous.', '#/groupes'); });
+}
+function groupView(g) {
+  const members = Object.values(DB.users).filter((u) => u.group_id === g.id).map((m) => ({ ...pub(m), week_pts: groupPts(m) }));
+  return { ...g, members, week_score: members.reduce((a, m) => a + m.week_pts, 0), goal: members.length >= 2 ? 20 + 20 * members.length : null, goal_gain: 750 };
 }
 function pfcView(c, me) {
   return { ...c, from: pub(userById(c.from_id)), to: pub(userById(c.to_id)), from_hand: c.status === 'pending' && c.from_id !== me.id ? null : c.from_hand };

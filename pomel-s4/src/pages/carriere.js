@@ -8,7 +8,7 @@ import { avatarHtml, nameHtml } from '../lib/people.js';
 
 export default {
   async mount(el) {
-    const { createCarriere, dossierDuJour, BADGES, FINS } = await import('../games/carriere/engine.js');
+    const { createCarriere, dossierDuJour, BADGES, FINS, LEGENDES } = await import('../games/carriere/engine.js');
     const { EVENEMENTS } = await import('../games/carriere/data.js');
     let today = await api.call('carriere_today');
 
@@ -20,13 +20,13 @@ export default {
           <div class="hero-text">
             <span class="eyebrow">Carrière · Évaluation annuelle</span>
             <h1 class="display">Six services.<br><b>Un seul RER.</b></h1>
-            <p class="lead">Tu entres chez ${'POMEL'} à 23 ans. Un choix par exercice, et rien n’est neutre. La carrière du jour est la même pour tout le monde : même dossier d’embauche, mêmes retards, mêmes tirages. Seuls tes choix font la différence.</p>
+            <p class="lead">Tu entres chez ${'POMEL'} à 23 ans. Un choix par exercice, et rien n’est neutre. La carrière du jour est la même pour tout le monde : même dossier d’embauche, mêmes retards, mêmes tirages. Seuls tes choix font la différence. Garde l’œil ouvert : la maison a ses légendes.</p>
             <div class="cr-today"><span class="label">${icon('career')}Dossier du jour</span>${dossier.map((d) => `<span class="cr-chip"><em>${esc(d.champ)}</em>${esc(d.label)}</span>`).join('')}</div>
             <div class="row">
               ${today.played ? `<span class="tag leaf" style="height:46px;font-size:12px">Carrière du jour jouée · ${today.mine.score} pts</span>` : `<button class="btn btn-primary btn-lg" data-play="ranked">${icon('career')}Jouer la carrière du jour</button>`}
               <button class="btn btn-ghost btn-lg" data-play="free">Mode libre</button>
             </div>
-            <p class="hint">Score = note × 2 + ancienneté × 6 + échelon × 25 + bonus de fin + 3 par ligne au palmarès, multiplié par la difficulté du service (×1 à ×1,7).<br>Carrière du jour : 2 Pomels par point. Mode libre : tu choisis ton dossier, 1 Pomel pour 4 points (${nf(today.free_cap || 1000)} par jour au plus) et un classement de la semaine à part. Plafond Carrière : 5 000 Pomels par jour, classée et libre confondues.</p>
+            <p class="hint">Score = note × 2 + ancienneté × 6 + échelon × 25 + bonus de fin + 3 par ligne au palmarès, multiplié par la difficulté du service (×1,1 à ×1,45).<br>Carrière du jour : 2 Pomels par point. Mode libre : tu choisis ton dossier, 1 Pomel pour 4 points (${nf(today.free_cap || 1000)} par jour au plus) et un classement de la semaine à part. Plafond Carrière : 5 000 Pomels par jour, classée et libre confondues.</p>
           </div>
           <div class="hero-fruit" style="align-items:stretch">
             <div class="card" style="width:100%">
@@ -39,19 +39,40 @@ export default {
             </div>
           </div>
         </section>
+        <section class="section" data-compare hidden></section>
         <section class="split">
           <div class="main section"><span class="eyebrow">Fins découvertes · ${reg.fins.length}/${Object.keys(FINS).length}</span>
             <div class="grid" style="--min:200px">${Object.entries(FINS).map(([k, f]) => `<div class="card pad-sm" style="${reg.fins.includes(k) ? '' : 'opacity:.45'}"><span class="mono xsmall ${reg.fins.includes(k) ? 'flesh' : 'faint'}">${reg.fins.includes(k) ? esc(f.tampon) : '▢ ' + '—'.repeat(Math.min(12, Math.round(f.tampon.length / 2)))}</span></div>`).join('')}</div></div>
           <div class="side section"><span class="eyebrow">Registre</span>
             <div class="kpis"><div class="kpi"><span class="label">Carrières</span><span class="v">${reg.parties}</span></div><div class="kpi"><span class="label">Distinctions</span><span class="v">${reg.badges.length}<span class="faint" style="font-size:16px">/${Object.keys(BADGES).length}</span></span></div></div>
+            <span class="eyebrow">Légendes croisées · ${Object.keys(LEGENDES).filter((k) => reg.badges.includes(k)).length}/${Object.keys(LEGENDES).length}</span>
+            <div class="cr-legendes">${Object.entries(LEGENDES).map(([k, n]) => (reg.badges.includes(k) ? `<span class="on">${esc(n)}</span>` : '<span aria-label="Légende pas encore croisée">?</span>')).join('')}</div>
             ${reg.debloques.includes('direction') ? '<span class="tag zest">Service Direction débloqué</span>' : '<span class="muted small">Termine une carrière par PASSÉ DIRECTION pour débloquer le service Direction.</span>'}</div>
         </section>
       </div>`;
+      if (today.played) compare();
       el.querySelectorAll('[data-play]').forEach((b) => b.addEventListener('click', async () => {
         const ranked = b.dataset.play === 'ranked';
         if (ranked && !(await confirmBox('Une seule partie classée par jour. Tu es prêt·e à ouvrir ton dossier ?', { ok: 'Ouvrir le dossier' }))) return;
         play(ranked);
       }));
+    };
+
+    // Après la carrière du jour : exercice par exercice, qui a fait pareil et qui a fait autrement
+    const compare = async () => {
+      const rows = await api.call('carriere_compare').catch(() => []), box = el.querySelector('[data-compare]');
+      if (!box || !rows.length) return;
+      const mine = (today.mine?.choices || []).filter((c) => !String(c.ev).startsWith('creation:'));
+      const list = mine.map((c) => {
+        const ev = EVENEMENTS.find((x) => x.id === c.ev), all = rows.filter((r) => r.ev === c.ev);
+        if (!ev || !all.length) return null;
+        return { ev, c, same: all.filter((r) => r.i === c.i).flatMap((r) => r.who), other: all.filter((r) => r.i !== c.i) };
+      }).filter(Boolean).sort((a, b) => b.other.length - a.other.length);
+      if (!list.length) return;
+      const clean = (t) => esc(String(t || '').replace(/\{salle\}/g, 'la salle').replace(/\{[^}]*\}/g, 'l’autre service')), who = (l) => l.slice(0, 4).map(esc).join(', ') + (l.length > 4 ? ` +${l.length - 4}` : '');
+      const row = ({ ev, c, same, other }) => `<article class="card pad-sm cr-cmp"><b>${clean(ev.titre)}</b><span class="mine">Toi : ${clean(ev.choix[c.i]?.label)}${same.length ? ` <em>· comme ${who(same)}</em>` : ' <em>· personne d’autre</em>'}</span>${other.map((o) => `<span class="muted small">${who(o.who)} : ${clean(ev.choix[o.i]?.label)}</span>`).join('')}</article>`;
+      box.innerHTML = `<div class="row-between"><span class="eyebrow">Tes choix du jour face aux collègues</span><span class="mono xsmall muted">${list.length} situation${list.length > 1 ? 's' : ''} en commun</span></div><div class="grid" style="--min:300px">${list.slice(0, 4).map(row).join('')}</div>${list.length > 4 ? `<details class="cr-cmp-more"><summary class="btn btn-ghost btn-sm">Voir les ${list.length - 4} autres</summary><div class="grid" style="--min:300px">${list.slice(4).map(row).join('')}</div></details>` : ''}`;
+      box.hidden = false;
     };
 
     const play = (ranked) => {

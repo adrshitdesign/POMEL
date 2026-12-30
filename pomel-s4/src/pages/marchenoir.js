@@ -1,4 +1,5 @@
 import { icon } from '../lib/icons.js';
+import { shortHead } from '../lib/help.js';
 import { esc } from '../lib/dom.js';
 import { nf, timeAgo } from '../lib/fmt.js';
 import { act, store } from '../lib/store.js';
@@ -13,8 +14,7 @@ const ST = { active: ['En vente', 'leaf'], reserved: ['Demande en cours', 'zest'
 export default {
   async mount(el) {
     el.innerHTML = `<div class="page">
-      <div class="page-head"><span class="eyebrow">Marché Noir</span><h1 class="h1">Les titres se revendent<br><b>sous le manteau.</b></h1>
-      <p class="lead">Revends un titre que tu possèdes. L’acheteur fait une demande : ses Pomels sont bloqués en séquestre jusqu’à ce que tu acceptes ou refuses.</p></div>
+      ${shortHead({ eyebrow: 'Marché Noir', title: 'Revends tes titres <b>sous le manteau</b>', rules: '<p class="small">Mets en vente un titre que tu possèdes. L’acheteur fait une demande et ses Pomels sont bloqués jusqu’à ce que tu acceptes ou refuses.</p>' })}
       <div class="row"><button class="btn btn-primary" data-sell>${icon('shades')}Revendre un titre</button></div>
       <section class="section"><span class="eyebrow">Mes annonces</span><div class="grid" style="--min:300px" data-mine></div></section>
       <section class="section"><span class="eyebrow">Le marché</span><div class="grid" style="--min:300px" data-list></div></section>

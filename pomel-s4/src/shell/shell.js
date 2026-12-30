@@ -190,7 +190,7 @@ function renderSubnav(name) {
   nav.classList.remove('hidden');
   const pages = Object.entries(ROUTES).filter(([k, x]) => x.u === r.u && !x.hidden && pageShown(k, name));
   // badges : une page cachée (proverbe, quêtes) remonte sur l'onglet qui la porte, et les pages d'un groupe sur le groupe
-  const nbKey = { chat: 'chat', fil: 'proverbe', missions: 'quetes,missions', pfc: 'pfc', 'battle-pass': 'bp', roulette: 'roulette', carriere: 'carriere', 'marche-noir': 'marche' };
+  const nbKey = { chat: 'chat,proverbe', missions: 'quetes,missions', pfc: 'pfc', 'battle-pass': 'bp', roulette: 'roulette', carriere: 'carriere', 'marche-noir': 'marche' };
   const here = (k) => k === name || r.parent === k;
   const cur = groupOf(name);
   // une entrée par page hors groupe, puis une seule entrée par groupe, dans l'ordre des groupes

@@ -17,7 +17,7 @@ export default {
       el.innerHTML = `<div class="page">
         ${pageSwitch('groupes')}
         ${shortHead({ eyebrow: 'Groupes', title: 'Les groupes <b>de l’étage</b>', actions: mine ? '' : `<button class="btn btn-primary btn-sm" data-create>${icon('plus')}Fonder un groupe</button>`,
-          rules: '<p class="small">Cinq collègues au plus, un score commun. Chaque semaine, ton groupe marque des points avec vos places dans les classements des jeux et vos duels de PFC.</p><p class="small">La cagnotte sert à acheter bannières, emblèmes et couleurs.</p>' })}
+          rules: '<p class="small">Cinq collègues au plus, un score commun. Chaque semaine, ton groupe marque des points avec vos places dans les classements des jeux et vos duels de PFC.</p><p class="small">Objectif de la semaine : 20 points, plus 20 par membre. Une fois atteint, chaque membre qui a marqué reçoit 750 Pomels, automatiquement.</p><p class="small">La cagnotte sert à acheter bannières, emblèmes et couleurs.</p>' })}
         ${mine ? mineHtml(mine) : ''}
         <section class="section"><span class="eyebrow">Tous les groupes</span>
           <div class="grid" style="--min:300px">${groups.sort((a, b) => b.week_score - a.week_score).map((g, i) => `<article class="card pcard ${groupBannerClass(g)}">
@@ -32,7 +32,8 @@ export default {
       return `<section class="card pad-lg pcard ${groupBannerClass(g)}" style="gap:20px">
         <div class="row-between"><div class="row"><span class="icon-tile" style="width:64px;height:64px">${groupEmblem(g)}</span><div class="stack" style="--gap:4px"><span class="label">Ton groupe${chief ? ' · tu es chef' : ''}</span><h2 class="h2 ${groupNameClass(g)}" style="font-weight:800">${esc(g.name)}</h2></div></div>
         <div class="kpis" style="min-width:300px"><div class="kpi"><span class="label">Score semaine</span><span class="v">${nf(g.week_score)}</span></div><div class="kpi"><span class="label">Cagnotte</span><span class="v">${nf(g.cagnotte)}</span></div></div></div>
-        <ul class="list">${g.members.map((m) => `<li>${avatarHtml(m, 'sm')}<span class="li-main">${nameHtml(m)}</span>${m.id === g.owner_id ? '<span class="tag zest">Chef</span>' : chief ? `<button class="btn btn-quiet btn-sm" data-kick="${m.id}">Exclure</button>` : ''}</li>`).join('')}</ul>
+        ${goalHtml(g)}
+        <ul class="list">${g.members.map((m) => `<li>${avatarHtml(m, 'sm')}<span class="li-main">${nameHtml(m)}</span><span class="tnum small">${m.week_pts || 0} pt${m.week_pts > 1 ? 's' : ''}</span>${m.id === g.owner_id ? '<span class="tag zest">Chef</span>' : chief ? `<button class="btn btn-quiet btn-sm" data-kick="${m.id}">Exclure</button>` : ''}</li>`).join('')}</ul>
         <div class="row"><button class="btn btn-primary" data-donate>${icon('coin')}Donner à la cagnotte</button>${chief ? `<button class="btn btn-ghost" data-shop>${icon('bag')}Boutique du groupe</button><button class="btn btn-ghost" data-rename="${esc(g.name)}">${icon('edit')}Renommer</button>` : ''}<button class="btn btn-danger" data-leave>Quitter le groupe</button></div>
       </section>`;
     };
@@ -72,6 +73,13 @@ export default {
   },
 };
 
+function goalHtml(g) {
+  if (!g.goal) return '<p class="muted small">À deux ou plus, votre groupe a un objectif chaque semaine : 750 Pomels chacun à la clé.</p>';
+  const ok = g.week_score >= g.goal;
+  return `<div class="stack" style="--gap:8px"><div class="row-between"><b>${ok ? 'Objectif de la semaine atteint' : 'Objectif de la semaine'}</b><span class="tnum small">${nf(Math.min(g.week_score, g.goal))} / ${nf(g.goal)} pts</span></div>
+    <div class="progress"><i style="width:${Math.min(100, (g.week_score / g.goal) * 100)}%"></i></div>
+    <span class="muted small">${ok ? `${nf(g.goal_gain)} Pomels versés à chaque membre qui a marqué des points.` : `Encore ${g.goal - g.week_score} pts et chaque membre qui a marqué reçoit ${nf(g.goal_gain)} Pomels.`}</span></div>`;
+}
 function shopBody(g) {
   return `<p class="muted">Cagnotte : <b class="zest">${nf(g.cagnotte)} Pomels</b></p>
   <div class="grid" style="--min:200px">${GROUP_SHOP.map((i) => {
