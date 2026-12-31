@@ -123,7 +123,8 @@ export function buildWorld(renderer, scene, track, amb = AMBIANCES.couchant, the
     g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.Mesh(g, mat); m.receiveShadow = shadow; scene.add(m); return m;
   };
-  ribbon(-HW, HW, 0.02, new THREE.MeshStandardMaterial({ ...road, roughness: 1, normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: wet ? 1.4 : 0.8 }), 12);
+  const roadMat = new THREE.MeshStandardMaterial({ ...road, roughness: 1, normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: wet ? 1.4 : 0.8 });
+  ribbon(-HW, HW, 0.02, roadMat, 12);
   const curb = tex(renderer, 64, 128, (g, w, h) => { g.fillStyle = '#e2ded6'; g.fillRect(0, 0, w, h); g.fillStyle = '#b8262e'; g.fillRect(0, 0, w, h / 2); for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.12})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); } g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(w - 6, 0, 6, h); });
   const curbMat = new THREE.MeshStandardMaterial({ map: curb, roughness: 0.6 });
   ribbon(HW, HW + CURB, 0.06, curbMat, 2.4); ribbon(-HW - CURB, -HW, 0.06, curbMat, 2.4);
@@ -243,7 +244,7 @@ export function buildWorld(renderer, scene, track, amb = AMBIANCES.couchant, the
   const sideOk = (sd) => { for (const k of [-20, 0, 20]) { const i = (k + N) % N; if (track.dist(P[i].x + NR[i].x * sOff * sd, P[i].z + NR[i].z * sOff * sd) < CLEAR + 5) return false; } return true; };
   const sd = sideOk(1) ? 1 : sideOk(-1) ? -1 : 0;
   if (sd) { standG.position.set(P[0].x + NR[0].x * sOff * sd, H[0], P[0].z + NR[0].z * sOff * sd); standG.rotation.y = Math.atan2(NR[0].x * -sd, NR[0].z * -sd); scene.add(standG); track.stand = standG; }
-  return { sunLight, sun, sky };
+  return { sunLight, sun, sky, roadMat };
 }
 
 // ── Viaducs (ville, port) ── le sol reste plat : la route monte sur un remblai bordé de murs, puis sur des piles

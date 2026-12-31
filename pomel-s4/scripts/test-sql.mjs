@@ -1017,6 +1017,11 @@ ok((await db.query(`select cap from games where id = 'g2048'`)).rows[0].cap === 
   // le passage de semaine règle aussi les écuries
   await drift('EcA', 40000); await drift('EcB', 40000); await run(`update ecurie_runs set week = '2020-W03'; update meta set value = '"2020-W03"' where key = 'week'; select _tick()`);
   ok((await q1(`select count(*)::int n from ecurie_champions where week = '2020-W03'`)).n === 1, 'écuries : réglées au changement de semaine');
+  for (const [s, p] of [[0, 0], [150, 1], [7500, 50], [15000, 100], [22000, 100]]) ok((await q1(`select _ecurie_pts('drivechase', ${s}) p`)).p === p, `écurie : ${s} points de poursuite = ${p}`);
+  { const go = async (score, age, err = null) => { const g = await as('EcA', 'game_start', { game: 'drivechase' }); await run(`update game_sessions set started_at = now() - interval '${age}' where id = '${g.token}'`); return as('EcA', 'drive_mode_submit', { mode: 'drivechase', score, token: g.token }, err); };
+    const r = await go(7500, '100 seconds'); ok(r && r.ecurie && r.ecurie.pts === 50 && r.reward > 0, 'poursuite : points d’écurie et Pomels');
+    const bad = await go(20000, '10 seconds').catch((e) => ({ error: e.message })); ok(!bad?.ecurie, 'poursuite : 20 000 points en 10 s refusés');
+    await as('Adr', 'admin_score_reset', { user: ids.EcA, game: 'drivedrift' }); ok((await q1(`select count(*)::int n from ecurie_runs where user_id = '${ids.EcA}' and mode = 'drivechase'`)).n === 1, 'triche : effacer le drift garde la poursuite'); await as('Adr', 'admin_score_reset', { user: ids.EcA, game: 'drivechase' }); }
   await drift('EcA', 20000); await as('Adr', 'admin_score_reset', { user: ids.EcA, game: 'drivedrift' }); ok((await q1(`select count(*)::int n from ecurie_runs where user_id = '${ids.EcA}'`)).n === 0, 'triche : points d’écurie effacés avec les scores');
   ok((await q1("select count(*)::int n from information_schema.role_table_grants where table_name in ('ecurie_runs', 'ecurie_champions') and grantee in ('anon', 'authenticated')")).n === 0, 'écuries : tables fermées au navigateur');
 }

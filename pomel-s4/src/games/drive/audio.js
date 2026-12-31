@@ -222,6 +222,26 @@ export function createDriveAudio() {
       const m = noise(), mg = gain(0); m.connect(filt('bandpass', 2400, 3)).connect(mg).connect(bus.fx); // tôle
       mg.gain.setValueAtTime(0.25 * k, t); mg.gain.exponentialRampToValueAtTime(0.001, t + 0.12); m.stop(t + 0.15);
     },
+    // pluie (0 à 1), tonnerre, carillon du haut-parleur, klaxon des voitures de service
+    rain(k) {
+      if (!ac || !out) return;
+      if (!this.rn) { if (!k) return; this.rn = gain(0); noise().connect(filt('bandpass', 2600, 0.5)).connect(this.rn).connect(bus.road); }
+      this.rn.gain.setTargetAtTime(k * 0.13, ac.currentTime, 0.4);
+    },
+    thunder(wait = 1) {
+      if (!ac || !out) return;
+      const t = ac.currentTime + wait, s = noise(), g = gain(0), f = filt('lowpass', 420, 0.6);
+      s.connect(f).connect(g).connect(bus.fx); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1.1, t + 0.07); g.gain.exponentialRampToValueAtTime(0.35, t + 0.5); g.gain.exponentialRampToValueAtTime(0.001, t + 3.2);
+      f.frequency.setValueAtTime(700, t); f.frequency.exponentialRampToValueAtTime(70, t + 2.8); s.stop(t + 3.4);
+    },
+    chime() {
+      if (!ac || !out) return;
+      [[523, 0], [784, 0.2], [659, 0.4]].forEach(([f, d]) => { const t = ac.currentTime + d, o = ac.createOscillator(), g = gain(0); o.type = 'triangle'; o.frequency.value = f; o.connect(filt('bandpass', 900, 0.7)).connect(g).connect(bus.fx); g.gain.setValueAtTime(0.32, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5); o.start(t); o.stop(t + 0.55); });
+    },
+    horn(v = 1) {
+      if (!ac || !out) return;
+      for (const f of [392, 494]) { const t = ac.currentTime, o = ac.createOscillator(), g = gain(0); o.type = 'sawtooth'; o.frequency.value = f; o.connect(filt('lowpass', 1500, 0.8)).connect(g).connect(bus.fx); g.gain.setValueAtTime(0.09 * v, t); g.gain.setValueAtTime(0.09 * v, t + 0.22); g.gain.exponentialRampToValueAtTime(0.001, t + 0.32); o.start(t); o.stop(t + 0.35); }
+    },
     // bips du compte à rebours (direct, hors compresseur)
     beep(f, d) {
       if (!ac) return;

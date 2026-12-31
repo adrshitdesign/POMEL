@@ -31,6 +31,11 @@ const MOTIFS = {
   eclair: { side: (g, w, h, c) => poly(g, [[0.02, 0.56], [0.4, 0.5], [0.36, 0.64], [0.7, 0.52], [0.66, 0.66], [0.99, 0.5], [0.6, 0.86], [0.63, 0.73], [0.29, 0.86], [0.33, 0.7]].map(([x, y]) => [x * w, y * h]), c), top: (g, w, h, c) => poly(g, [[0.62, 0.02], [0.32, 0.17], [0.5, 0.17], [0.36, 0.31], [0.74, 0.13], [0.55, 0.13]].map(([x, y]) => [x * w, y * h]), c) },
   flammes: { side: (g, w, h, c) => flames(g, w, h * 0.44, h * 0.46, c), top: (g, w, h, c) => { g.save(); g.translate(0, 0); g.transform(0, 1, 1, 0, 0, 0); flames(g, h * 0.5, 0, w, c); g.restore(); } },
   tranches: { side: (g, w, h, c) => { for (const [x, y, r] of [[0.1, 0.62, 0.13], [0.27, 0.8, 0.09], [0.62, 0.62, 0.11], [0.76, 0.78, 0.1], [0.9, 0.56, 0.15]]) slice(g, w * x, h * y, h * r, c); }, top: (g, w, h, c) => { for (const [x, y, r] of [[0.3, 0.09, 0.13], [0.68, 0.18, 0.17], [0.32, 0.46, 0.15], [0.7, 0.56, 0.12], [0.45, 0.93, 0.16]]) slice(g, w * x, h * y, w * r, c); } },
+  // voiture de service de la Brigade des Contrôleurs : bas jade, filet orange, damier
+  service: {
+    side: (g, w, h) => { g.fillStyle = '#1f8a63'; g.fillRect(0, h * 0.66, w, h * 0.34); g.fillStyle = '#ff7a22'; g.fillRect(0, h * 0.62, w, h * 0.045); checks(g, 0, h * 0.86, 30, 1, h * 0.075, '#f4f1e4'); },
+    top: (g, w, h) => { g.fillStyle = '#1f8a63'; g.fillRect(0, 0, w, h * 0.07); g.fillStyle = '#ff7a22'; g.fillRect(0, h * 0.07, w, h * 0.012); g.fillStyle = '#1f8a63'; g.fillRect(0, h * 0.93, w, h * 0.07); },
+  },
   // couleurs d'écurie : bas de caisse c1 bordé de c2, capot et coffre habillés selon le style
   equipe: {
     side: (g, w, h, c, t) => { poly(g, [[0, h * 0.62], [w * 0.56, h * 0.62], [w * 0.86, 0], [w, 0], [w, h], [0, h]], t.c1); poly(g, [[0, h * 0.57], [w * 0.54, h * 0.57], [w * 0.815, 0], [w * 0.86, 0], [w * 0.565, h * 0.63], [0, h * 0.63]], t.c2);
@@ -131,9 +136,9 @@ export function createLivery(car) {
   return {
     get motif() { return sig; },
     async set(o = {}, power = 1) {
-      const { motif = null, c2 = ACCENTS[0], num = null, team = null, jantes = null, neon: nc = null } = o;
-      const s = JSON.stringify([motif, c2, num, team && [team.name, team.livery, team.equip?.badge], jantes, nc, power]); if (s === sig) return; sig = s;
-      const on = !!(motif || team || num != null);
+      const { motif = null, c2 = ACCENTS[0], num = null, team = null, jantes = null, neon: nc = null, service = false } = o;
+      const s = JSON.stringify([motif, c2, num, team && [team.name, team.livery, team.equip?.badge], jantes, nc, power, service]); if (s === sig) return; sig = s;
+      const on = !!(motif || team || num != null || service);
       if (nc) { neon ||= glow(); neon.visible = true; neon.material.color.set(nc).multiplyScalar(1.6 * power); } else if (neon) neon.visible = false;
       if (!on && !jantes && !top) return; // voiture d'origine : rien à préparer
       if (!top) setup();
@@ -142,9 +147,15 @@ export function createLivery(car) {
       const tc = team ? teamColors(team) : null, h = SH / 2;
       top.g.clearRect(0, 0, TW, TH); side.g.clearRect(0, 0, SW, SH);
       const both = (fn) => { side.g.save(); side.g.beginPath(); side.g.rect(0, 0, SW, h); side.g.clip(); fn(side.g); side.g.restore(); side.g.save(); side.g.beginPath(); side.g.rect(0, h, SW, h); side.g.clip(); side.g.translate(SW, h); side.g.scale(-1, 1); fn(side.g); side.g.restore(); };
-      for (const id of [team && 'equipe', motif]) { const M = id && MOTIFS[id]; if (!M) continue; both((g) => M.side?.(g, SW, h, c2, tc)); M.top?.(top.g, TW, TH, c2, tc); }
+      for (const id of [service && 'service', team && 'equipe', motif]) { const M = id && MOTIFS[id]; if (!M) continue; both((g) => M.side?.(g, SW, h, c2, tc)); M.top?.(top.g, TW, TH, c2, tc); }
       if (em) { side.g.drawImage(em, SW * 0.85, h * 0.45, 74, 74); side.g.drawImage(em, SW * 0.15 - 74, h * 1.45, 74, 74); const x = TW / 2 - 62; top.g.drawImage(em, x, TH * (num != null ? 0.86 : 0.1), 124, 124); }
       if (num != null) { plate(side.g, SW * 0.47, h * 0.64, h * 0.17, num); plate(side.g, SW * 0.53, h * 1.64, h * 0.17, num); plate(top.g, TW / 2, TH * 0.15, TW * 0.15, num); }
+      if (service) {
+        const word = (g, x, y, s, t) => { g.fillStyle = '#12382b'; g.font = `800 ${s}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y); };
+        word(side.g, SW * 0.47, h * 0.54, h * 0.15, 'CONTRÔLE'); word(side.g, SW * 0.53, h * 1.54, h * 0.15, 'CONTRÔLE');
+        for (const y of [h * 0.76, h * 1.76]) { side.g.fillStyle = '#f4f1e4'; side.g.font = `700 ${h * 0.075}px system-ui, sans-serif`; side.g.textAlign = 'center'; side.g.fillText('BRIGADE DES CONTRÔLEURS', SW / 2, y); }
+        word(top.g, TW / 2, TH * 0.17, 74, 'CONTRÔLE');
+      }
       top.t.needsUpdate = side.t.needsUpdate = true; U.lvOn.value = on ? 1 : 0;
     },
   };

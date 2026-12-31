@@ -27,9 +27,10 @@ const ENGINES = {
   g2048: () => import('../games/g2048.js'),
   drive: () => import('../games/drive/engine.js'),
   drivedefi: () => import('../games/drive/engine.js'),
+  drivechase: () => import('../games/drive/engine.js'),
   drivedrift: () => import('../games/drive/engine.js'),
 };
-const DRIVE = ['drive', 'drivedefi', 'drivedrift']; // pages de Pomel Drive, reliées par des onglets (games/drive/modes.js)
+const DRIVE = ['drive', 'drivedefi', 'drivedrift', 'drivechase']; // pages de Pomel Drive, reliées par des onglets (games/drive/modes.js)
 
 export default {
   async mount(el, { game, mode = null, arg = null }) {
