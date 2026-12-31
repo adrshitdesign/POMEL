@@ -30,11 +30,11 @@ export default {
     const mineHtml = (g) => {
       const chief = g.owner_id === store.me.id;
       return `<section class="card pad-lg pcard ${groupBannerClass(g)}" style="gap:20px">
-        <div class="row-between"><div class="row"><span class="icon-tile" style="width:64px;height:64px">${groupEmblem(g)}</span><div class="stack" style="--gap:4px"><span class="label">Ton groupe${chief ? ' · tu es chef' : ''}</span><h2 class="h2 ${groupNameClass(g)}" style="font-weight:800">${esc(g.name)}</h2></div></div>
+        <div class="row-between"><div class="row"><span class="icon-tile" style="width:64px;height:64px">${groupEmblem(g)}</span><div class="stack" style="--gap:4px"><span class="label">Ton groupe${chief ? ' · tu es chef' : ''}</span><div class="row" style="gap:8px"><h2 class="h2 ${groupNameClass(g)}" style="font-weight:800;min-width:0;overflow-wrap:anywhere">${esc(g.name)}</h2>${chief ? `<button class="btn btn-ghost btn-sm" data-rename="${esc(g.name)}" aria-label="Renommer le groupe" title="Renommer le groupe" style="flex:none">${icon('edit')}</button>` : ''}</div></div></div>
         <div class="kpis" style="min-width:300px"><div class="kpi"><span class="label">Score semaine</span><span class="v">${nf(g.week_score)}</span></div><div class="kpi"><span class="label">Cagnotte</span><span class="v">${nf(g.cagnotte)}</span></div></div></div>
         ${goalHtml(g)}
         <ul class="list">${g.members.map((m) => `<li>${avatarHtml(m, 'sm')}<span class="li-main">${nameHtml(m)}</span><span class="tnum small">${m.week_pts || 0} pt${m.week_pts > 1 ? 's' : ''}</span>${m.id === g.owner_id ? '<span class="tag zest">Chef</span>' : chief ? `<button class="btn btn-quiet btn-sm" data-kick="${m.id}">Exclure</button>` : ''}</li>`).join('')}</ul>
-        <div class="row"><button class="btn btn-primary" data-donate>${icon('coin')}Donner à la cagnotte</button>${chief ? `<button class="btn btn-ghost" data-shop>${icon('bag')}Boutique du groupe</button><button class="btn btn-ghost" data-rename="${esc(g.name)}">${icon('edit')}Renommer</button>` : ''}<button class="btn btn-danger" data-leave>Quitter le groupe</button></div>
+        <div class="row"><button class="btn btn-primary" data-donate>${icon('coin')}Donner à la cagnotte</button>${chief ? `<button class="btn btn-ghost" data-shop>${icon('bag')}Boutique du groupe</button><button class="btn btn-ghost" data-rename="${esc(g.name)}">${icon('edit')}Renommer le groupe</button>` : ''}<button class="btn btn-danger" data-leave>Quitter le groupe</button></div>
       </section>`;
     };
     el.addEventListener('click', async (e) => {

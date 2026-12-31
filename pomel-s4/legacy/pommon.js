@@ -9023,7 +9023,7 @@ function pmRenderSwitchChoices(isForced) {
     const isActive = i === bs.currentTeamIdx;
     const isKo = f.ko;
     const disabled = isActive || isKo ? 'disabled' : '';
-    const hpPct = Math.max(0, Math.min(100, (f.hp / f.hpMax) * 100));
+    const hpPct = Math.max(0, Math.min(100, (f.hp / f.maxHp) * 100));
     const hpColor = hpPct > 50 ? 'var(--green)' : hpPct > 20 ? 'var(--yellow)' : 'var(--red)';
     const stateLabel = isKo ? ' <span style="color:var(--red); font-weight:700;">K.O.</span>' : isActive ? ' <span style="color:var(--blue); font-weight:700;">(actif)</span>' : '';
     html += `
@@ -9031,7 +9031,7 @@ function pmRenderSwitchChoices(isForced) {
         <canvas width="48" height="48" class="pm-sprite" id="pm-sw-${i}" style="image-rendering:pixelated;"></canvas>
         <div style="font-weight:700; font-size:.88rem;">${f.name}${stateLabel}</div>
         <span class="pm-type-badge" style="background:${PM_TYPE_COLOR[f.type]}; font-size:.7rem;">${PM_TYPE_EMOJI[f.type]} ${PM_TYPE_LABEL[f.type]}</span>
-        <div style="font-size:.72rem; color:var(--muted); font-family:'Space Mono',monospace;">Niv ${f.level} · PV ${f.hp}/${f.hpMax}</div>
+        <div style="font-size:.72rem; color:var(--muted); font-family:'Space Mono',monospace;">Niv ${f.level} · PV ${f.hp}/${f.maxHp}</div>
         <div style="width:100%; height:5px; background:var(--surface2); border-radius:3px; overflow:hidden;">
           <div style="height:100%; width:${hpPct}%; background:${hpColor}; transition:width .3s;"></div>
         </div>
@@ -10335,7 +10335,7 @@ function pvpAttachListener(battleId, onUpdate) {
 
 let _pvpInitInProgress = false;
 
-async function pvpInitChallenge(opponentCode, friendly) {
+async function pvpInitChallenge(opponentCode, friendly, live) { // live : défi accepté sur la carte, les deux joueurs sont là
   if (_pvpInitInProgress) return;
   _pvpInitInProgress = true;
   try {
@@ -10413,6 +10413,7 @@ async function pvpInitChallenge(opponentCode, friendly) {
     const now = Date.now();
     const battle = {
       id: battleId,
+      v: 2, step: 1, phase: 'choose', replace: [], live: !!live && !vsBot, // déroulement : pommon-duel.js
       status: 'active',
       createdAt: new Date(now).toISOString(),
       lastUpdate: new Date(now).toISOString(),
@@ -10445,14 +10446,11 @@ async function pvpInitChallenge(opponentCode, friendly) {
       pendingAction: null,
       pendingActionBy: '',
       log: [
-        myProfile.displayName + ' défie ' + oppProfile.displayName + ' !',
-        'Tour 1 — démarrage'
+        myProfile.displayName + ' défie ' + oppProfile.displayName + ' !'
       ],
       winner: '',
       endReason: ''
     };
-    battle.currentPlayer = 'p1';
-    battle.log.push(battle.p1.displayName + ' joue en premier (rappel : la vitesse de chacun n\'est révélée qu\'en cours de combat).');
 
     // ─── Talents à l'entrée initiale (Intimidation, Vitesse Plus) ───
     // On désérialise les 2 actifs initiaux, applique les talents, re-sérialise.

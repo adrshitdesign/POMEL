@@ -66,7 +66,7 @@
   }
   async function launch(id) {
     window.PM_LOCK = now(); // plus de rencontre sauvage pendant la création
-    try { _pmPvpFriendly = true; await pvpInitChallenge(id, true); } finally { window.PM_LOCK = 0; }
+    try { _pmPvpFriendly = true; await pvpInitChallenge(id, true, true); } finally { window.PM_LOCK = 0; }
     if (_pmView !== 'pvpBattle') to(id, { duel: 'late' });
   }
   async function accept() {

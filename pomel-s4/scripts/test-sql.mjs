@@ -314,6 +314,12 @@ await as('Zeste', 'kv_set', { key: 'pommon_league_lb/' + ids.Zeste, value: { sco
 await as('Adr', 'kv_tree', { path: 'pommon_league_lb' }).then((r) => ok(r && Object.keys(r).length === 2, 'arbre clé/valeur'));
 await as('Adr', 'kv_set', { key: 'pokepom_battles/x/state', value: { turn: 1 } });
 await as('Adr', 'kv_tree', { path: 'pokepom_battles' }).then((r) => ok(r?.x?.state?.turn === 1, 'arbre imbriqué'));
+// Combat entre joueurs (pommon-duel.js) : chacun écrit son choix dans sa propre entrée, puis celui qui finit le combat efface les deux
+await as('Adr', 'kv_set', { key: 'pokepom_battles_actions/b_a1_x/p1', value: { step: 1, type: 'move', moveIdx: 0 } });
+await as('Zeste', 'kv_set', { key: 'pokepom_battles_actions/b_a1_x/p2', value: { step: 1, type: 'switch', toIdx: 1 } });
+await as('Adr', 'kv_tree', { path: 'pokepom_battles_actions/b_a1_x' }).then((r) => ok(r?.p1?.type === 'move' && r?.p2?.toIdx === 1, 'les deux choix du tour'));
+await as('Zeste', 'kv_set', { key: 'pokepom_battles_actions/b_a1_x', value: null });
+await as('Adr', 'kv_tree', { path: 'pokepom_battles_actions/b_a1_x' }).then((r) => ok(r == null, 'choix effacés à la fin du combat'));
 await as('Adr', 'pokepom_reward', { amount: 9000, label: 'Ligue' }).then((r) => ok(r?.reward === 5000, 'plafond pokepom'));
 await as('Adr', 'pokepom_spend', { amount: 10, label: 'Dojo' }).then((r) => ok(r?.balance > 0, 'dépense pokepom'));
 // Carrière
