@@ -1,4 +1,4 @@
-import { C, ctx2d, rr, loop, particles, swipe, padBtn, PAD_DOWN } from './common.js';
+import { C, ctx2d, rr, loop, particles, swipe, padBtn, PAD_DOWN, pauseScreen } from './common.js';
 import { icon } from '../lib/icons.js';
 
 const COLS = 10, ROWS = 20, S = 24, BW = COLS * S, W = BW + 130, H = ROWS * S;
@@ -92,7 +92,7 @@ export default {
         c.fillStyle = C.muted; c.font = '500 10px "IBM Plex Mono", monospace'; c.fillText(l, BW + 16, 140 + i * 58);
         c.fillStyle = C.text; c.font = '800 24px "Bricolage Grotesque", sans-serif'; c.fillText(String(v), BW + 16, 166 + i * 58);
       });
-      if (paused) { c.fillStyle = 'rgba(10,18,14,.7)'; c.fillRect(0, 0, W, H); c.fillStyle = C.text; c.textAlign = 'center'; c.font = '600 18px "IBM Plex Mono", monospace'; c.fillText('PAUSE', BW / 2, H / 2); c.textAlign = 'left'; }
+      if (paused) pauseScreen(c, W, H, BW / 2);
     };
     const L = loop(step, draw);
     const act = (k) => {
@@ -108,8 +108,8 @@ export default {
     return {
       idle() { reset(); },
       start() { reset(); paused = false; fx.clear(); L.running = true; },
-      key(e, down) { if (down) act(e.key.length === 1 && e.key !== ' ' ? e.key.toLowerCase() : e.key); },
-      pause() { paused = true; }, togglePause() { paused = !paused; },
+      key(e, down) { if (down && !(e.repeat && e.key === ' ')) act(e.key.length === 1 && e.key !== ' ' ? e.key.toLowerCase() : e.key); },
+      pause() { paused = true; }, togglePause() { return (paused = !paused); },
       dispose() { L.stop(); off(); },
     };
   },

@@ -41,11 +41,21 @@ export function slice(c, x, y, r, rot = 0, segs = 9) {
   c.restore();
 }
 
+// Écran de pause, avec la façon de repartir (toucher l'image, P ou Espace : géré par pages/game.js)
+export function pauseScreen(c, w, h, cx = w / 2) {
+  c.fillStyle = 'rgba(10,18,14,.7)'; c.fillRect(0, 0, w, h);
+  c.fillStyle = C.text; c.textAlign = 'center'; c.font = '600 18px "IBM Plex Mono", monospace'; c.fillText('PAUSE', cx, h / 2);
+  c.fillStyle = C.zest; c.font = '500 11px "IBM Plex Mono", monospace';
+  c.fillText(matchMedia('(pointer: coarse)').matches ? 'TOUCHE POUR REPRENDRE' : 'ESPACE POUR REPRENDRE', cx, h / 2 + 24); c.textAlign = 'left';
+}
+// Le doigt ou la souris reste suivi même en sortant de l'élément (sinon le relâchement se perd)
+export const hold = (el, e) => { try { el.setPointerCapture(e.pointerId); } catch {} };
+
 // Glisser (swipe) sur un élément → callback(direction)
 // live : la direction part dès que le doigt a assez glissé, sans attendre qu'il se lève (et on peut enchaîner)
 export function swipe(el, cb, { tap, live = false } = {}) {
   let s = null;
-  const down = (e) => { s = { x: e.clientX, y: e.clientY, t: Date.now(), moved: false }; };
+  const down = (e) => { hold(el, e); s = { x: e.clientX, y: e.clientY, t: Date.now(), moved: false }; };
   const move = (e) => {
     if (!live || !s) return;
     const dx = e.clientX - s.x, dy = e.clientY - s.y;
@@ -61,10 +71,12 @@ export function swipe(el, cb, { tap, live = false } = {}) {
     cb(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'ArrowRight' : 'ArrowLeft') : (dy > 0 ? 'ArrowDown' : 'ArrowUp'));
     s = null;
   };
+  const cancel = () => { s = null; };
+  el.addEventListener('pointercancel', cancel);
   el.addEventListener('pointerdown', down);
   el.addEventListener('pointerup', up);
   el.addEventListener('pointermove', move);
-  return () => { el.removeEventListener('pointerdown', down); el.removeEventListener('pointerup', up); el.removeEventListener('pointermove', move); };
+  return () => { el.removeEventListener('pointercancel', cancel); el.removeEventListener('pointerdown', down); el.removeEventListener('pointerup', up); el.removeEventListener('pointermove', move); };
 }
 
 // Boucle à pas fixe

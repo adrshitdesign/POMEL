@@ -950,7 +950,7 @@ const ENGINE = {
         if (k === 'KeyN' && !e.repeat) radio.next();
         audioStart();
       },
-      pause() { if (resumeT) { clearTimeout(resumeT); resumeT = 0; demo.by = 0; flash('PAUSE · P POUR REPRENDRE', 9999); } if (!paused) { paused = true; flash('PAUSE · P POUR REPRENDRE', 9999); } }, togglePause() { if (demo.by) { resume(); return false; } paused = !paused; flash(paused ? 'PAUSE' : '', paused ? 9999 : 0.01); },
+      pause() { const txt = matchMedia('(pointer: coarse)').matches ? 'PAUSE · TOUCHE POUR REPRENDRE' : 'PAUSE · P POUR REPRENDRE'; if (resumeT) { clearTimeout(resumeT); resumeT = 0; demo.by = 0; flash(txt, 9999); } if (!paused) { paused = true; flash(txt, 9999); } return !demo.by; }, togglePause() { if (demo.by) { resume(); return false; } paused = !paused; flash(paused ? 'PAUSE' : '', paused ? 9999 : 0.01); return paused; },
       dispose() {
         disposed = true; cancelAnimationFrame(raf); ro.disconnect(); ro2.disconnect(); hud.remove();
         clearTimeout(resumeT); clearTimeout(demo.bipT); demo.by = 0; mixer.dispose(); sound.close(); radio.close(); clearTimeout(nowT);

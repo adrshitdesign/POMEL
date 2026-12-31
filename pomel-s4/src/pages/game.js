@@ -16,6 +16,7 @@ import { GAMES, gameReward, WEEKLY_PRIZES, scoreText } from '../data/catalog.js'
 import { isPrelaunch, msToLaunch, gameClosed } from '../lib/features.js';
 import { earnStatus, meterHtml } from '../lib/earn.js';
 import { CARS } from '../games/drive/cars.js';
+import { hold } from '../games/common.js';
 import { mountPicker, medalDot, medalOfScore } from '../games/drive/circuits.js';
 
 const ENGINES = {
@@ -183,7 +184,7 @@ export default {
       toggleFs: () => { autoFs = false; setFs(!stage.classList.contains('fs')); }, // bouton plein écran dans l'image du jeu
       score: (n) => { if (tr && !G.timeBase && tr.pts.length < 400) tr.pts.push(Math.round((now() - tr.t0) / 100) / 10); $('[data-score]').textContent = G.timeBase ? fmt(n) : nf(n); chase(n); $('[data-earn]').textContent = '+' + nf(Math.floor(gameReward(game, n) / (msToLaunch() > 0 ? 2 : 1))); }, // avant l'ouverture : gains / 2 (comme le serveur)
       over: async (score) => {
-        running = false; playing(false); chaseEnd();
+        running = false; held = false; endedAt = now(); playing(false); chaseEnd();
         overlay.classList.remove('hidden');
         $('[data-ot]').innerHTML = E.overTitle ? E.overTitle(score) : (G.timeBase ? `<b>${fmt(score)}</b>` : `<b>${nf(score)}</b> ${esc(G.unit)}`);
         $('[data-overlay] [data-how]')?.classList.add('hidden'); hideEnd(); overlay.classList.add('ended');
@@ -198,7 +199,7 @@ export default {
         const r = await (eng.submit ? eng.submit(act, { score, token: tk, trace }) : act('score_submit', { game, score, token: tk, trace, ...(moves ? { moves } : {}) })).catch(() => null);
         // une nouvelle partie a déjà commencé : on ne touche pas à son écran, juste le gain et les classements
         if (r && !r.error) eng.afterScore?.(r, score);
-        if (cur !== run) { if (r?.reward) toastGain(r.reward, G.name); else if (r?.error) toast(esc(r.error), { ico: 'info' }); loadLb(); loadMeter(true); return; }
+        if (cur !== run || gone) { if (r?.reward) toastGain(r.reward, G.name); else if (r?.error) toast(esc(r.error), { ico: 'info' }); if (!gone) { loadLb(); loadMeter(true); } return; }
         if (!r) { say('Score non enregistré.'); return; }
         if (r.error) { say(r.error); if (r.cheat || r.frozen) toast(esc(r.error), { ico: 'lock' }); return; }
         // Le gain s'affiche dans l'écran de fin : plus de message par-dessus « Rejouer »
@@ -209,6 +210,8 @@ export default {
         loadLb(); loadMeter(true); afterGame();
       },
     });
+    let held = false, gone = false, endedAt = 0; // en pause (touche P ou appli quittée) ; page quittée ; heure de fin de partie
+    const togglePause = () => { const p = eng.togglePause?.(); held = typeof p === 'boolean' ? p : !held; tracePause(held); };
     let cur = null; // partie en cours : { tokenP } (jeton du serveur, demandé au lancement, 3 essais si le réseau hoquette)
     const askToken = async () => {
       for (let k = 0; k < 3; k++) {
@@ -219,12 +222,12 @@ export default {
       if (gameClosed(game)) { say(`${G.name} est fermé temporairement. Il revient bientôt !`); return; }
       // la partie est datée côté serveur : un score doit coller à sa durée
       traceStart();
-      const go = (seed) => { overlay.classList.add('hidden'); running = true; $('[data-score]').textContent = G.timeBase ? fmt(G.timeBase) : '0'; $('[data-earn]').textContent = '+0'; chaseStart(); eng.start({ seed }); canvas.focus?.({ preventScroll: true }); playing(true); traceStart(); };
+      const go = (seed) => { held = false; overlay.classList.add('hidden'); running = true; $('[data-score]').textContent = G.timeBase ? fmt(G.timeBase) : '0'; $('[data-earn]').textContent = '+0'; chaseStart(); eng.start({ seed }); canvas.focus?.({ preventScroll: true }); playing(true); traceStart(); };
       if (E.seeded) {
         // Serpent : le serveur donne la graine (place des fruits) avant le départ, puis rejoue la partie à l'arrivée
         say('Lancement…');
         const run = cur = { tokenP: null };
-        run.tokenP = askToken().then((r) => { if (cur === run) go(r.seed); return r.token; })
+        run.tokenP = askToken().then((r) => { if (cur === run && !gone) go(r.seed); return r.token; })
           .catch((e) => { say(e?.message || 'Impossible de lancer la partie. Réessaie.'); return null; });
         return;
       }
@@ -298,22 +301,33 @@ export default {
       $('[data-start]').disabled = true;
     }
     const onKey = (e) => {
-      if (!running && (e.key === 'Enter' || e.key === ' ') && !overlay.classList.contains('hidden') && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); start(); return; }
+      // Lancer au clavier : seulement un nouvel appui (relâcher la touche tenue au moment de perdre relançait la partie avant
+      // d'avoir vu son score), et jamais pendant qu'on écrit, qu'une fenêtre est ouverte ou qu'un autre lien est choisi
+      if (!running && (e.key === 'Enter' || e.key === ' ') && !overlay.classList.contains('hidden')) {
+        const a = document.activeElement, busy = document.querySelector('[aria-modal="true"]') || a?.matches?.('button, input, select, textarea, summary, [contenteditable]') || (a?.tagName === 'A' && a.hash !== location.hash);
+        if (busy) return;
+        e.preventDefault();
+        if (e.type === 'keydown' && !e.repeat && now() - endedAt > 500) start();
+        return;
+      }
       if (!running && e.key === 'Escape' && stage.classList.contains('fs') && e.type === 'keydown') { setFs(false); return; }
       if (!running) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
       // pause : seulement à l'appui (sinon le relâchement la remettait aussitôt, et la partie avançait image par image)
-      if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { if (e.type === 'keydown' && !e.repeat) { const p = eng.togglePause?.(); tracePause(typeof p === 'boolean' ? p : !tr?.pausedAt); } return; }
+      if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') { if (e.type === 'keydown' && !e.repeat && eng.togglePause) togglePause(); return; }
+      if (held && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (e.type === 'keydown' && !e.repeat) togglePause(); return; }
       if (tr && e.type === 'keydown' && !e.repeat) tr.keys++;
       eng.key?.(e, e.type === 'keydown');
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKey);
-    $('[data-dpad]')?.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-k]'); if (b && running) { e.preventDefault(); if (tr) tr.taps++; eng.key?.({ key: b.dataset.k, preventDefault() {} }, true); } });
-    $('[data-dpad]')?.addEventListener('pointerup', (e) => { const b = e.target.closest('[data-k]'); if (b && running) eng.key?.({ key: b.dataset.k, preventDefault() {} }, false); });
+    // En pause (retour dans l'appli après une notification ou un appel) : toucher le jeu ou ses touches fait repartir la partie
+    stage.addEventListener('pointerdown', (e) => { if (!held || !running || e.target.closest('.game-hud')) return; e.preventDefault(); e.stopPropagation(); togglePause(); }, true);
+    $('[data-dpad]')?.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-k]'); if (b && running) { e.preventDefault(); hold(b, e); if (tr) tr.taps++; eng.key?.({ key: b.dataset.k, preventDefault() {} }, true); } });
+    ['pointerup', 'pointercancel'].forEach((ev) => $('[data-dpad]')?.addEventListener(ev, (e) => { const b = e.target.closest('[data-k]'); if (b && running) eng.key?.({ key: b.dataset.k, preventDefault() {} }, false); }));
     el.querySelectorAll('[data-period]').forEach((b) => b.addEventListener('click', () => { lbPeriod = b.dataset.period; el.querySelectorAll('[data-period]').forEach((x) => x.classList.toggle('on', x === b)); loadLb(); }));
     const vis = () => {
-      if (document.hidden && running) { eng.pause?.(); tracePause(true); }
+      if (document.hidden && running && eng.pause) { held = eng.pause() !== false; tracePause(true); } // false : réglages du son ouverts, ils gèrent leur propre pause
       if (!tr) return;
       if (document.hidden) { tr.hides++; tr.hiddenAt = now(); } else if (tr.hiddenAt) { tr.hiddenMs += now() - tr.hiddenAt; tr.hiddenAt = 0; }
     };
@@ -327,6 +341,6 @@ export default {
       onClose: (toRace) => { if (!toRace) { overlay.classList.remove('hidden'); $('[data-garage-open]')?.focus({ preventScroll: true }); } },
     }) : null;
     $('[data-garage-open]')?.addEventListener('click', () => { overlay.classList.add('hidden'); garage?.open(); });
-    return () => { playing(false); LAND.removeEventListener('change', onLand); setFs(false); document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange); garage?.dispose(); window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); document.removeEventListener('visibilitychange', vis); eng.dispose(); };
+    return () => { gone = true; playing(false); LAND.removeEventListener('change', onLand); setFs(false); document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange); garage?.dispose(); window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); document.removeEventListener('visibilitychange', vis); eng.dispose(); };
   },
 };
