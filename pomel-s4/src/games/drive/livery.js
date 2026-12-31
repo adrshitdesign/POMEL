@@ -149,7 +149,7 @@ export function createLivery(car) {
       const both = (fn) => { side.g.save(); side.g.beginPath(); side.g.rect(0, 0, SW, h); side.g.clip(); fn(side.g); side.g.restore(); side.g.save(); side.g.beginPath(); side.g.rect(0, h, SW, h); side.g.clip(); side.g.translate(SW, h); side.g.scale(-1, 1); fn(side.g); side.g.restore(); };
       for (const id of [service && 'service', team && 'equipe', motif]) { const M = id && MOTIFS[id]; if (!M) continue; both((g) => M.side?.(g, SW, h, c2, tc)); M.top?.(top.g, TW, TH, c2, tc); }
       if (em) { side.g.drawImage(em, SW * 0.85, h * 0.45, 74, 74); side.g.drawImage(em, SW * 0.15 - 74, h * 1.45, 74, 74); const x = TW / 2 - 62; top.g.drawImage(em, x, TH * (num != null ? 0.86 : 0.1), 124, 124); }
-      if (num != null) { plate(side.g, SW * 0.47, h * 0.64, h * 0.17, num); plate(side.g, SW * 0.53, h * 1.64, h * 0.17, num); plate(top.g, TW / 2, TH * 0.15, TW * 0.15, num); }
+      if (num != null) { const [ny, nr, nt] = car.num || [0.64, 0.17, 0.15]; plate(side.g, SW * 0.47, h * ny, h * nr, num); plate(side.g, SW * 0.53, h * (1 + ny), h * nr, num); plate(top.g, TW / 2, TH * nt, TW * 0.15, num); } // num (cars.js) : hauteur et taille sur les portes, place sur le capot
       if (service) {
         const word = (g, x, y, s, t) => { g.fillStyle = '#12382b'; g.font = `800 ${s}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y); };
         word(side.g, SW * 0.47, h * 0.54, h * 0.15, 'CONTRÔLE'); word(side.g, SW * 0.53, h * 1.54, h * 0.15, 'CONTRÔLE');

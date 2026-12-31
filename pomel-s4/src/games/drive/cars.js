@@ -29,7 +29,8 @@ export const CARS = [
     credit: { title: 'Toyota Celsior UCF10 SS Mach', author: 'Nieve5677', url: 'https://sketchfab.com/3d-models/toyota-celsior-ucf10-ss-mach-inital-d-wangan-b456a5df085a4dfc8486bf89ad03e71f' } },
   // Voiture de championne : pas à vendre. Prêtée une semaine aux pilotes de l'écurie qui gagne (serveur : drive_champion).
   // Aussi bonne que la meilleure du garage, pas plus : c'est un trophée, pas un avantage.
-  { id: 'championne', prize: true, file: 'celsior.glb', name: 'La Championne', length: 4.55, gold: '#C9A227', paint: /body_n_matte_unblend(_0)?$/i, noPaint: /^man_|glass|numberplate/i,
+  { id: 'championne', prize: true, file: 'championne.glb', name: 'La Championne', length: 4.55, gold: '#C9A227', paint: /^peinture$/i, num: [0.5, 0.13, 0.12],
+    pov: { eye: [0, 1.075, 0.06], wheel: { at: [0, 0.675, 0.722], r: 0.185, tilt: 0.35 }, cap: [0.03, 0.02], screen: { at: [0, 0.79, 1.0], w: 0.3, h: 0.1, tilt: 0.25 } }, // un seul siège conducteur, au centre
     rank: 'S', top: 68.5, accel: 5.9, grip: 1.1, steer: 1.05, hand: 1.05, text: 'Elle ne s’achète pas. L’écurie qui gagne la semaine la garde jusqu’au lundi suivant.',
     credit: { title: 'Car Concept', author: 'Eric Chadwick, Darmstadt Graphics Group (d’après Unity Fan)', url: 'https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept' } },
 ];

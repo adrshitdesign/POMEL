@@ -17,7 +17,7 @@ export function profile(track) {
   const line = k.map((_, i) => { let m = 0; for (let q = -14; q <= 14; q++) m += k[(i + q + N) % N] / 29; return clamp(-m * 190, -3.6, 3.6); }); // la corde
   return { N, ds, vc, k, line };
 }
-const accel = (v) => Math.max(0.4, 5.2 * (1 - v / 60)); // reprise d'une voiture du jeu
+const accel = (v) => Math.max(0.4, 4.3 * (1 - v / 60)); // reprise d'une voiture du jeu
 // Temps mis pour finir avec l'allure f : sert à régler chaque pilote sur le temps voulu
 function lapTime(F, f, s0) { let s = s0, v = 0, t = 0; while (s < LAPS * F.N && t < 200) { const i = ((Math.floor(s) % F.N) + F.N) % F.N; v += clamp(F.vc[i] * f - v, -9 / 60, accel(v) * f / 60); s += v / 60 / F.ds; t += 1 / 60; } return t; }
 export function pace(F, time, s0) { let a = 0.35, b = 1.6; for (let q = 0; q < 14; q++) { const m = (a + b) / 2; if (lapTime(F, m, s0) > time) a = m; else b = m; } return (a + b) / 2; }
