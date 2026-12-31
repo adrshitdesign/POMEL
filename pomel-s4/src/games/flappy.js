@@ -1,4 +1,4 @@
-import { C, ctx2d, rr, slice, loop, particles } from './common.js';
+import { C, ctx2d, rr, slice, loop, particles, pauseScreen } from './common.js';
 
 const W = 400, H = 560, GROUND = 510;
 
@@ -61,7 +61,7 @@ export default {
       slice(c, 90, st.y, 15, st.rot);
       fx.draw(c);
       c.fillStyle = C.text; c.font = '800 44px "Bricolage Grotesque", sans-serif'; c.textAlign = 'center'; c.fillText(String(st.score), W / 2, 74); c.textAlign = 'left';
-      if (paused) { c.fillStyle = 'rgba(10,18,14,.7)'; c.fillRect(0, 0, W, H); c.fillStyle = C.text; c.textAlign = 'center'; c.font = '600 18px "IBM Plex Mono", monospace'; c.fillText('PAUSE', W / 2, H / 2); c.textAlign = 'left'; }
+      if (paused) pauseScreen(c, W, H);
     };
     const L = loop(step, draw);
     const tap = (e) => { if (!L.running) return; e.preventDefault(); flap(); };
@@ -70,8 +70,8 @@ export default {
     return {
       idle() { reset(); },
       start() { reset(); paused = false; fx.clear(); L.running = true; flap(); },
-      key(e, down) { if (down && (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'z' || e.key === 'w')) flap(); },
-      pause() { paused = true; }, togglePause() { paused = !paused; },
+      key(e, down) { if (down && !e.repeat && !paused && [' ', 'ArrowUp', 'z', 'w', 'Z', 'W'].includes(e.key)) flap(); }, // un appui = un coup d’aile
+      pause() { paused = true; }, togglePause() { return (paused = !paused); },
       dispose() { L.stop(); canvas.removeEventListener('pointerdown', tap); },
     };
   },

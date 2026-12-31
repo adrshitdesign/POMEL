@@ -3,7 +3,7 @@
 // Vue de côté, décors en parallaxe pré-rendus (un drawImage par couche),
 // gare tous les 12 obstacles, cycle jour/nuit, café et pass Navigo. Score = distance (comme le jeu du dinosaure).
 // ═══════════════════════════════════════════════════════════
-import { C, ctx2d, rr, slice, padBtn, PAD_DOWN, PAD_UP } from './common.js';
+import { C, ctx2d, rr, slice, padBtn, PAD_DOWN, PAD_UP, pauseScreen, hold } from './common.js';
 import { icon } from '../lib/icons.js';
 import { createRun, H, GROUND, PX, EVERY, MSGS, ZONE } from './rer-core.js';
 
@@ -346,7 +346,7 @@ export default {
         c.fillStyle = '#fff'; c.font = '800 20px "Bricolage Grotesque", sans-serif'; c.fillText(STATIONS[st.station], W / 2, 114); c.textAlign = 'left';
         c.globalAlpha = 1;
       }
-      if (paused && !st.dead) { c.fillStyle = 'rgba(10,18,14,.7)'; c.fillRect(0, 0, W, H); c.fillStyle = C.text; c.textAlign = 'center'; c.font = '600 18px "IBM Plex Mono", monospace'; c.fillText('PAUSE', W / 2, H / 2); c.textAlign = 'left'; }
+      if (paused && !st.dead) pauseScreen(c, W, H);
     }
 
     // Le coureur : une silhouette simple, manteau crème, bonnet et écharpe zeste
@@ -429,14 +429,14 @@ export default {
       raf = requestAnimationFrame(frame);
       if (!last) last = t;
       acc += Math.min(100, t - last); last = t;
-      while (acc >= 1000 / 60) { if (running && !paused) step(1 / 60); acc -= 1000 / 60; }
+      while (acc >= 1000 / 60) { if (running && (!paused || st.dead)) step(1 / 60); acc -= 1000 / 60; }
       draw();
     };
     raf = requestAnimationFrame(frame);
 
     // ── Contrôles tactiles : toucher = saut, glisser vers le bas = glissade ──
     let touch = null;
-    const down = (e) => { if (!running) return; e.preventDefault(); touch = { y: e.clientY, slid: false }; jump(); };
+    const down = (e) => { if (!running) return; e.preventDefault(); hold(canvas, e); touch = { y: e.clientY, slid: false }; jump(); };
     const move = (e) => { if (!touch || touch.slid) return; if (e.clientY - touch.y > 22) { touch.slid = true; st.buffer = 0; run.release(); slide(true); setTimeout(() => slide(false), 380); } };
     const up = () => { touch = null; if (st) run.release(); };
     canvas.addEventListener('pointerdown', down);
@@ -448,11 +448,12 @@ export default {
       idle() { reset(); },
       start() { reset(); paused = false; running = true; last = 0; acc = 0; },
       key(e, isDown) {
-        const k = e.key;
+        const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+        if (paused && isDown) return;
         if (k === ' ' || k === 'ArrowUp' || k === 'z' || k === 'w') { if (isDown) jump(); else run.release(); }
         if (k === 'ArrowDown' || k === 's') slide(isDown);
       },
-      pause() { paused = true; }, togglePause() { paused = !paused; },
+      pause() { paused = true; }, togglePause() { return (paused = !paused); },
       dispose() { cancelAnimationFrame(raf); ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach((ev, i) => canvas.removeEventListener(ev, [down, move, up, up][i])); },
     };
   },

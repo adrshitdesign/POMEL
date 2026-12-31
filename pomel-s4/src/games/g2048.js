@@ -70,7 +70,7 @@ export default {
         const cx = G + x * (T + G) + T / 2, cy = G + y * (T + G) + T / 2, w = T * s;
         rr(c, cx - w / 2, cy - w / 2, w, w, 14); c.fillStyle = bg; c.fill();
         c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle';
-        c.font = `800 ${t.v >= 1024 ? 30 : t.v >= 128 ? 36 : 42}px "Bricolage Grotesque", sans-serif`;
+        c.font = `800 ${t.v >= 16384 ? 24 : t.v >= 1024 ? 30 : t.v >= 128 ? 36 : 42}px "Bricolage Grotesque", sans-serif`;
         c.fillText(String(t.v), cx, cy + 2);
       }
       c.textAlign = 'left'; c.textBaseline = 'alphabetic';

@@ -1222,7 +1222,8 @@ const ENGINE = {
         if (k === 'KeyN' && !e.repeat) radio.next();
         audioStart();
       },
-      pause() { if (RC && st.phase !== 'idle') return; if (resumeT) { clearTimeout(resumeT); resumeT = 0; demo.by = 0; flash('PAUSE · P POUR REPRENDRE', 9999); } if (!paused) { paused = true; flash('PAUSE · P POUR REPRENDRE', 9999); } }, togglePause() { if (RC) { if (st.phase === 'race') flash('EN DIRECT : PAS DE PAUSE', 1.4); return false; } if (demo.by) { resume(); return false; } paused = !paused; flash(paused ? 'PAUSE' : '', paused ? 9999 : 0.01); },
+      live: RC, // course en direct : jamais en pause, même onglet caché
+      pause() { if (RC && st.phase !== 'idle') return false; const txt = matchMedia('(pointer: coarse)').matches ? 'PAUSE · TOUCHE POUR REPRENDRE' : 'PAUSE · P POUR REPRENDRE'; if (resumeT) { clearTimeout(resumeT); resumeT = 0; demo.by = 0; flash(txt, 9999); } if (!paused) { paused = true; flash(txt, 9999); } return !demo.by; }, togglePause() { if (RC) { if (st.phase === 'race') flash('EN DIRECT : PAS DE PAUSE', 1.4); return false; } if (demo.by) { resume(); return false; } paused = !paused; flash(paused ? 'PAUSE' : '', paused ? 9999 : 0.01); return paused; },
       dispose() {
         disposed = true; SAL.io?.close(); riv?.dispose(); cancelAnimationFrame(raf); ro.disconnect(); ro2.disconnect(); hud.remove();
         clearTimeout(resumeT); clearTimeout(demo.bipT); demo.by = 0; mixer.dispose(); sound.close(); radio.close(); clearTimeout(nowT);

@@ -1,4 +1,4 @@
-import { C, ctx2d, rr, slice, swipe, loop, particles, PAD_CROSS } from './common.js';
+import { C, ctx2d, rr, slice, swipe, loop, particles, PAD_CROSS, pauseScreen } from './common.js';
 import { createSnake, N, DIRS } from './snake-core.js';
 
 const S = 20;
@@ -61,7 +61,7 @@ export default {
       const ey = dir.x !== 0 ? [5, 15] : [dir.y > 0 ? 13 : 7, dir.y > 0 ? 13 : 7];
       c.beginPath(); c.arc(h.x * S + ex[0], h.y * S + ey[0], 2.2, 0, 7); c.arc(h.x * S + ex[1], h.y * S + ey[1], 2.2, 0, 7); c.fill();
       fx.draw(c);
-      if (paused) { c.fillStyle = 'rgba(10,18,14,.7)'; c.fillRect(0, 0, 400, 400); c.fillStyle = C.text; c.font = '600 18px "IBM Plex Mono", monospace'; c.textAlign = 'center'; c.fillText('PAUSE', 200, 205); }
+      if (paused) pauseScreen(c, 400, 400);
     };
     const L = loop(step, draw);
     const off = swipe(canvas, (k) => L.running && !paused && turn(k), { live: true });
@@ -71,7 +71,7 @@ export default {
       // seed : graine donnée par le serveur au lancement (elle décide où tombent les fruits)
       start({ seed } = {}) { reset(seed || undefined); paused = false; timer = 0; fx.clear(); L.running = true; },
       key(e, down) { if (down && !paused) turn(e.key.length === 1 ? e.key.toLowerCase() : e.key); },
-      pause() { paused = true; }, togglePause() { paused = !paused; },
+      pause() { paused = true; }, togglePause() { return (paused = !paused); },
       // pour la trace envoyée avec le score : temps de jeu réel (hors pause), cases parcourues, virages, cause de la fin
       trace() { return { played: Math.round(t * 10) / 10, steps: g.steps, turns, length: g.body.length, why: g.why }; },
       // relevé de la partie, rejoué par le serveur pour compter lui-même les fruits
