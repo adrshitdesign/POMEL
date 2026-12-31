@@ -983,5 +983,43 @@ ok((await db.query(`select cap from games where id = 'g2048'`)).rows[0].cap === 
   ok((await q1("select count(*)::int n from information_schema.role_table_grants where table_name in ('push_config', 'push_subs', 'group_goals', 'orchard_steps', 'pokepom_wishes') and grantee in ('anon', 'authenticated')")).n === 0, 'nouvelles tables fermées au navigateur');
 }
 
+{ // Pomel Drive : la guerre des écuries (fermée, points, écuries, prime du lundi)
+  const names = ['EcA', 'EcB', 'EcC', 'EcD', 'EcE', 'EcF']; for (const n of names) await signup(n);
+  const q1 = async (s) => (await db.query(s)).rows[0], bal = async (n) => +(await q1(`select balance b from profiles where id = '${ids[n]}'`)).b;
+  const drift = async (n, score, err = null, age = '3 minutes') => { const g = await as(n, 'game_start', { game: 'drivedrift' }); if (!g) return null; await run(`update game_sessions set started_at = now() - interval '${age}' where id = '${g.token}'`); return as(n, 'drive_mode_submit', { mode: 'drivedrift', score, token: g.token }, err); };
+  await as('Adr', 'admin_feature', { id: 'groupes', mode: 'open' }); await as('Adr', 'admin_feature', { id: 'drive', mode: 'open' }); await as('Adr', 'admin_feature', { id: 'drive_ecuries', mode: 'auto' });
+  await as('EcA', 'game_start', { game: 'drivedrift' }, 'pas encore ouvert'); await as('EcA', 'ecurie_board', {}, 'pas encore ouvert'); await as('EcA', 'drive_mode_submit', { mode: 'drivedrift', score: 1 }, 'pas encore ouvert');
+  await run(`update profiles set balance = 50000 where id = '${ids.EcA}'`); await as('EcA', 'shop_buy', { id: 'car_d_num' }, 'pas encore ouvert');
+  await as('Adr', 'ecurie_board').then((r) => ok(Array.isArray(r.list), 'écuries : un admin regarde avant l’ouverture'));
+  await as('Adr', 'admin_feature', { id: 'drive_ecuries', mode: 'open' });
+  await as('EcA', 'shop_buy', { id: 'car_d_num' }).then((r) => ok(r.owned.includes('car_d_num'), 'déco : numéro acheté'));
+  for (const [s, p] of [[0, 0], [10, 1], [400, 1], [20000, 50], [40000, 100], [99999, 100]]) ok((await q1(`select _ecurie_pts('drivedrift', ${s}) p`)).p === p, `écurie : ${s} points de drift = ${p}`);
+  await drift('EcA', 20000).then((r) => ok(r.reward > 0 && r.ecurie.pts === 50 && !r.ecurie.name && r.record === true, 'drift sans groupe : gains, pas d’écurie'));
+  const gA = await as('EcA', 'group_create', { name: 'Ecurie Alpha' }), gB = await as('EcD', 'group_create', { name: 'Ecurie Beta' });
+  for (const n of ['EcB', 'EcC', 'EcE', 'EcF']) await as(n, 'group_join', { id: gA.id });
+  for (const [s, gain, tot] of [[8000, 20, 20], [16000, 40, 60], [12000, 30, 90], [4000, 0, 90], [20000, 30, 120]]) await drift('EcA', s).then((r) => ok(r.ecurie.gain === gain && r.ecurie.total === tot && r.ecurie.rank === 1, `écurie : 3 meilleurs résultats (${s} → ${tot})`));
+  ok((await q1(`select count(*)::int n from ecurie_runs where user_id = '${ids.EcA}'`)).n === 3, 'écurie : 3 lignes gardées par pilote');
+  for (const n of ['EcB', 'EcC']) await drift(n, 40000); await drift('EcE', 4000).then((r) => ok(r.ecurie.gain === 0 && r.ecurie.total === 320, 'écurie : 3 meilleurs pilotes comptent')); await drift('EcF', 44000).then((r) => ok(r.ecurie.total === 320, 'écurie : le 4e pilote ne s’ajoute pas'));
+  await drift('EcD', 40000).then((r) => ok(r.ecurie.rank === 2 && r.ecurie.total === 100, 'écurie : 2e'));
+  const b = await as('EcD', 'ecurie_board'); ok(b.list[0].name === 'Ecurie Alpha' && b.list[0].pts === 320 && b.list[0].modes.drivedrift === 320 && b.list[0].pilots.length === 5 && b.list[0].pilots.filter((p) => p.counted).length === 3 && b.group_id === gB.id && b.mine.length === 1 && b.champion === null, 'écuries : tableau');
+  await drift('EcD', 260000).then((r) => ok(r.cheat === true, 'drift : au-delà du maximum refusé')); await drift('EcD', 140000).then((r) => ok(r.frozen === true, 'drift : score suspect gelé')); await drift('EcD', 9000, null, '20 seconds').then((r) => ok(/durée/.test(r.error || ''), 'drift : partie trop courte refusée'));
+  ok((await as('EcD', 'ecurie_board')).list.find((g) => g.id === gB.id).pts === 100, 'écurie : scores refusés pas comptés');
+  await as('EcD', 'drive_mode_submit', { mode: 'drive', score: 100 }, 'Mode inconnu');
+  await as('EcB', 'ecurie_livery', { c1: '#112233', c2: '#F5CF4A', motif: 'bandes' }, 'chef'); await as('EcA', 'ecurie_livery', { c1: 'red', c2: '#F5CF4A', motif: 'bandes' }, 'inconnues'); await as('EcA', 'ecurie_livery', { c1: '#112233', c2: '#F5CF4A', motif: 'bandes' });
+  ok((await as('EcB', 'ecurie_board')).list[0].livery.c1 === '#112233', 'écurie : couleurs du chef');
+  // une écurie d'un seul pilote ne peut pas gagner la semaine
+  await run(`update ecurie_runs set week = '2020-W01'; update ecurie_runs set pts = 1000 where group_id = '${gB.id}'`);
+  const c0 = +(await q1(`select cagnotte c from groups where id = '${gA.id}'`)).c; await run(`select _ecurie_settle('2020-W01'); select _ecurie_settle('2020-W01')`);
+  ok(+(await q1(`select cagnotte c from groups where id = '${gA.id}'`)).c === c0 + 10000, 'écurie championne : 10 000 dans la cagnotte, une seule fois');
+  const c = (await as('EcA', 'ecurie_board')).champion; ok(c.name === 'Ecurie Alpha' && c.pts === 320 && c.livery.motif === 'bandes', 'écurie championne affichée');
+  ok((await q1(`select count(*)::int n from inbox where user_id = '${ids.EcC}' and text like '%championne%'`)).n === 1, 'écurie championne : pilotes prévenus');
+  await run(`select _ecurie_settle('2020-W02')`); ok((await q1('select count(*)::int n from ecurie_runs')).n === 0, 'écuries : vieilles semaines effacées');
+  // le passage de semaine règle aussi les écuries
+  await drift('EcA', 40000); await drift('EcB', 40000); await run(`update ecurie_runs set week = '2020-W03'; update meta set value = '"2020-W03"' where key = 'week'; select _tick()`);
+  ok((await q1(`select count(*)::int n from ecurie_champions where week = '2020-W03'`)).n === 1, 'écuries : réglées au changement de semaine');
+  await drift('EcA', 20000); await as('Adr', 'admin_score_reset', { user: ids.EcA, game: 'drivedrift' }); ok((await q1(`select count(*)::int n from ecurie_runs where user_id = '${ids.EcA}'`)).n === 0, 'triche : points d’écurie effacés avec les scores');
+  ok((await q1("select count(*)::int n from information_schema.role_table_grants where table_name in ('ecurie_runs', 'ecurie_champions') and grantee in ('anon', 'authenticated')")).n === 0, 'écuries : tables fermées au navigateur');
+}
+
 console.log(`\n${passes} vérifications OK, ${fails} échec(s)`);
 process.exit(fails ? 1 : 0);

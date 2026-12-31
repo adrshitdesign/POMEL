@@ -59,6 +59,7 @@ export class Particles {
     a.position.needsUpdate = a.size.needsUpdate = a.alpha.needsUpdate = true;
   }
   clear() { this.n = 0; this.alpha.fill(0); }
+  setColor(c) { this.mesh.material.uniforms.color.value.set(c); }
   setScale(h) { this.mesh.material.uniforms.scale.value = h * 0.75; }
 }
 

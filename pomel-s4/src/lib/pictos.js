@@ -16,4 +16,5 @@ const P = {
   drive: [[car(20, 26) + arr('M40 14v20m-5-5l5 5 5-5M52 34V14m-5 5l5-5 5 5'), 'Accélère, freine avant le virage'], [`<path d="M10 44C10 20 26 10 54 10" fill="none" stroke="${W}" stroke-opacity=".35" stroke-width="16"/>` + car(20, 22, 38) + cross, 'Les murs te coûtent du temps'], [`<path d="M12 40C14 24 28 16 48 16" fill="none" stroke="${F}" stroke-width="3" stroke-dasharray="4 5"/>` + car(46, 20, 70), 'Frein à main, puis réaccélère : relance']],
 };
 P.drivedefi = P.drive;
+P.drivedrift = [[P.drive[2][0], 'Tourne + frein à main : ça glisse'], [P.drive[0][0], 'Garde les gaz et tourne pour tenir'], [P.drive[1][0], 'Un mur casse ta série']];
 export const pictosHtml = (game) => (P[game] ? `<ul class="pictos">${P[game].map(([s, t], i) => `<li class="k${i}"><svg viewBox="0 0 66 48" aria-hidden="true">${s}</svg><span>${t}</span></li>`).join('')}</ul>` : '');

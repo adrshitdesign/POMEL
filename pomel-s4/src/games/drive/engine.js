@@ -12,7 +12,10 @@ import { buildTrack, buildWorld, loadScenery, HW, CURB, N } from './world.js';
 import { loadCar, ghostOf } from './car.js';
 import { mountCockpit } from './cockpit.js';
 import { createRadio } from './radio.js';
-import { vehicle, driveStep, resetDrive } from './physics.js';
+import { vehicle, driftSheet, driveStep, resetDrive } from './physics.js';
+import { createDrift } from './drift/score.js';
+import { createLivery } from './livery.js';
+import { ecuriePts } from './ecuries.js';
 import { createDriveAudio } from './audio.js';
 import { createMixer, loadVolumes, gainOf } from './mixer.js';
 import { smokeFx, sparkFx, tailLights } from './fx.js';
@@ -63,7 +66,7 @@ const ENGINE = {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(60, W / H, 0.1, 6000);
-    const D = api.defi ? defiOfDay() : null;
+    const D = api.defi ? defiOfDay() : null, DR = !!api.drift; // DR : mode Drift (points à la glisse, pas de chrono)
     const TRK = D ? D.track : api.libre || trackOfWeek(), amb = { ...AMBIANCES[TRK.amb], ...TRK.light };
     GHOST_KEY = D ? `pomel-drive-defi-${D.key}-v4` : ghostKey(TRK.id);
     // les fantômes des défis passés ne servent plus
@@ -181,15 +184,25 @@ const ENGINE = {
       .dh.compact.touch :is(.dh-fs, .dh-snd) { width: 34px; height: 34px; right: 6px; } .dh.compact.touch .dh-snd { right: 43px; } .dh.compact.touch .dh-rs { right: 80px; }
       .dh.compact.touch .dh-snd.dh-radio { top: 8px; right: 117px; } .dh.compact.touch .dh-next { display: none !important; } /* éteindre puis rallumer change de morceau */
       .dh-now { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); max-width: 46%; padding: 6px 14px; border-radius: 999px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .35s; }
-      .dh-now.show { opacity: 1; } .dh.compact .dh-now { top: 92px; font-size: 11px; max-width: 70%; }
+      .dh-now.show { opacity: 1; }
+      /* mode Drift : la série en cours, en haut au centre ; la jauge se vide quand on ne glisse plus */
+      .dh-dr { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); min-width: 210px; padding: 8px 18px 10px; text-align: center; opacity: 0; transition: opacity .25s; }
+      .dh-dr.on { opacity: 1; } .dh-dr b { font: 800 38px/1 var(--font, sans-serif); font-variant-numeric: tabular-nums; letter-spacing: -.02em; } .dh-dr i { font: italic 800 26px/1 var(--font, sans-serif); color: #F5CF4A; margin-left: 10px; display: inline-block; }
+      .dh-dr i.pop { animation: dhMul .35s cubic-bezier(.2, .9, .25, 1.4); } .dh-dr small { display: block; font-size: 10px; letter-spacing: .16em; color: #A3B4A8; margin-top: 5px; }
+      .dh-dr u { display: block; height: 4px; border-radius: 2px; margin-top: 7px; background: linear-gradient(90deg, #F5CF4A, #FF7C86); transform-origin: left; }
+      .dh-dr.near { border-color: #ff5a6a; } .dh.compact .dh-dr { transform: translateX(-50%) scale(.62); transform-origin: top center; top: 6px; }
+      .dh.drift .dh-secs { display: none; } .dh.drift .dh-fin.show { background: radial-gradient(ellipse 62% 58% at center, rgba(6, 12, 10, .82), rgba(6, 12, 10, .45) 60%, transparent); } .dh.drift .dh-msg { top: 21%; } .dh.drift .dh-now { top: 108px; }
+      @keyframes dhMul { from { transform: scale(2); } }
+      .dh.compact .dh-now { top: 92px; font-size: 11px; max-width: 70%; }
       @keyframes dhPop { 0% { transform: scale(1.9); opacity: 0; } 30% { transform: scale(1); opacity: 1; } 80% { opacity: 1; } 100% { transform: scale(.9); opacity: 0; } }
       @keyframes dhIn { from { opacity: 0; transform: translateX(-50%) skewX(-10deg) translateY(-10px); } }
       @keyframes dhFade { from { opacity: 0; } }
-      @media (prefers-reduced-motion: reduce) { .dh-center.pop, .dh-msg.show, .dh-title.show, .dh-fin.show { animation: none; } }
+      @media (prefers-reduced-motion: reduce) { .dh-center.pop, .dh-msg.show, .dh-title.show, .dh-fin.show, .dh-dr i.pop { animation: none; } }
       </style>
-      <div data-h="tl" class="dh-tl dh-box"><div class="dh-lbl"><span>CHRONO</span><span data-h="lap">SECTEUR 1/${SECTORS.length + 1}</span></div><div data-h="time" class="dh-time">0:00,00</div>
+      <div data-h="tl" class="dh-tl dh-box"><div class="dh-lbl"><span>${DR ? 'POINTS' : 'CHRONO'}</span><span data-h="lap">SECTEUR 1/${SECTORS.length + 1}</span></div><div data-h="time" class="dh-time">${DR ? '0' : '0:00,00'}</div>
         <div class="dh-secs">${[0, 1, 2].map((k) => `<i data-h="s${k}"></i>`).join('')}</div><div data-h="rec" class="dh-rec"></div></div>
       <div data-h="delta" class="dh-delta" aria-hidden="true"></div>
+      ${DR ? '<div data-h="dr" class="dh-dr dh-box" aria-hidden="true"><b>0</b><i>×1</i><small></small><u></u></div>' : ''}
       <div data-h="speedo" class="dh-speedo"><svg viewBox="0 0 200 200" aria-hidden="true"><circle class="bg" cx="100" cy="100" r="78"/>
         <path class="trk" d="${arc(90)}" pathLength="100"/><path data-h="rpm" class="rpm" d="${arc(90)}" pathLength="100" stroke-dasharray="0 100"/></svg>
         <div data-h="speed" class="dh-spd">0</div><div class="dh-kmh">KM/H</div><div data-h="gear" class="dh-gear">N</div></div>
@@ -205,10 +218,11 @@ const ENGINE = {
       <div data-h="now" class="dh-now dh-box" role="status"></div>
       <button data-h="rs" class="dh-fs dh-rs" title="Recommencer (Entrée · Start sur la manette)" aria-label="Recommencer la course">↻</button>
       <div data-h="loading" class="dh-load">CHARGEMENT DU CIRCUIT…</div>`;
+    hud.classList.toggle('drift', DR);
     frame.appendChild(hud);
     // Essais en local uniquement (jamais en ligne) : choisir n'importe quel circuit
     raceHudExtra = null;
-    if (import.meta.env.DEV && !api.defi && !api.libre) {
+    if (import.meta.env.DEV && !api.defi && !api.libre && !DR) {
       const pick = document.createElement('select');
       pick.style.cssText = 'position:absolute;top:12px;left:50%;transform:translateX(-50%);pointer-events:auto;z-index:2;padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(8,10,14,.8);color:#F4EFE6;font:600 12px var(--mono, monospace)';
       pick.innerHTML = ALL_TRACKS.map((t) => `<option value="${t.id}"${t.id === TRK.id ? ' selected' : ''}>Essai · ${t.name}</option>`).join('');
@@ -301,7 +315,7 @@ const ENGINE = {
     let disposed = false, paused = false, ready = false, wantStart = false, camMode = 0, msgT = 0;
     let car = null, carStatsCur = null, VP = null, ghostMesh = null, carToken = 0;
     const keys = { gas: false, brake: false, left: false, right: false, hand: false };
-    const st = { phase: 'idle', x: 0, z: 0, head: 0, vx: 0, vz: 0, vl: 0, yaw: 0, steer: 0, idx: 4, prog: 0, cps: new Set(), sec: [], t: 0, prevF: 0, count: 3.5, roll: 0, pitch: 0, along: 0, shake: 0, gear: 'N', frames: [], frameT: 0, ghost: readGhost(), orbit: 0, introT: 0 };
+    const st = { phase: 'idle', x: 0, z: 0, head: 0, vx: 0, vz: 0, vl: 0, yaw: 0, steer: 0, idx: 4, prog: 0, cps: new Set(), sec: [], t: 0, prevF: 0, count: 3.5, roll: 0, pitch: 0, along: 0, shake: 0, gear: 'N', frames: [], frameT: 0, ghost: DR ? null : readGhost(), orbit: 0, introT: 0 };
     if (import.meta.env.DEV) { window.__drive = st; window.__driveDbg = { track, camera, scene, renderer, post, get car() { return car; } }; } // inspection (tests en local)
     // bandeau de message (secteurs, alertes) : kind = 'good' | 'bad' | 'warn'
     const flash = (text, s = 1.6, kind = '') => { const m = H$.msg; m.firstElementChild.textContent = text; m.className = 'dh-msg'; if (text) { void m.offsetWidth; m.classList.add('show'); if (kind) m.classList.add(kind); } msgT = s; };
@@ -353,7 +367,7 @@ const ENGINE = {
         for (; st.smokeAcc >= 1; st.smokeAcc--) for (const sd of [0.75, -0.75]) {
           smoke.emit(st.x - fx * back + fz * sd + (Math.random() - 0.5) * 0.3, gy + 0.25, st.z - fz * back - fx * sd + (Math.random() - 0.5) * 0.3,
             st.vx * 0.25 + (Math.random() - 0.5) * 1.5, 0.6 + Math.random() * 0.8, st.vz * 0.25 + (Math.random() - 0.5) * 1.5,
-            { floor: gy - 0.3, life: 1.4 + Math.random() * 0.9, size: 0.9, grow: 3.4, alpha: 0.16 + 0.22 * s });
+            { floor: gy - 0.3, life: 1.4 + Math.random() * 0.9, size: 0.9, grow: DR ? 4.6 : 3.4, alpha: (DR ? 0.2 : 0.16) + 0.22 * s });
         }
       }
       if (st.scrape > 0) {
@@ -369,6 +383,12 @@ const ENGINE = {
     // garage ouvert : { car, paint } = la voiture montrée dans la salle d'exposition (même pas encore achetée)
     let garage = null;
     const ZERO = { moteur: 0, boite: 0, pneus: 0, direction: 0 };
+    const neonPower = amb.night || amb.headlights ? 1 : 0.5; // de jour, une lueur plus discrète
+    // déco choisie au garage : objets achetés seulement (ou celle qu'on essaie au garage), couleurs de l'écurie si on en a une
+    function decoOf(setup, owned) {
+      const d = garage?.deco || setup.deco || {}, free = !!garage?.deco, val = (slot) => { const i = d[slot] && SHOP.find((x) => x.id === d[slot] && x.cat === slot); return i && (free || owned.includes(i.id)) ? i.value : null; };
+      return { motif: val('motif'), c2: d.c2, num: d.num != null && (free || owned.includes('car_d_num')) ? d.num : null, jantes: val('jantes'), neon: val('neon'), fumee: val('fumee'), team: d.team ? api.team?.() || null : null };
+    }
     async function setupCar(force = true) {
       const setup = D ? { car: CARS[D.car % CARS.length].id, tune: ZERO, paint: {} } : loadSetup(api.owned?.() || []);
       const cfg = CARS.find((c) => c.id === (garage ? garage.car : setup.car)) || CARS[0];
@@ -378,8 +398,10 @@ const ENGINE = {
       const sig = `${cfg.id}|${item?.id || ''}`;
       carStatsCur = carStats(cfg.id === setup.car ? setup : { car: cfg.id, tune: ZERO });
       if (TRK.grip) carStatsCur = { ...carStatsCur, grip: carStatsCur.grip * TRK.grip }; // chaussée enneigée ou humide
-      VP = vehicle(carStatsCur);
-      if (!force && car?.sig === sig) return;
+      VP = DR ? driftSheet(carStatsCur) : vehicle(carStatsCur);
+      const deco = D ? {} : decoOf(setup, owned);
+      smoke.setColor(deco.fumee || (amb.night ? 0x9aa0b0 : 0xe8e4de));
+      if (!force && car?.sig === sig) { car.livery.set(deco, neonPower); return; }
       const token = ++carToken;
       const next = await loadCar(loader, cfg, BASE + cfg.file);
       if (disposed || token !== carToken) return;
@@ -392,6 +414,7 @@ const ENGINE = {
         hl.position.set(0, 0.8, cfg.length / 2 - 0.2); hl.target.position.set(0, 0, cfg.length / 2 + 20);
         car.root.add(hl, hl.target);
       }
+      car.livery = createLivery(car); car.livery.set(deco, neonPower);
       scene.add(car.root);
       tails = tailLights(car, cfg);
       buildGhostMesh();
@@ -431,7 +454,7 @@ const ENGINE = {
       const sx = gp.axes[0] || 0, steer = Math.abs(sx) < 0.1 ? 0 : Math.sign(sx) * ((Math.abs(sx) - 0.1) / 0.9) ** 1.4;
       const thr = b(7), brk = b(6);
       const edge = (i, fn) => { const on = b(i) > 0.5; if (on && !padBtn[i]) fn(); padBtn[i] = on; };
-      edge(3, () => { if (st.phase === 'race') { place(st.idx); flash('VOITURE REPLACÉE', 1); } });
+      edge(3, () => { if (st.phase === 'race') { if (DR) drift(DRV.hit()); place(st.idx); flash('VOITURE REPLACÉE', 1); } });
       edge(2, () => (camMode = (camMode + 1) % 3));
       if (st.phase === 'race' || st.phase === 'count') { edge(12, toggleRadio); edge(15, () => radio.next()); edge(14, () => radio.next(-1)); }
       if (thr > 0.05 || brk > 0.05 || steer || b(0) || b(5)) padOn = true;
@@ -466,7 +489,7 @@ const ENGINE = {
       // après un vrai choc contre un muret, le moteur cafouille un instant (on ne repart pas pied au plancher)
       st.stun = Math.max(0, (st.stun || 0) - dt);
       const inp = racing ? (st.stun > 0 && live.gas ? { ...live, throttle: (live.throttle ?? 1) * 0.25 } : live) : { gas: false, brake: st.phase === 'done', left: false, right: false, hand: false };
-      const V = VP || (VP = vehicle(carStatsCur || CARS[0]));
+      const V = VP || (VP = (DR ? driftSheet : vehicle)(carStatsCur || CARS[0]));
       // compte à rebours : l'accélérateur fait monter le régime à l'arrêt
       const env = { racing, curb: st.curb, rev: st.phase === 'count' ? !!(live?.gas || keys.gas) : st.phase === 'race' || st.phase === 'done' ? undefined : false };
       // relief : le poids tire dans la pente ; en haut d'une bosse la voiture s'allège, dans un creux elle s'écrase
@@ -494,6 +517,7 @@ const ENGINE = {
           const vt2 = vt * keep, vn2 = -vn * 0.25;
           st.vx = tx * vt2 + n.x * vn2 * s2; st.vz = tz * vt2 + n.z * vn2 * s2;
           st.yaw *= 0.6; if (vn > 1.5) st.dq = 0; // toucher le mur annule la relance de dérive
+          if (DR && vn > 2.5) drift(DRV.hit());
           if (vn > 4) { st.shake = Math.min(1, vn / 12); thump(vn); st.stun = Math.max(st.stun || 0, Math.min(1.2, 0.4 + vn / 12)); if (import.meta.env.DEV) { st.dbgHits = (st.dbgHits || 0) + 1; (st.dbgLog = st.dbgLog || []).push([+st.t.toFixed(1), st.idx, +vn.toFixed(1), +a.toFixed(2), +keep.toFixed(2), Math.round(Math.hypot(vt, vn) * 3.6)]); } }
         }
         // frottement contre le muret : étincelles côté contact
@@ -505,10 +529,41 @@ const ENGINE = {
       // coincé contre le muret à l'arrêt plus d'une seconde et demie : la voiture est replacée sur la piste
       // (comme la touche R), sinon on peut rester bloqué dans le fond d'une épingle
       st.stuckT = racing && !(import.meta.env.DEV && window.__driveNoWall) && Math.abs(off) > lim - 0.4 && speed < 2.5 ? (st.stuckT || 0) + dt : 0;
-      if (st.stuckT > 1.5) { st.stuckT = 0; place(st.idx); flash('VOITURE REPLACÉE', 1); }
+      if (st.stuckT > 1.5) { st.stuckT = 0; if (DR) DRV.hit(); place(st.idx); flash('VOITURE REPLACÉE', 1); }
       if (st.curb && speed > 8) st.shake = Math.max(st.shake, 0.12);
       st.shake = Math.max(0, st.shake - dt * 3);
       st.along += st.vl * dt; st.inp = inp;
+      if (DR && racing) DRV.step(dt, { vx: st.vx, vz: st.vz, head: st.head, tx: T[bi].x, tz: T[bi].z, prog: st.prog, gap: Math.max(0, gap) }).forEach(drift);
+    }
+    // ── Mode Drift : ce que raconte la série en cours (drift/score.js) ──
+    let DRV = createDrift(), drShown = -1;
+    const nfr = (n) => Math.round(n).toLocaleString('fr-FR');
+    const drMult = (m) => { const i = $h('dr').children[1]; i.textContent = `×${m}`; i.classList.remove('pop'); void i.offsetWidth; i.classList.add('pop'); };
+    function drift(e) {
+      if (!e) return;
+      if (e.type === 'mult') { drMult(e.mult); beep(500 + e.mult * 130, 0.09); }
+      else if (e.type === 'flip') flash('ENCHAÎNÉ · +1 AU MULTIPLICATEUR', 1.1, 'good');
+      else if (e.type === 'near') flash('MUR FRÔLÉ · +180', 0.9, 'good');
+      else if (e.type === 'break') { flash(`SÉRIE CASSÉE · −${nfr(e.lost)}`, 1.5, 'bad'); drMult(1); }
+      else if (e.type === 'bank') { if (e.gain >= 300) flash(`+${nfr(e.gain)}${e.mult > 1 ? ` · SÉRIE ×${e.mult}` : ''}`, 1.5, 'good'); drMult(1); }
+    }
+    function drawDrift() {
+      const b = $h('dr'), c = Math.round(DRV.chain), on = st.phase === 'race' && c > 0;
+      b.classList.toggle('on', on); b.classList.toggle('near', DRV.near);
+      if (c !== drShown) { drShown = c; b.children[0].textContent = nfr(c); }
+      b.children[2].textContent = DRV.on ? `${Math.round(Math.abs(DRV.angle) * 57.3)}° · ${Math.round(Math.hypot(st.vx, st.vz) * 3.6)} KM/H` : 'ENCHAÎNE VITE';
+      b.children[3].style.transform = `scaleX(${Math.max(0, 1 - DRV.idle / 1.1).toFixed(2)})`;
+      const left = Math.max(0, TIME_BASE / 100 - st.t);
+      H$.time.textContent = nfr(DRV.total); H$.lap.textContent = `TEMPS ${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+      H$.rec.textContent = `${Math.max(0, Math.min(100, Math.round((st.prog / N) * 100)))} % DU TOUR`;
+    }
+    function finishDrift(late) {
+      DRV.bank(); st.phase = 'done'; st.doneT = 0;
+      const score = DRV.total, pts = ecuriePts('drivedrift', score); lastDrift = { score, best: DRV.best, angle: Math.round(DRV.topAngle * 57.3), flips: DRV.flips };
+      H$.fin.innerHTML = `<div><b>${late ? 'TEMPS ÉCOULÉ' : 'ARRIVÉE'}</b><div class="t">${nfr(score)} points</div><div class="s rec">${pts} / 100 POINTS D’ÉCURIE</div><div class="m on"><small>Meilleure série ${nfr(DRV.best)} · ${lastDrift.angle}° au plus · ${DRV.flips} enchaînement${DRV.flips > 1 ? 's' : ''}</small></div></div>`; H$.fin.className = 'dh-fin show';
+      flash('', 0.01); H$.center.className = 'dh-center'; H$.center.textContent = ''; $h('dr').classList.remove('on');
+      beep(880, 0.16); setTimeout(() => beep(1320, 0.4), 160); api.score(score);
+      const rid = st.rid; setTimeout(() => { if (!disposed && st.rid === rid) { H$.fin.className = 'dh-fin'; api.over(score); } }, 3200);
     }
     // Temps du fantôme au même point du circuit (écart en direct) : ses images gardent sa progression
     function ghostTimeAt(prog) {
@@ -526,7 +581,7 @@ const ENGINE = {
         st.count -= dt;
         const n = Math.ceil(st.count);
         if (n !== st.lastN && n >= 1 && n <= 3) { st.lastN = n; beep(620, 0.14); pop(String(n)); }
-        if (st.count <= 0) { st.phase = 'race'; st.t = 0; st.lastN = 0; beep(1240, 0.38); pop('GO !', true); if (touch.on) flash('JOYSTICK POUR TOURNER · BAS POUR FREINER · ÇA ACCÉLÈRE TOUT SEUL', 3); }
+        if (st.count <= 0) { st.phase = 'race'; st.t = 0; st.lastN = 0; beep(1240, 0.38); pop('GO !', true); if (touch.on) flash('JOYSTICK POUR TOURNER · BAS POUR FREINER · ÇA ACCÉLÈRE TOUT SEUL', 3); else if (DR) flash('TOURNE + ESPACE POUR PARTIR EN GLISSE', 3); }
         return;
       }
       if (st.phase !== 'race') return;
@@ -537,16 +592,17 @@ const ENGINE = {
       // secteurs : temps intermédiaire et écart avec le fantôme
       SECTORS.forEach((c, k) => {
         if (st.cps.has(c) || f < c || f > c + 0.1) return;
-        st.cps.add(c); st.sec.push(st.t);
+        st.cps.add(c); if (DR) return; st.sec.push(st.t);
         const g = st.ghost?.sec?.[k] ?? (st.ghost?.top ? ghostTimeAt(st.prog) : null);
         sectorFlash(k + 1, st.t, g != null ? st.t - g : null);
       });
-      if (st.prevF > 0.9 && f < 0.1 && st.cps.size === SECTORS.length) return finish();
+      if (st.prevF > 0.9 && f < 0.1 && st.cps.size === SECTORS.length) return DR ? finishDrift() : finish();
       // mauvais sens : la voiture remonte la piste depuis près d'une seconde
       const T0 = T[st.idx], back = st.vx * T0.x + st.vz * T0.z < -4;
       st.wrongT = back ? (st.wrongT || 0) + dt : 0;
       if (st.wrongT > 0.8 && msgT <= 0) flash('MAUVAIS SENS', 1, 'warn');
       st.prevF = f;
+      if (DR && st.t > TIME_BASE / 100) return finishDrift(true);
       if (st.t > TIME_BASE / 100) { st.phase = 'done'; st.doneT = 0; lastResult = null; flash('TEMPS ÉCOULÉ', 3, 'warn'); const rid = st.rid; setTimeout(() => { if (st.rid === rid) api.over(0); }, 1500); }
     }
     function finish() {
@@ -586,6 +642,7 @@ const ENGINE = {
       return m.startsWith('p:') ? L.find((g) => g.id === m.slice(2) && g.has) || null : null;
     }
     async function loadTop() {
+      if (DR) return loadTeam();
       if (!api.call) return;
       try { gList = await api.call('drive_ghost_list', { track: TRK.id, game: GGAME }) || []; } catch { gList = null; }
       if (!disposed) { renderExtra(); fetchGhost(); }
@@ -626,8 +683,14 @@ const ENGINE = {
     }
     // manette : flèches gauche / droite pour passer d'un fantôme à l'autre
     function cycleGhost() { const M = ['me', 'top', 'next'].filter((m) => m === 'me' || target(m)); setGhostMode(M[(M.indexOf(gMode) + 1) % M.length]); }
+    // mode Drift, écran de départ : où en est mon écurie cette semaine
+    async function loadTeam() {
+      const b = await api.call?.('ecurie_board').catch(() => null); if (disposed || !extraEl || !b) return;
+      const g = b.list.find((x) => x.id === b.group_id);
+      extraEl.innerHTML = `<a class="pill" href="#/pomel-drive-ecuries">${g ? `${esc(g.name)} · ${nfr(g.pts)} pts${g.rank ? ` · ${g.rank}${g.rank === 1 ? 're' : 'e'}` : ''}` : 'Rejoins une écurie pour lui rapporter des points'}</a>`;
+    }
     function renderExtra() {
-      if (!extraEl) return;
+      if (!extraEl || DR) return;
       const mine = readGhost(), L = gList || [], me = api.meId?.(), top = target('top'), next = target('next'), on = target() ? gMode : 'me';
       const lbl = (g) => `${g.id === me ? 'toi' : esc(g.pseudo)} · ${fmt((TIME_BASE - g.score) / 100)}`;
       const topLbl = !L.length ? `${TOPW} : personne encore` : !top ? `${TOPW} ${esc(L[0].pseudo)} : pas encore de fantôme` : `${TOPW} · ${lbl(top)}`;
@@ -639,6 +702,15 @@ const ENGINE = {
 
     // Pilote automatique (tests) : vise un point plus loin et module sa vitesse selon le virage
     function autopilot() {
+      if (window.__driveAuto === 'glisse') { // tests du mode Drift : lance la glisse avant le virage et la tient aux gaz
+        const wr = (x) => Math.atan2(Math.sin(x), Math.cos(x)), ds = TRK.len / N, sp = Math.hypot(st.vx, st.vz), dir = sp > 3 ? Math.atan2(st.vx, st.vz) : st.head;
+        const at = (m) => (st.idx + Math.round(m / ds)) % N, cur = (i) => { const p = T[(i - 6 + N) % N], q = T[(i + 6) % N]; return wr(Math.atan2(q.x, q.z) - Math.atan2(p.x, p.z)) / (12 * ds); };
+        const ah = P[at(5 + sp * 0.5)], d = wr(Math.atan2(ah.x - st.x, ah.z - st.z) - dir); let vt = 60, c = 0;
+        for (let m = 0; m < 90; m += 5) vt = Math.min(vt, Math.sqrt(0.65 * 10.3 / Math.max(1e-5, Math.abs(cur(at(m)))) + 2 * 4.6 * m));
+        for (let k = 0; k < 10; k++) c += cur(at(k * 3 + sp * 0.2)) / 10;
+        const on = st.gl > 0, e = sp - vt, axis = Math.max(-1, Math.min(1, d * (on ? 4 : 3)));
+        return { gas: e < 0 || on, throttle: Math.max(0.25, Math.min(1, 0.5 - e * 0.4)), brake: e > 2 && !on, axis, hand: Math.abs(c) > 0.006 && sp > 9 && !on && Math.abs(axis) > 0.15 };
+      }
       const ahead = P[(st.idx + 22) % N];
       let diff = Math.atan2(ahead.x - st.x, ahead.z - st.z) - st.head;
       while (diff > Math.PI) diff -= 2 * Math.PI; while (diff < -Math.PI) diff += 2 * Math.PI;
@@ -838,8 +910,8 @@ const ENGINE = {
       updateAudio();
       // HUD
       if (st.phase !== 'idle') {
-        H$.time.textContent = fmt(st.phase === 'race' || st.phase === 'done' ? st.t : 0);
-        H$.lap.textContent = `SECTEUR ${Math.min(SECTORS.length + 1, st.sec.length + 1)}/${SECTORS.length + 1}`;
+        if (DR) drawDrift(); else H$.time.textContent = fmt(st.phase === 'race' || st.phase === 'done' ? st.t : 0);
+        if (!DR) H$.lap.textContent = `SECTEUR ${Math.min(SECTORS.length + 1, st.sec.length + 1)}/${SECTORS.length + 1}`;
         if (st.phase === 'race') { const bar = H$[`s${st.sec.length}`]; if (bar && !bar.className) bar.className = 'cur'; }
         if (st.phase === 'race' && st.t > 1.2 && H$.center.textContent) { H$.center.textContent = ''; H$.center.className = 'dh-center'; }
         H$.speed.textContent = Math.round(Math.abs(st.vl) * 3.6);
@@ -854,7 +926,7 @@ const ENGINE = {
         }
         drawMap();
       }
-      if (st.phase === 'race' && (scoreT += dt) > 0.1) { scoreT = 0; api.score(Math.max(0, TIME_BASE - Math.round(st.t * 100))); }
+      if (st.phase === 'race' && (scoreT += dt) > 0.1) { scoreT = 0; api.score(DR ? DRV.live() : Math.max(0, TIME_BASE - Math.round(st.t * 100))); }
       sky.update(dt, camera.position);
       post.render(dt, Math.abs(st.vl) / ((carStatsCur || CARS[0]).top || 60) * (pov.on ? 0.5 : 1)); // vue conducteur : moins de flou, le tableau de bord reste net
       // Qualité automatique : on allège si l'ordinateur peine
@@ -878,7 +950,8 @@ const ENGINE = {
     if (import.meta.env.DEV) window.__driveSim = (sec) => { for (let i = 0; i < sec * 120 && st.phase !== 'done'; i++) { physics(1 / 120); race(1 / 120); } return { phase: st.phase, t: st.t, sec: st.sec }; }; // tests : simule sans attendre l'affichage
 
     function begin() {
-      st.ghost = pickGhost();
+      st.ghost = DR ? null : pickGhost();
+      if (DR) { DRV = createDrift(); drMult(1); if (import.meta.env.DEV) window.__drift = DRV; }
       buildGhostMesh();
       st.rid = (st.rid || 0) + 1;
       Object.assign(st, { phase: 'intro', introT: INTRO, count: 3.5, lastN: 0, cps: new Set(), sec: [], t: 0, prevF: 0, prog: 0, frames: [], frameT: 0, wrongT: 0, doneT: 0, stun: 0, stuckT: 0 });
@@ -888,12 +961,13 @@ const ENGINE = {
       for (let k = 0; k < 3; k++) H$[`s${k}`].className = '';
       if (garage) { garage = null; podium.visible = false; keyLight.intensity = 0; $h('fs').style.display = ''; viewOffset(); setupCar(false); }
       place(4); lastResult = null; skid.count = skidK = 0; showRaceHud(true); showTouch(); updateCamera(0, true);
-      api.score(TIME_BASE);
+      api.score(DR ? 0 : TIME_BASE);
     }
     return {
       idle() { st.phase = 'idle'; place(4); showRaceHud(false); showTouch(); H$.title.className = 'dh-title'; },
       start() { mixer.close(); clearTimeout(resumeT); resumeT = 0; demo.by = 0; if (document.activeElement?.tagName === 'SELECT') document.activeElement.blur(); audioStart(); Object.keys(keys).forEach((k) => (keys[k] = false)); paused = false; if (ready) begin(); else wantStart = true; },
       refresh() { setupCar(); },
+      redeco() { if (car) setupCar(false); }, // l'écurie vient d'arriver : la voiture prend ses couleurs
       // écran de départ : choix du fantôme (mon record ou le n°1 de la semaine)
       mountExtra(el) {
         if (!el) return;
@@ -905,6 +979,7 @@ const ENGINE = {
       },
       // envoi du chrono : avec le circuit et la voiture, pour les records par circuit
       async submit(act, { score, token, trace }) {
+        if (DR) return act('drive_mode_submit', { mode: 'drivedrift', score, token, trace }, { quiet: true });
         const car = lastRun?.car || CARS[0].id;
         try { return await act('drive_submit', { mode: GGAME, track: TRK.id, car, score, token, trace }, { quiet: true }); }
         catch (e) { // base pas encore à jour : la course compte quand même pour la semaine ou le défi
@@ -914,6 +989,7 @@ const ENGINE = {
       },
       // score accepté : on envoie le tracé s'il est le meilleur de la période (fantômes) ou un record du circuit
       afterScore(r, score) {
+        if (DR) return loadTeam();
         if (!api.call || !lastRun || lastRun.score !== score) return;
         const run = lastRun; lastRun = null;
         const frames = run.frames.filter((_, i) => i % 2); // 20 images/s ici, 10 au serveur
@@ -942,7 +1018,7 @@ const ENGINE = {
         if (k === 'Space' || e.key === ' ') keys.hand = down;
         if (!down) return;
         if (st.phase === 'intro') st.introT = 0; // n'importe quelle touche passe le survol
-        if (k === 'KeyR') { place(st.idx); flash('VOITURE REPLACÉE', 1); }
+        if (k === 'KeyR') { if (DR) drift(DRV.hit()); place(st.idx); flash('VOITURE REPLACÉE', 1); }
         if (k === 'Enter' || k === 'NumpadEnter' || k === 'Backspace') { restart(); return; }
         if (k === 'KeyC') camMode = (camMode + 1) % 3;
         if (k === 'KeyM') setMuted(!muted);
@@ -984,6 +1060,19 @@ const libre = (t) => ({
   rewardText: 'Entraînement : pas de Pomels et rien pour la semaine, mais tes records de circuit et tes médailles comptent.',
   create: (canvas, api) => ENGINE.create(canvas, { ...api, libre: t }),
 });
+// Drift (#/pomel-drive-drift) : un tour du circuit de la semaine, des points à la glisse, qui comptent aussi pour l'écurie
+let lastDrift = null;
+const DRIFT = {
+  ...ENGINE,
+  title: 'Drive · <b>drift</b>', kicker: 'Drift · la guerre des écuries',
+  get intro() { const t = trackOfWeek(); return `<b>${t.name}</b>, un tour. Plus tu glisses longtemps, vite et en travers, plus ta série grossit. Change de côté sans t’arrêter pour monter jusqu’à ×5, frôle les murs, mais n’y touche pas : la série en cours serait perdue.`; },
+  controls: '← → + ESPACE PARTIR EN GLISSE · GARDE LES GAZ (↑) ET TOURNE POUR LA TENIR · ↓ FREINER · R REPLACER · ENTRÉE RECOMMENCER · C CAMÉRA · P PAUSE',
+  rewardText: 'Environ 8 Pomels pour 1 000 points. Chaque partie rapporte aussi 1 à 100 points à ton écurie : le maximum est à 40 000.',
+  fmt: null,
+  overTitle: (score) => `<b>${Math.round(score).toLocaleString('fr-FR')}</b> points${lastDrift?.score === score ? ` · meilleure série ${lastDrift.best.toLocaleString('fr-FR')}` : ''}`,
+  create: (canvas, api) => ENGINE.create(canvas, { ...api, drift: true }),
+};
+Object.defineProperty(DRIFT, 'track', { get: () => trackOfWeek() });
 Object.defineProperty(ENGINE, 'track', { get: () => trackOfWeek() });
-ENGINE.variant = (game, mode, arg) => (mode === 'libre' ? libre(trackById(arg) || trackOfWeek()) : game === 'drivedefi' ? { ...DEFI, track: defiOfDay().track } : ENGINE);
+ENGINE.variant = (game, mode, arg) => (mode === 'libre' ? libre(trackById(arg) || trackOfWeek()) : game === 'drivedefi' ? { ...DEFI, track: defiOfDay().track } : game === 'drivedrift' ? DRIFT : ENGINE);
 export default ENGINE;

@@ -286,3 +286,13 @@ alter table pokepom_wishes enable row level security;
 alter table push_subs enable row level security;
 alter table push_count enable row level security;
 alter table push_config enable row level security;
+
+-- ═══ Pomel Drive : la guerre des écuries (nouveauté « drive_ecuries ») ═══
+-- Une écurie = un groupe. ecurie_runs : les 3 meilleurs résultats de la semaine de chaque pilote, par mode.
+alter table groups add column if not exists livery jsonb;
+create table if not exists ecurie_runs (id bigint generated always as identity primary key, week text not null, group_id uuid not null references groups(id) on delete cascade,
+  user_id uuid not null references profiles(id) on delete cascade, mode text not null, score bigint not null, pts int not null, at timestamptz not null default now());
+create index if not exists ecurie_runs_week on ecurie_runs (week, group_id, mode, user_id);
+create table if not exists ecurie_champions (week text primary key, group_id uuid references groups(id) on delete set null, name text not null, pts int not null, livery jsonb, at timestamptz not null default now());
+alter table ecurie_runs enable row level security;
+alter table ecurie_champions enable row level security;

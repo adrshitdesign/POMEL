@@ -237,6 +237,25 @@ export const SHOP = [
   { id: 'car_kit_1', type: 'car', cat: 'kit', name: 'Kit Rue', price: 2000 },
   { id: 'car_kit_2', type: 'car', cat: 'kit', name: 'Kit Sport', price: 6000, req: 'car_kit_1' },
   { id: 'car_kit_3', type: 'car', cat: 'kit', name: 'Kit Course', price: 15000, req: 'car_kit_2' },
+  // Déco des voitures (nouveauté « drive_ecuries ») : purement esthétique, valable sur toutes les voitures (dessins : games/drive/livery.js)
+  { id: 'car_d_num', type: 'car', cat: 'num', name: 'Numéro de course', price: 3000 },
+  { id: 'car_d_bandes', type: 'car', cat: 'motif', value: 'bandes', name: 'Bandes rallye', price: 4000 },
+  { id: 'car_d_virgule', type: 'car', cat: 'motif', value: 'virgule', name: 'Virgule latérale', price: 4000 },
+  { id: 'car_d_damier', type: 'car', cat: 'motif', value: 'damier', name: 'Damier', price: 8000 },
+  { id: 'car_d_eclair', type: 'car', cat: 'motif', value: 'eclair', name: 'Éclair', price: 12000 },
+  { id: 'car_d_flammes', type: 'car', cat: 'motif', value: 'flammes', name: 'Flammes', price: 15000 },
+  { id: 'car_d_tranches', type: 'car', cat: 'motif', value: 'tranches', name: 'Tranches de pomelo', price: 20000 },
+  { id: 'car_d_jnoir', type: 'car', cat: 'jantes', value: '#16171B', name: 'Jantes noires', price: 3000 },
+  { id: 'car_d_jblanc', type: 'car', cat: 'jantes', value: '#F1EEE6', name: 'Jantes blanches', price: 3000 },
+  { id: 'car_d_jzeste', type: 'car', cat: 'jantes', value: '#F5CF4A', name: 'Jantes zeste', price: 6000 },
+  { id: 'car_d_jor', type: 'car', cat: 'jantes', value: '#C8922B', name: 'Jantes or', price: 10000 },
+  { id: 'car_d_nzeste', type: 'car', cat: 'neon', value: '#FFC93C', name: 'Néon zeste', price: 8000 },
+  { id: 'car_d_nrose', type: 'car', cat: 'neon', value: '#FF4F81', name: 'Néon rose', price: 8000 },
+  { id: 'car_d_ncyan', type: 'car', cat: 'neon', value: '#29D8FF', name: 'Néon cyan', price: 8000 },
+  { id: 'car_d_nvert', type: 'car', cat: 'neon', value: '#4CFF8A', name: 'Néon vert', price: 8000 },
+  { id: 'car_d_frose', type: 'car', cat: 'fumee', value: '#FF8FB0', name: 'Fumée rose', price: 10000 },
+  { id: 'car_d_fzeste', type: 'car', cat: 'fumee', value: '#FFD966', name: 'Fumée zeste', price: 10000 },
+  { id: 'car_d_fviolet', type: 'car', cat: 'fumee', value: '#B58CFF', name: 'Fumée violette', price: 10000 },
   // ── Nouveautés Monop' (déc. 2026, validées par Adr) ──
   { id: 't_corresp', type: 'title', name: 'Correspondance ratée', price: 3000 },
   { id: 't_sens', type: 'title', name: 'Assis dans le sens de la marche', price: 4000 },
@@ -316,9 +335,11 @@ export const GAMES = {
   drive: { name: 'Pomel Drive', icon: 'car', unit: 'chrono', perPoint: 0.036, cap: 6500, timeBase: 12000, max: 9000, feature: 'drive' },
   // Défi du jour : même circuit et même voiture pour tout le monde, classement du jour à part
   drivedefi: { name: 'Drive · défi du jour', icon: 'car', unit: 'chrono', perPoint: 0.024, cap: 2600, timeBase: 12000, max: 9000, feature: 'drive' },
+  // Drift (nouveauté « drive_ecuries ») : un tour, des points à la glisse. Rapporte aussi des points à l'écurie (ecuries.js).
+  drivedrift: { name: 'Drive · drift', icon: 'car', unit: 'points', perPoint: 0.008, cap: 4000, max: 250000, feature: 'drive_ecuries' },
 };
 // Page de chaque jeu (#/…)
-export const GAME_ROUTE = { snake: 'serpent', rer: 'rer-runner', flappy: 'flappy', tetris: 'tetris', g2048: 'jeu-2048', drive: 'pomel-drive', drivedefi: 'pomel-drive-defi' };
+export const GAME_ROUTE = { snake: 'serpent', rer: 'rer-runner', flappy: 'flappy', tetris: 'tetris', g2048: 'jeu-2048', drive: 'pomel-drive', drivedefi: 'pomel-drive-defi', drivedrift: 'pomel-drive-drift' };
 // Affichage d'un score : chrono pour les contre-la-montre (« 2:58,40 »), nombre pour les autres
 export function scoreText(game, score) {
   const g = GAMES[game];

@@ -3,6 +3,7 @@
 // Progression : la Citadine (rang D) est offerte ; chaque rang suivant s'achète avec la voiture d'avant et un permis
 // (meilleur chrono). Les kits de préparation donnent des points de réglage. Le serveur vérifie tout (shop_buy).
 // Sur un cadre étroit (téléphone), le panneau passe sous l'image.
+import { ACCENTS } from './ecuries.js';
 import { icon } from '../../lib/icons.js';
 import { esc } from '../../lib/dom.js';
 import { nf } from '../../lib/fmt.js';
@@ -85,6 +86,12 @@ const CSS = `
 .dg-sheet .dg-bar, .dg-sheet .dg-pip:not(.on) { background: var(--line-2); }
 .dg-sheet .dg-act { background: var(--surface-2); }
 .dg-sheet .dg-act .ok { color: var(--leaf); }
+.dg-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(255, 255, 255, .07); }
+.dg-tabs button, .dg-chips button { border: 0; background: none; color: inherit; font: 600 13px var(--font, sans-serif); padding: 9px 12px; border-radius: 9px; cursor: pointer; min-height: 38px; }
+.dg-tabs .on { background: #F5CF4A; color: #0D1712; } .dg-sheet .dg-tabs, .dg-sheet .dg-chips button:not(.on) { background: var(--surface-2); }
+.dg-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; } .dg-chips button { background: rgba(255, 255, 255, .08); display: inline-flex; align-items: center; gap: 6px; } .dg-chips button svg { width: 13px; height: 13px; opacity: .7; } .dg-chips .on { background: #F5CF4A !important; color: #0D1712; }
+.dg-num { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .dg-num b { min-width: 40px; text-align: center; font: 800 24px var(--font, sans-serif); font-variant-numeric: tabular-nums; } .dg-num .dg-step { width: auto; min-width: 36px; font-weight: 700; font-size: 12px; }
+.dg-team { width: 100%; justify-content: center; }
 .dg.narrow .dg-head { max-width: calc(100% - 120px); top: 10px; left: 12px; }
 .dg.narrow .dg-name { font-size: 20px; margin: 2px 0 0; }
 .dg.narrow .dg-text, .dg.narrow .dg-hint, .dg.narrow .dg-top .go { display: none; }
@@ -93,19 +100,30 @@ const CSS = `
 .dg.narrow .dg-top { top: 8px; right: 8px; }
 `;
 
-export function mountGarage(host, { me, act, confirmBox, toast, best, engine, onClose, play }) {
+export function mountGarage(host, { me, act, confirmBox, toast, best, engine, onClose, play, team = () => null, deco: decoOn = () => false }) {
   if (!document.getElementById('dg-css')) { const s = document.createElement('style'); s.id = 'dg-css'; s.textContent = CSS; document.head.appendChild(s); }
   const frame = host.closest('[data-frame]') || host.parentElement;
   const sheet = document.createElement('div'); sheet.className = 'dg-sheet'; sheet.hidden = true;
   frame.after(sheet);
   host.className = 'dg hidden';
-  let setup = loadSetup(me().owned), view = setup.car, myBest = 0, preview = null, open = false, narrow = false;
+  let setup = loadSetup(me().owned), view = setup.car, myBest = 0, preview = null, open = false, narrow = false, tab = 'meca', tryD = null; // tryD : déco essayée, pas encore achetée
   const paints = SHOP.filter((i) => i.type === 'car' && i.cat === 'paint');
   const item = (id) => SHOP.find((i) => i.id === id);
   // état d'achat d'un objet à prérequis : 'owned' | 'buy' | 'req' (objet d'avant manquant) | 'permis'
   const status = (it, owned) => owned.includes(it.id) ? 'owned' : it.req && !owned.includes(it.req) ? 'req' : it.reqScore != null && myBest < it.reqScore ? 'permis' : 'buy';
   const lock = '<span class="lk">' + icon('lock') + '</span>';
-  const show = () => { if (open) engine.showroom?.({ car: view, paint: preview ?? (view === setup.car ? setup.paint[view] : null) ?? null }); };
+  const show = () => { if (open) engine.showroom?.({ car: view, paint: preview ?? (view === setup.car ? setup.paint[view] : null) ?? null, ...(decoOn() ? { deco: { ...setup.deco, ...tryD } } : {}) }); };
+  const DECO = Object.fromEntries(['motif', 'jantes', 'neon', 'fumee'].map((c) => [c, SHOP.filter((i) => i.type === 'car' && i.cat === c)]));
+  // onglet Déco : couleurs de l'écurie, motif et sa couleur, numéro, jantes, néon, fumée (livery.js)
+  const decoHtml = (owned) => {
+    const d = { ...setup.deco, ...tryD }, t = team(), has = (id) => owned.includes(id), price = (i) => `${esc(i.name)}${has(i.id) ? '' : ` · ${nf(i.price)} Pomels`}`;
+    const sws = (slot, title) => `<div class="dg-sec"><span class="dg-label"><span>${title}</span><span>${esc(DECO[slot].find((i) => i.id === d[slot])?.name || 'Aucun')}</span></span><div class="dg-sws" role="radiogroup" aria-label="${title}"><button class="dg-sw ${d[slot] ? '' : 'on'}" data-deco="${slot}" data-id="" title="Aucun" aria-label="${title} : aucun" style="background:repeating-linear-gradient(45deg,#333 0 4px,#555 4px 8px)"></button>${DECO[slot].map((i) => `<button class="dg-sw ${d[slot] === i.id ? 'on' : ''}" data-deco="${slot}" data-id="${i.id}" title="${price(i)}" aria-label="${price(i)}" style="background:${i.value}">${has(i.id) ? '' : lock}</button>`).join('')}</div></div>`;
+    return `<div class="dg-sec"><button class="dg-btn dg-team ${d.team && t ? 'go' : ''}" data-team aria-pressed="${!!(d.team && t)}" ${t ? '' : 'disabled'}>${icon('group')}${t ? `Couleurs de l’écurie ${esc(t.name)}` : 'Couleurs d’écurie : rejoins un groupe'}</button></div>
+      <div class="dg-sec"><span class="dg-label"><span>Motif</span><span>${esc(DECO.motif.find((i) => i.id === d.motif)?.name || 'Aucun')}</span></span><div class="dg-chips"><button class="${d.motif ? '' : 'on'}" data-deco="motif" data-id="">Aucun</button>${DECO.motif.map((i) => `<button class="${d.motif === i.id ? 'on' : ''}" data-deco="motif" data-id="${i.id}" title="${price(i)}">${has(i.id) ? '' : icon('lock')}${esc(i.name)}</button>`).join('')}</div>
+        <div class="dg-sws" role="radiogroup" aria-label="Couleur du motif">${ACCENTS.map((c) => `<button class="dg-sw ${(d.c2 || ACCENTS[0]) === c ? 'on' : ''}" data-c2="${c}" aria-label="Couleur du motif ${c}" style="background:${c}"></button>`).join('')}</div></div>
+      <div class="dg-sec"><span class="dg-label"><span>Numéro</span><span>${d.num == null ? 'Aucun' : `n° ${d.num}`}</span></span><div class="dg-num"><button class="dg-step" data-num="-1" aria-label="Numéro précédent">${icon('minus')}</button><b>${d.num ?? '–'}</b><button class="dg-step" data-num="1" aria-label="Numéro suivant">${icon('plus')}</button><button class="dg-step" data-num="10" aria-label="Plus dix">+10</button>${d.num != null ? '<button class="dg-btn" data-num="x">Retirer</button>' : ''}${has('car_d_num') ? '' : `<button class="dg-btn go" data-buynum>${icon('lock')}${nf(item('car_d_num').price)} Pomels</button>`}</div></div>
+      ${sws('jantes', 'Jantes')}${sws('neon', 'Néon')}${sws('fumee', 'Fumée')}`;
+  };
 
   const panelHtml = () => {
     const owned = me().owned, budget = tuningBudget(owned);
@@ -124,7 +142,13 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
       else if (st === 'permis') action = `<span>${permis}</span><button class="dg-btn" disabled>${icon('lock')}${nf(ci.price)} Pomels</button>`;
       else action = `<span class="ok">Permis obtenu.</span><button class="dg-btn go" data-buy="${ci.id}">${icon('car')}Acheter · ${nf(ci.price)} Pomels</button>`;
     } else if (!driving) action = `<button class="dg-btn go" data-use="${view}">${icon('car')}Prendre cette voiture</button>`;
-    return `<div class="dg-sec">${STATS.map(([name, f, lo, hi, txt]) => `<div class="dg-stat"><span>${name}</span><b>${txt(tuned) !== txt(base) ? `<s>${txt(base).replace('0-100 en ', '')}</s> ` : ''}${txt(tuned)}</b><span class="dg-bar"><i style="width:${pct(f(tuned), lo, hi)}%"></i><i class="base" style="width:${pct(f(base), lo, hi)}%"></i></span></div>`).join('')}</div>
+    const tabs = decoOn() && driving ? `<div class="dg-tabs" role="tablist">${[['meca', 'Mécanique'], ['deco', 'Déco']].map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>` : '';
+    const paintHtml = `<div class="dg-sec"><span class="dg-label"><span>Peinture</span><span>${esc(paints.find((p) => p.id === (preview ?? cur))?.name || 'D’origine')}</span></span><div class="dg-sws" role="radiogroup" aria-label="Peinture">
+        <button class="dg-sw ${!(preview ?? cur) ? 'on' : ''}" data-paint="" title="Couleur d’origine" aria-label="Couleur d’origine" style="background:repeating-linear-gradient(45deg,#333 0 4px,#555 4px 8px)"></button>
+        ${paints.map((i) => { const has = owned.includes(i.id); return `<button class="dg-sw ${(preview ?? cur) === i.id ? 'on' : ''}" data-paint="${i.id}" title="${esc(i.name)}${has ? '' : ' · ' + nf(i.price) + ' Pomels'}" aria-label="${esc(i.name)}${has ? '' : ', ' + nf(i.price) + ' Pomels'}" style="background:${i.value}">${has ? '' : lock}</button>`; }).join('')}
+      </div></div>`;
+    if (tabs && tab === 'deco') return tabs + paintHtml + decoHtml(owned);
+    return tabs + `<div class="dg-sec">${STATS.map(([name, f, lo, hi, txt]) => `<div class="dg-stat"><span>${name}</span><b>${txt(tuned) !== txt(base) ? `<s>${txt(base).replace('0-100 en ', '')}</s> ` : ''}${txt(tuned)}</b><span class="dg-bar"><i style="width:${pct(f(tuned), lo, hi)}%"></i><i class="base" style="width:${pct(f(base), lo, hi)}%"></i></span></div>`).join('')}</div>
       ${action ? `<div class="dg-act">${action}</div>` : ''}
       ${driving ? `<div class="dg-sec"><span class="dg-label"><span>Réglages</span><span>${budget - used} / ${budget} libre${budget - used > 1 ? 's' : ''}</span></span>
         ${TUNING.map((t) => { const v = setup.tune[t.id]; return `<div class="dg-tune"><span><b>${t.name}</b><small>${Object.entries(t.up).map(([k, u]) => `${UP_NAMES[k]} +${(Math.max(1, v) * u * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`).join(' · ')}${v ? '' : ' par point'}</small></span>
@@ -133,10 +157,7 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
           <button class="dg-step" data-tune="${t.id}" data-d="1" aria-label="${t.name} plus" ${v >= TUNING_MAX || used >= budget ? 'disabled' : ''}>${icon('plus')}</button></span></div>`; }).join('')}
         <div class="dg-tune"><small style="grid-column:1/-1">Préparation : ${KITS.map((k) => `<span style="color:${owned.includes(k) ? '#F5CF4A' : 'inherit'}">${esc(item(k).name)}</span>`).join(' · ')}</small>
           ${nextKit ? (status(nextKit, owned) === 'buy' ? `<button class="dg-btn" data-buy="${nextKit.id}" style="grid-column:1/-1;justify-content:center">+2 points de réglage · ${nf(nextKit.price)} Pomels</button>` : '') : ''}</div></div>
-      <div class="dg-sec"><span class="dg-label"><span>Peinture</span><span>${esc(paints.find((p) => p.id === (preview ?? cur))?.name || 'D’origine')}</span></span><div class="dg-sws" role="radiogroup" aria-label="Peinture">
-        <button class="dg-sw ${!(preview ?? cur) ? 'on' : ''}" data-paint="" title="Couleur d’origine" aria-label="Couleur d’origine" style="background:repeating-linear-gradient(45deg,#333 0 4px,#555 4px 8px)"></button>
-        ${paints.map((i) => { const has = owned.includes(i.id); return `<button class="dg-sw ${(preview ?? cur) === i.id ? 'on' : ''}" data-paint="${i.id}" title="${esc(i.name)}${has ? '' : ' · ' + nf(i.price) + ' Pomels'}" aria-label="${esc(i.name)}${has ? '' : ', ' + nf(i.price) + ' Pomels'}" style="background:${i.value}">${has ? '' : lock}</button>`; }).join('')}
-      </div></div>` : ''}
+      ${tabs ? '' : paintHtml}` : ''}
       <details class="dg-credits"><summary>Crédits : musique et modèles 3D</summary>
         <ul><li>Musique de l’autoradio : @pas2reponse</li>
         ${CARS.map((c) => `<li>« ${esc(c.credit.title)} » par <a href="${c.credit.url}" target="_blank" rel="noopener">${esc(c.credit.author)}</a>, CC-BY 4.0 (en jeu : ${esc(c.name)})</li>`).join('')}
@@ -173,7 +194,7 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
     return true;
   };
   const pick = (id) => {
-    view = id; preview = null;
+    view = id; preview = null; tryD = null;
     if (hasCar(view, me().owned) && view !== setup.car) { setup.car = view; return commit(); }
     draw(); show(); best?.().then((b) => { myBest = b; draw(); }); // record à jour (il a pu tomber depuis l'ouverture)
   };
@@ -199,6 +220,26 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
       if (v < 0 || v > TUNING_MAX || (d > 0 && used >= tuningBudget(me().owned))) return;
       setup.tune[id] = v; return commit();
     }
+    const tb = e.target.closest('[data-tab]'); if (tb) { tab = tb.dataset.tab; tryD = null; draw(); return show(); }
+    if (e.target.closest('[data-team]')) { setup.deco.team = !setup.deco.team; return commit(); }
+    const c2 = e.target.closest('[data-c2]'); if (c2) { setup.deco.c2 = c2.dataset.c2; return commit(); }
+    const nb = e.target.closest('[data-num]');
+    if (nb) { // le numéro se choisit d'abord, il s'achète une fois pour toutes
+      const cur = tryD?.num ?? setup.deco.num, v = nb.dataset.num === 'x' ? null : cur == null ? 7 : (cur + +nb.dataset.num + 100) % 100;
+      if (me().owned.includes('car_d_num') || v == null) { setup.deco.num = v; tryD = null; return commit(); }
+      tryD = { ...tryD, num: v }; draw(); return show();
+    }
+    if (e.target.closest('[data-buynum]')) { if (!(await buy('car_d_num', 'Acheter le numéro de course pour 3 000 Pomels ? Tu pourras en changer quand tu veux, sur toutes tes voitures.'))) return; setup.deco.num = tryD?.num ?? setup.deco.num ?? 7; tryD = null; return commit(); }
+    const dc = e.target.closest('[data-deco]');
+    if (dc) {
+      const slot = dc.dataset.deco, id = dc.dataset.id || null;
+      if (id && !me().owned.includes(id)) { // essai sur la voiture, puis proposition d'achat
+        tryD = { [slot]: id }; draw(); show(); const it = item(id);
+        const okB = await buy(id, `Acheter « ${esc(it.name)} » pour ${nf(it.price)} Pomels ? Valable sur toutes tes voitures.`);
+        tryD = null; if (!okB) { draw(); show(); return; }
+      }
+      setup.deco[slot] = id; return commit();
+    }
     const p = e.target.closest('[data-paint]');
     if (p) {
       const id = p.dataset.paint || null;
@@ -223,14 +264,14 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
   window.addEventListener('keydown', onKey);
   const api = {
     open() {
-      setup = loadSetup(me().owned); view = setup.car; preview = null; open = true;
+      setup = loadSetup(me().owned); view = setup.car; preview = null; tryD = null; open = true;
       host.classList.remove('hidden'); draw(); show();
       best?.().then((b) => { myBest = b; draw(); });
       host.querySelector('[data-close]')?.focus({ preventScroll: true });
     },
     close(toRace) {
       if (!open) return;
-      open = false; preview = null; host.classList.add('hidden'); sheet.hidden = true; sheet.innerHTML = '';
+      open = false; preview = null; tryD = null; host.classList.add('hidden'); sheet.hidden = true; sheet.innerHTML = '';
       if (!toRace) engine.showroom?.(null);
       onClose?.(toRace);
     },

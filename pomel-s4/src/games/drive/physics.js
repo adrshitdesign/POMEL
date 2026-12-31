@@ -16,6 +16,10 @@ const RHO = 1.2, CRR = 0.013, EFF = 0.88, LS = 0.1, SIGMA = 0.35, KP = 16;
 // Réglé avec un pilote auto : ~1 s de mieux au tour sur les circuits rapides, 3 à 4 s dans les épingles ; zigzaguer en ligne
 // droite perd toujours du temps (vrai jusqu'à grip 0.12 / push 4, faux à 0.2 / 6 : revérifier avant de monter).
 const DRIFT = { charge: 2.2, push: 4, last: 0.9, grip: 0.12 };
+// Mode Drift seulement (fiche avec glisse : 1) : une fois la voiture en travers, la direction dose l'angle et le virage.
+// a0, a1 : angle (rad) direction à peine tournée / à fond ; grip : part de l'adhérence qui tourne la voiture ;
+// scrub : freinage de la glisse ; keep : temps (s) sans tourner avant que la voiture se remette droite.
+const GLISSE = { a0: 0.16, a1: 0.66, grip: 0.96, scrub: 0.3, keep: 0.55, lag: 5.5 };
 const TAU = 2 * Math.PI / 60; // tr/min → rad/s
 
 // Fiches techniques (masse, empattement, voie, hauteur du centre de gravité, part du poids sur l'avant…)
@@ -57,7 +61,7 @@ export function vehicle(c) {
 }
 
 export function resetDrive(st) {
-  Object.assign(st, { gi: 0, erpm: 0, shiftT: 0, shiftCd: 0, boost: 0, limT: 0, aF: 0, aR: 0, fyD: 0, axF: 0, ayF: 0, rollV: 0, pitchV: 0, spin: 0, slip: 0, thr: 0, load: 0, shifted: 0, handT: 0, sd: 0, dq: 0, dqOn: 0 });
+  Object.assign(st, { gi: 0, erpm: 0, shiftT: 0, shiftCd: 0, boost: 0, limT: 0, aF: 0, aR: 0, fyD: 0, axF: 0, ayF: 0, rollV: 0, pitchV: 0, spin: 0, slip: 0, thr: 0, load: 0, shifted: 0, handT: 0, sd: 0, dq: 0, dqOn: 0, gl: 0, gq: 0, gt: 0 });
 }
 
 const engineTorque = (V, w, thr, boost, cut) => {
@@ -72,6 +76,10 @@ const axleCap = (V, mu, Fz, dF) => {
   if (l < 0) { r += l; l = 0; } else if (r < 0) { l += r; r = 0; }
   return wheelCap(V, mu, l) + wheelCap(V, mu, r);
 };
+
+// Voiture préparée pour le mode Drift (cars.js + réglages → fiche) : propulsion, plus de couple, glisse tenue aux gaz.
+// Une fiche à part : la conduite des autres modes n'y touche pas.
+export const driftSheet = (c) => Object.assign(vehicle({ ...c, accel: c.accel * 1.3 }), { drive: 'R', glisse: 1 });
 
 // Un pas de calcul. st : état (x, z, head, vx, vz, yaw, steer…), inp : commandes, env : { racing, curb, rev }
 // Relief (facultatif) : env.gx, env.gz = poids qui tire la voiture dans la pente (m/s²) ; env.load = poids apparent
@@ -214,16 +222,34 @@ export function driveStep(st, inp, V, dt, env) {
   // plus un rappel doux vers la trajectoire quand ça glisse. Coupée au frein à main et pendant la glisse qui suit, pour laisser drifter.
   st.handT = inp.hand ? 0.7 : Math.max(0, (st.handT || 0) - dt);
   if (!st.handT) { const lim = (mu * G) / Math.max(speed, 2), rk = Math.max(-lim, Math.min(lim, (u * Math.tan(st.sd)) / L)) + 0.8 * beta * (u < 0 ? -1 : 1); dr += (rk - r) * ((3.2 * V.esc) / c.hand); }
+  let glA = null;
+  if (V.glisse) {
+    // en travers : on y entre d'un coup de frein à main en tournant, on y reste tant qu'on tourne avec les gaz
+    const q0 = Math.max(-1, Math.min(1, drv / Math.max(maxSteer, 1e-3))), sp = Math.hypot(u, v);
+    if (racing && inp.hand && u > 7 && Math.abs(q0) > 0.15 && !(st.gl > 0)) { st.gl = 0.01; st.gq = q0 * 0.3; st.gt = GLISSE.keep; }
+    if (st.gl > 0) {
+      st.gt = Math.abs(q0) > 0.12 ? GLISSE.keep : st.gt - dt;
+      const hold = racing && sp > 6 && u > 0 && st.gt > 0 && (gasV > 0 || inp.hand || inp.brake || st.gt > GLISSE.keep * 0.4);
+      st.gl = hold ? Math.min(1, st.gl + dt * 5) : Math.max(0, st.gl - dt * 3);
+      st.gq += ((hold ? q0 : 0) - st.gq) * (1 - Math.exp(-dt * GLISSE.lag * (inp.hand ? 1.5 : 1)));
+      const q = st.gq, a = Math.abs(q), bt = -Math.sign(q) * Math.min(1, a * 6) * (GLISSE.a0 + (GLISSE.a1 - GLISSE.a0) * a) * (hold ? 1 : 0);
+      const an = q * GLISSE.grip * mu * G * (1 - 0.35 * brake), b2 = Math.atan2(v, Math.max(u, 0.5));
+      const at = -GLISSE.scrub * mu * G * Math.min(1, Math.abs(b2) / GLISSE.a1) - brake * 0.55 * mu * G - (inp.hand ? 0.28 * mu * G : 0) - Fdrag / m;
+      glA = [(Math.max(0, Fdrive) / m) + (at * u - an * v) / Math.max(sp, 1), (at * v + an * u) / Math.max(sp, 1)];
+      dr = dr * (1 - st.gl) + (an / Math.max(sp, 4) + 7 * (b2 - bt) - r) * 14 * st.gl; // rotation : suit la trajectoire, plus l'angle voulu
+    }
+  }
   const gu = env.gx ? env.gx * fx + env.gz * fz : 0, gv = env.gx ? env.gx * rx + env.gz * rz : 0; // pente
-  u += (axB + gu + v * r) * dt; v += (ayB + gv - u * r) * dt; r += dr * dt;
+  const mx = glA ? st.gl : 0, axT = mx ? axB * (1 - mx) + glA[0] * mx : axB, ayT = mx ? ayB * (1 - mx) + glA[1] * mx : ayB;
+  u += (axT + gu + v * r) * dt; v += (ayT + gv - u * r) * dt; r += dr * dt;
   if (thr < 0.02 && Math.abs(u) < 0.3 && !(st.gi === -1 && inp.brake)) u = 0;
   if (brake > 0 && Math.abs(u) < 0.6 && sgU !== 0 && Math.sign(u) !== sgU) u = 0; // les freins ne font pas reculer
   // À basse vitesse, le modèle dynamique laisse la place à une géométrie simple (pas de dérive à l'arrêt)
   const w = Math.min(1, Math.max(0, (Math.abs(u) - 2) / 4));
   if (w < 1) { const rk = (u * Math.tan(d)) / L; r = r * w + rk * (1 - w); v *= w + (1 - w) * Math.exp(-12 * dt); }
   const kf = 1 - Math.exp(-dt / 0.11);
-  st.axF += (axB - st.axF) * kf; st.ayF += (ayB - st.ayF) * kf;
-  st.ax = axB; st.ay = ayB;
+  st.axF += (axT - st.axF) * kf; st.ayF += (ayT - st.ayF) * kf;
+  st.ax = axT; st.ay = ayT;
   st.slip = Math.max(Math.abs(st.aR), Math.abs(st.aF) * 0.5, st.spin * 0.22, inp.hand && racing ? 0.2 : 0) * w * (speed > 4 ? 1 : 0);
   st.head += r * dt;
   const nfx = Math.sin(st.head), nfz = Math.cos(st.head);
@@ -231,10 +257,10 @@ export function driveStep(st, inp, V, dt, env) {
   st.x += st.vx * dt; st.z += st.vz * dt;
   // Caisse : roulis et tangage sur ressorts amortis
   const spring = (x, vel, target) => { const om = 10, z = 0.5; const a = om * om * (target - x) - 2 * z * om * vel; vel += a * dt; return [x + vel * dt, vel]; };
-  [st.roll, st.rollV] = spring(st.roll, st.rollV, Math.max(-0.09, Math.min(0.09, -ayB * 0.0085)));
-  [st.pitch, st.pitchV] = spring(st.pitch, st.pitchV, Math.max(-0.05, Math.min(0.05, -axB * 0.006)));
+  [st.roll, st.rollV] = spring(st.roll, st.rollV, Math.max(-0.09, Math.min(0.09, -ayT * 0.0085)));
+  [st.pitch, st.pitchV] = spring(st.pitch, st.pitchV, Math.max(-0.05, Math.min(0.05, -axT * 0.006)));
   st.vl = u; st.rpmN = st.erpm / V.wRed;
-  return { u, v, ax: axB };
+  return { u, v, ax: axT };
 }
 
 // 0 à 100 km/h en ligne droite, départ arrêté (même physique que la course)

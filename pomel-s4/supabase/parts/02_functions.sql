@@ -320,6 +320,7 @@ begin
         perform _credit(r.user_id, case i when 1 then 3000 when 2 then 2000 when 3 then 1500 else 750 end, 'weekly', 'Verger — #' || i || ' (' || r.n || ' arbres)');
       end loop;
       delete from orchard_trees where week = prev;
+      perform _ecurie_settle(prev);
       -- Une notification par joueur qui résume ses primes de la semaine (avant : versées sans prévenir)
       for r in select user_id, sum(amount) tot, count(*) n from tx where type = 'weekly' and at = now() group by user_id loop
         perform _notify(r.user_id, 'prime', 'Classements de la semaine : ' || r.n || case when r.n > 1 then ' primes' else ' prime' end || ', +' || _nf(r.tot::bigint) || ' Pomels. Le détail est dans ta banque.', '#/banque');
@@ -583,7 +584,7 @@ begin
   if it.id is null or it.hidden then perform _err('Objet introuvable.'); end if;
   if it.until is not null and _day() > it.until then perform _err('Édition limitée terminée : cet objet n’est plus en vente.'); end if;
   if exists (select 1 from profiles where id = u and owned @> jsonb_build_array(p_id)) then perform _err('Tu possèdes déjà cet objet.'); end if;
-  if it.type = 'car' then perform _need('drive'); end if;
+  if it.type = 'car' then perform _need(case when it.id like 'car\_d\_%' then 'drive_ecuries' else 'drive' end); end if;
   if it.req is not null and not exists (select 1 from profiles where id = u and owned @> jsonb_build_array(it.req)) then
     perform _err('Il te faut d’abord « ' || coalesce((select name from catalog where id = it.req), it.req) || ' ».');
   end if;
@@ -691,7 +692,7 @@ end $$;
 -- Rythme maximum crédible par jeu (points par seconde), avec une petite marge au démarrage
 -- (Drive : score = base − chrono ; un tour prend au moins 30 s, d'où 9 000 au plus en 30 s)
 create or replace function _score_rate(p_game text) returns numeric language sql immutable as $$
-  select case p_game when 'snake' then 2.5 when 'rer' then 5 when 'flappy' then 1.2 when 'tetris' then 1.2 when 'g2048' then 260 when 'drive' then 300 when 'drivedefi' then 300 else 5 end
+  select case p_game when 'snake' then 2.5 when 'rer' then 5 when 'flappy' then 1.2 when 'tetris' then 1.2 when 'g2048' then 260 when 'drive' then 300 when 'drivedefi' then 300 when 'drivedrift' then 2000 else 5 end
 $$;
 -- Score lisible : chrono « 2:58,40 » pour les contre-la-montre, « 1 234 fruits » sinon
 create or replace function _score_txt(p_game text, p_score bigint) returns text language plpgsql stable as $$
@@ -720,7 +721,7 @@ begin
 end $$;
 -- Au-delà de ce score, la partie est gelée : rien n'est payé ni classé tant qu'un admin n'a pas validé
 create or replace function _suspect_limit(p_game text) returns bigint language sql immutable as $$
-  select case p_game when 'snake' then 150 when 'rer' then 1500 else (_score_rate(p_game) * 1200 + 400)::bigint end
+  select case p_game when 'snake' then 150 when 'rer' then 1500 when 'drivedrift' then 130000 else (_score_rate(p_game) * 1200 + 400)::bigint end
 $$;
 create or replace function _session_check(u uuid, p_game text, p_token uuid, p_score bigint, p_min int default 0) returns text language plpgsql security definer set search_path = public as $$
 declare gs game_sessions; secs int;
@@ -782,7 +783,7 @@ begin
   if (select count(*) from duels where from_id = u and status = 'open') >= 3 then perform _err('Trois défis en cours au maximum.'); end if;
   if p_stake > 0 then perform _credit(u, -p_stake, 'duel', 'Défi lancé — mise'); end if;
   insert into duels (from_id, to_id, game, target, stake) values (u, p_to, p_game, best, p_stake) returning * into d;
-  perform _notify(p_to, 'defi', (select pseudo from profiles where id = u) || ' te défie : bats ' || _score_txt(p_game, best) || ' à ' || (select name from games where id = p_game) || ' d’ici demain.', '#/' || case p_game when 'g2048' then 'jeu-2048' when 'rer' then 'rer-runner' when 'snake' then 'serpent' when 'drive' then 'pomel-drive' when 'drivedefi' then 'pomel-drive-defi' else p_game end);
+  perform _notify(p_to, 'defi', (select pseudo from profiles where id = u) || ' te défie : bats ' || _score_txt(p_game, best) || ' à ' || (select name from games where id = p_game) || ' d’ici demain.', '#/' || case p_game when 'g2048' then 'jeu-2048' when 'rer' then 'rer-runner' when 'snake' then 'serpent' when 'drive' then 'pomel-drive' when 'drivedefi' then 'pomel-drive-defi' when 'drivedrift' then 'pomel-drive-drift' else p_game end);
   return jsonb_build_object('id', d.id, 'target', best);
 end $$;
 create or replace function _duel_check(u uuid, p_game text, p_score bigint) returns void language plpgsql security definer set search_path = public as $$
@@ -823,7 +824,7 @@ begin
     perform _flag(u, p_game, p_score, null, 'au-delà du maximum');
     return jsonb_build_object('error', 'Score refusé : impossible sur ce circuit. L’équipe est prévenue.', 'cheat', true);
   end if;
-  bad := _session_check(u, p_game, p_token, p_score, case when g.time_base is not null then 30 else 0 end); -- Drive : un tour, 30 s au moins
+  bad := _session_check(u, p_game, p_token, p_score, case when g.time_base is not null then 30 when p_game = 'drivedrift' then 35 else 0 end); -- Drive : un tour, 30 s au moins
   if bad is not null then return jsonb_build_object('error', bad || ' L’équipe est prévenue.', 'cheat', true); end if;
   -- Serpent : le serveur rejoue la partie (graine + virages) et compte lui-même les fruits.
   -- Un score envoyé sans avoir joué (console, appli externe) ne correspond à aucune partie possible.
@@ -855,7 +856,7 @@ begin
   return _score_apply(u, p_game, p_score);
 end $$;
 create or replace function _game_route(g text) returns text language sql immutable as $$
-  select case g when 'snake' then 'serpent' when 'rer' then 'rer-runner' when 'g2048' then 'jeu-2048' when 'drive' then 'pomel-drive' when 'drivedefi' then 'pomel-drive-defi' else g end
+  select case g when 'snake' then 'serpent' when 'rer' then 'rer-runner' when 'g2048' then 'jeu-2048' when 'drive' then 'pomel-drive' when 'drivedefi' then 'pomel-drive-defi' when 'drivedrift' then 'pomel-drive-drift' else g end
 $$;
 -- « On t'a dépassé » : prévient ceux du top 5 de la semaine qui viennent de perdre une place. Une fois par jeu et par jour au plus.
 create or replace function _passed(u uuid, p_game text, p_old bigint, p_new bigint) returns void language plpgsql as $$
@@ -2543,6 +2544,7 @@ begin
   if not exists (select 1 from profiles where id = p_user) then perform _err('Joueur introuvable.'); end if;
   if p_game is not null and not exists (select 1 from games where id = p_game) then perform _err('Jeu inconnu.'); end if;
   update profiles set scores = case when p_game is null then '{}' else scores - p_game end where id = p_user;
+  if p_game is null or p_game = 'drivedrift' then delete from ecurie_runs where user_id = p_user; end if;
   if p_game is null or p_game in ('drive', 'drivedefi') then delete from drive_records where user_id = p_user; delete from drive_ghosts where user_id = p_user; end if;
   delete from event_scores s using events e where s.event_id = e.id and s.user_id = p_user and not e.settled and (p_game is null or e.game = p_game);
   insert into admin_log (admin_id, target_id, action, detail) values (a, p_user, 'scores effacés', coalesce((select name from games where id = p_game), 'tous les jeux'));
@@ -2977,6 +2979,85 @@ end $$;
 -- ── Droits d'exécution ──────────────────────────────────────────
 -- Pomels gagnés : recalculé depuis l'historique (même résultat si on relance)
 update profiles p set won = coalesce((select sum(_won(t.type, t.amount, t.label)) from tx t where t.user_id = p.id), 0);
+
+-- ── Pomel Drive : la guerre des écuries (nouveauté « drive_ecuries ») ──
+-- Une écurie = un groupe. Chaque partie vaut 1 à 100 points. Par mode : les 3 meilleurs résultats de chaque pilote,
+-- et les 3 meilleurs pilotes de l'écurie (un groupe de 5 ne gagne pas juste parce qu'il est plus nombreux).
+-- Mêmes règles que src/games/drive/ecuries.js. Un résultat reste à l'écurie pour laquelle il a été couru.
+create or replace function _ecurie_pts(p_mode text, p_score bigint) returns int language sql immutable as $$
+  select case when coalesce(p_score, 0) <= 0 then 0 else greatest(1, least(100, round(p_score / case p_mode when 'drivedrift' then 400.0 else 1e9 end)))::int end
+$$;
+create or replace function _ecurie_table(p_week text) returns table (group_id uuid, mode text, user_id uuid, pts int, n int, counted boolean) language sql stable as $$
+  select x.group_id, x.mode, x.user_id, x.pts, x.n, row_number() over (partition by x.group_id, x.mode order by x.pts desc, x.at, x.user_id) <= 3
+  from (select r.group_id, r.mode, r.user_id, sum(r.pts)::int pts, count(*)::int n, max(r.at) at
+    from (select e.*, row_number() over (partition by e.group_id, e.mode, e.user_id order by e.pts desc, e.id) k from ecurie_runs e join profiles p on p.id = e.user_id where e.week = p_week and not p.banned) r
+    where r.k <= 3 group by r.group_id, r.mode, r.user_id) x
+$$;
+create or replace function _ecurie_rank(p_week text) returns table (group_id uuid, pts int, pilots int, rk int) language sql stable as $$
+  select t.group_id, t.pts, t.pilots, row_number() over (order by t.pts desc, t.at, t.group_id)::int
+  from (select e.group_id, coalesce(sum(e.pts) filter (where e.counted), 0)::int pts, count(distinct e.user_id)::int pilots,
+    (select max(r.at) from ecurie_runs r where r.week = p_week and r.group_id = e.group_id) at from _ecurie_table(p_week) e group by e.group_id) t
+$$;
+-- Fin de partie d'un mode de la guerre des écuries : le score passe par score_submit (jeton, durée, plafonds, triche), puis rapporte à l'écurie
+create or replace function drive_mode_submit(p_mode text, p_score bigint, p_token uuid default null, p_trace jsonb default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); r jsonb; gid uuid; v int; before int; after int; rk int;
+begin
+  if coalesce(p_mode, '') not in ('drivedrift') then perform _err('Mode inconnu.'); end if;
+  perform _need('drive_ecuries');
+  r := score_submit(p_mode, p_score, p_token, p_trace);
+  if r ? 'error' then return r; end if;
+  select group_id into gid from profiles where id = u;
+  v := _ecurie_pts(p_mode, p_score);
+  if gid is null or v = 0 then return r || jsonb_build_object('ecurie', case when gid is null then jsonb_build_object('pts', v) end); end if;
+  select e.pts into before from _ecurie_rank(_week()) e where e.group_id = gid;
+  insert into ecurie_runs (week, group_id, user_id, mode, score, pts) values (_week(), gid, u, p_mode, p_score, v);
+  delete from ecurie_runs where id in (select id from (select id, row_number() over (order by pts desc, id) k from ecurie_runs where week = _week() and group_id = gid and user_id = u and mode = p_mode) x where k > 3);
+  select e.pts, e.rk into after, rk from _ecurie_rank(_week()) e where e.group_id = gid;
+  return r || jsonb_build_object('ecurie', jsonb_build_object('name', (select name from groups where id = gid), 'pts', v, 'gain', after - coalesce(before, 0), 'total', after, 'rank', rk));
+end $$;
+-- Tableau des écuries. Fermé aux joueurs tant que la nouveauté n'est pas ouverte ; un admin peut le regarder avant.
+create or replace function ecurie_board() returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); wk text := _week();
+begin
+  if not coalesce((select is_admin from profiles where id = u), false) then perform _need('drive_ecuries'); end if;
+  return jsonb_build_object('week', wk, 'group_id', (select group_id from profiles where id = u),
+    'list', coalesce((select jsonb_agg(jsonb_build_object('id', g.id, 'name', g.name, 'equip', g.equip, 'livery', g.livery, 'owner_id', g.owner_id, 'pts', coalesce(k.pts, 0), 'rank', k.rk,
+        'members', (select coalesce(jsonb_agg(_pub(m) order by m.pseudo), '[]') from profiles m where m.group_id = g.id),
+        'modes', coalesce((select jsonb_object_agg(x.mode, x.p) from (select e.mode, sum(e.pts) p from _ecurie_table(wk) e where e.group_id = g.id and e.counted group by e.mode) x), '{}'),
+        'pilots', coalesce((select jsonb_agg(jsonb_build_object('user_id', e.user_id, 'pseudo', p.pseudo, 'mode', e.mode, 'pts', e.pts, 'n', e.n, 'counted', e.counted) order by e.pts desc) from _ecurie_table(wk) e join profiles p on p.id = e.user_id where e.group_id = g.id), '[]'))
+      order by k.pts desc nulls last, k.rk, g.created_at) from groups g left join _ecurie_rank(wk) k on k.group_id = g.id), '[]'),
+    'mine', coalesce((select jsonb_agg(jsonb_build_object('mode', r.mode, 'score', r.score, 'pts', r.pts) order by r.pts desc) from ecurie_runs r where r.week = wk and r.user_id = u and r.group_id = (select group_id from profiles where id = u)), '[]'),
+    'champion', (select jsonb_build_object('week', c.week, 'group_id', c.group_id, 'name', coalesce(g.name, c.name), 'pts', c.pts, 'livery', coalesce(g.livery, c.livery), 'equip', g.equip) from ecurie_champions c left join groups g on g.id = c.group_id order by c.week desc limit 1));
+end $$;
+-- Couleurs de l'écurie : choisies par le chef, portées par les voitures des pilotes
+create or replace function ecurie_livery(p_c1 text, p_c2 text, p_motif text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid(); g groups;
+begin
+  if not coalesce((select is_admin from profiles where id = u), false) then perform _need('drive_ecuries'); end if;
+  select g2.* into g from groups g2 join profiles p on p.group_id = g2.id where p.id = u for update of g2;
+  if g.id is null or g.owner_id is distinct from u then perform _err('Réservé au chef de groupe.'); end if;
+  if coalesce(p_c1, '') !~ '^#[0-9A-Fa-f]{6}$' or coalesce(p_c2, '') !~ '^#[0-9A-Fa-f]{6}$' or coalesce(p_motif, '') not in ('diagonale', 'bandes', 'damier') then perform _err('Couleurs inconnues.'); end if;
+  update groups set livery = jsonb_build_object('c1', p_c1, 'c2', p_c2, 'motif', p_motif) where id = g.id;
+  return jsonb_build_object('c1', p_c1, 'c2', p_c2, 'motif', p_motif);
+end $$;
+-- Lundi : l'écurie en tête (2 pilotes au moins) gagne 10 000 Pomels dans sa cagnotte et devient championne pour la semaine
+create or replace function _ecurie_settle(p_week text) returns void language plpgsql security definer set search_path = public as $$
+declare w record; g groups; m record;
+begin
+  select * into w from _ecurie_rank(p_week) where pilots >= 2 and pts > 0 order by rk limit 1;
+  if w.group_id is not null then
+    insert into ecurie_champions (week, group_id, name, pts, livery) select p_week, id, name, w.pts, livery from groups where id = w.group_id on conflict (week) do nothing;
+    if found then
+      update groups set cagnotte = cagnotte + 10000 where id = w.group_id returning * into g;
+      for m in select id from profiles where group_id = g.id and not banned loop
+        perform _notify(m.id, 'prime', 'Ton écurie ' || g.name || ' est championne de la semaine : +10 000 Pomels dans la cagnotte du groupe.', '#/pomel-drive-ecuries');
+      end loop;
+      perform _feed('group', null, 'L’écurie ' || g.name || ' gagne la guerre des écuries de la semaine.');
+    end if;
+  end if;
+  delete from ecurie_runs where week <> _week() and week <> p_week;
+end $$;
+
 
 do $$
 declare f record;

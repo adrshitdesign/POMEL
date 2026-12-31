@@ -47,12 +47,14 @@ export const TUNING_MAX = 4, KITS = ['car_kit_1', 'car_kit_2', 'car_kit_3'];
 export const tuningBudget = (owned = []) => 2 + 2 * KITS.filter((k) => owned.includes(k)).length;
 export const carItem = (id) => `car_m_${id}`;
 export const hasCar = (id, owned = []) => id === CARS[0].id || owned.includes(carItem(id));
-const DEFAULT = { car: 'citadine', tune: { moteur: 0, boite: 0, pneus: 0, direction: 0 }, paint: {} };
+const DEFAULT = { car: 'citadine', tune: { moteur: 0, boite: 0, pneus: 0, direction: 0 }, paint: {}, deco: {} };
+// Déco (livery.js), la même sur toutes les voitures : motif, c2 (sa couleur), num (0 à 99), jantes, neon, fumee, team (couleurs de l'écurie)
+export const DECO_SLOTS = ['motif', 'jantes', 'neon', 'fumee'];
 const KEY = 'pomel-drive-setup-v2';
 export function loadSetup(owned = []) {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
-  s = { ...DEFAULT, ...(s || {}), tune: { ...DEFAULT.tune, ...(s?.tune || {}) }, paint: { ...(s?.paint || {}) } };
+  s = { ...DEFAULT, ...(s || {}), tune: { ...DEFAULT.tune, ...(s?.tune || {}) }, paint: { ...(s?.paint || {}) }, deco: { ...(s?.deco || {}) } };
   if (!CARS.some((c) => c.id === s.car) || !hasCar(s.car, owned)) s.car = DEFAULT.car;
   const vals = TUNING.map((t) => s.tune[t.id]);
   if (vals.some((v) => !(v >= 0 && v <= TUNING_MAX)) || vals.reduce((a, b) => a + b, 0) > tuningBudget(owned)) s.tune = { ...DEFAULT.tune };

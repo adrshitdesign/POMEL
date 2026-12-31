@@ -11,7 +11,7 @@ import { TEAMS } from '../data/network.js';
 import { GAMES, STREAK_REWARDS, bpThemeFor, SHOP, GAME_ROUTE, scoreText, scoreLabel } from '../data/catalog.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
 import { act } from '../lib/store.js';
-import { isOpen, nextFeature, msUntil, features, shownName, isPrelaunch, seesAll } from '../lib/features.js';
+import { isOpen, nextFeature, msUntil, features, shownName, isPrelaunch, seesAll, gameShown } from '../lib/features.js';
 import { seasonTrack } from './saison.js';
 import { earnStatus } from '../lib/earn.js';
 import { lockArt } from './bientot.js';
@@ -321,7 +321,7 @@ function todayList(me, n, bp, conq, carr, earn, hist, day, rival) {
   row({ id: 'cadeau', ic: 'gift', t: 'Cadeau surprise', d: me.gift_today ? 'Offert.' : '1 à 1 000 Pomels offerts à un·e collègue.', done: !!me.gift_today, href: '#/banque/cadeau', btn: 'Offrir' });
   // arcade : ce qu'il reste à gagner sur les jeux à score
   if (earn?.games) {
-    const ar = Object.entries(earn.games).filter(([g]) => !['drivedefi'].includes(g) && GAMES[g]);
+    const ar = Object.entries(earn.games).filter(([g]) => g !== 'drivedefi' && GAMES[g] && gameShown(g));
     const left = ar.reduce((a, [, v]) => a + Math.max(0, v.cap - v.earned), 0);
     row({ ic: 'joystick', t: 'Jeux d’arcade', d: left > 0 ? `Encore ${nf(left)} Pomels à gagner aujourd’hui` : 'Tous les plafonds du jour atteints.', done: left <= 0, href: '#/jouer', btn: 'Jouer', opt: true });
   }

@@ -13,9 +13,10 @@ import { pinHtml } from '../lib/pin.js';
 import { afterGame } from '../lib/welcome.js';
 import { avatarHtml, nameHtml } from '../lib/people.js';
 import { GAMES, gameReward, WEEKLY_PRIZES, scoreText } from '../data/catalog.js';
-import { isPrelaunch, msToLaunch, gameClosed } from '../lib/features.js';
+import { isPrelaunch, msToLaunch, gameClosed, isOpen } from '../lib/features.js';
 import { earnStatus, meterHtml } from '../lib/earn.js';
 import { CARS } from '../games/drive/cars.js';
+import { modesHtml, ecuriesShown } from '../games/drive/modes.js';
 import { mountPicker, medalDot, medalOfScore } from '../games/drive/circuits.js';
 
 const ENGINES = {
@@ -26,13 +27,13 @@ const ENGINES = {
   g2048: () => import('../games/g2048.js'),
   drive: () => import('../games/drive/engine.js'),
   drivedefi: () => import('../games/drive/engine.js'),
+  drivedrift: () => import('../games/drive/engine.js'),
 };
-// Pomel Drive : course de la semaine, défi du jour et entraînement, trois pages reliées par des onglets
-const MODES = { drive: [['pomel-drive', 'drive', 'Semaine'], ['pomel-drive-defi', 'drivedefi', 'Défi du jour'], ['pomel-drive-libre', 'libre', 'Entraînement']] };
-MODES.drivedefi = MODES.drive;
+const DRIVE = ['drive', 'drivedefi', 'drivedrift']; // pages de Pomel Drive, reliées par des onglets (games/drive/modes.js)
 
 export default {
   async mount(el, { game, mode = null, arg = null }) {
+    const trial = () => GAMES[game].feature === 'drive_ecuries' && !isOpen('drive_ecuries'); // admin qui essaie avant l'ouverture : rien n'est compté
     const libre = mode === 'libre'; // Pomel Drive, entraînement : ni gains ni classement de la semaine
     const G = GAMES[game];
     const M = (await ENGINES[game]()).default, E0 = M.variant ? M.variant(game, mode, arg) : M;
@@ -49,7 +50,7 @@ export default {
     const playing = (on) => document.documentElement.classList.toggle('game-run', on);
     const isLefty = () => { try { return localStorage.getItem('pomel-gaucher') === '1'; } catch { return false; } };
     el.innerHTML = `<div class="page" style="gap:32px">
-      <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">${esc(E.kicker || 'Arcade')}</span><h1 class="h2 gn-hide">${E.title}</h1>${MODES[game] ? `<div class="pills game-modes" role="tablist">${MODES[game].map(([r, g, l]) => `<a class="pill ${g === (mode || game) ? 'on' : ''}" role="tab" aria-selected="${g === (mode || game)}" href="#/${r}">${l}</a>`).join('')}</div>` : ''}</div><div data-bpslot></div></div>
+      <div class="row-between"><div class="stack" style="--gap:10px"><span class="eyebrow">${esc(E.kicker || 'Arcade')}</span><h1 class="h2 gn-hide">${E.title}</h1>${DRIVE.includes(game) ? modesHtml(mode || game) : ''}</div><div data-bpslot></div></div>
       ${libre ? '<section data-circuits></section>' : ''}
       <div class="game-layout">
         <div class="game-stage ${E.immersive ? 'immersive' : ''} ${E.width / E.height >= 1.5 ? 'wide' : ''} ${PAD ? 'has-pad' : 'no-pad'} ${isLefty() ? 'lefty' : ''}" style="--gw:${E.width}px;--ar:${(E.width / E.height).toFixed(4)};--padh:${PADSZ[0]}px;--padf:${PADSZ[1]}px;--side:${PADSZ[2]}px">
@@ -134,7 +135,7 @@ export default {
     // Fin de partie : gain, place, joueur juste devant et écart (calculés ici d'après le classement affiché partout)
     const showEnd = async (r, score, run) => {
       const end = $('[data-end]'), more = $('[data-end2]');
-      const chips = [r.capped ? 'plafond du jour atteint' : '', r.record ? 'nouveau record perso' : '', r.track_rank && (libre || r.track_record) ? `${r.track_record ? 'ton meilleur tour sur ce circuit' : `ton record ici : ${fmt(r.track_best)}`} (${r.track_rank === 1 ? '1er' : `${r.track_rank}e`})` : '', r.bp ? `Battle Pass : palier ${r.bp.palier}` : ''].filter(Boolean);
+      const chips = [r.capped ? 'plafond du jour atteint' : '', r.record ? 'nouveau record perso' : '', r.ecurie?.name ? `${r.ecurie.gain ? `+${r.ecurie.gain} pts pour` : 'pas mieux pour'} ${esc(r.ecurie.name)} (${r.ecurie.rank === 1 ? '1re' : `${r.ecurie.rank}e`})` : r.ecurie?.pts ? `${r.ecurie.pts} pts d’écurie perdus : rejoins un groupe` : '', r.track_rank && (libre || r.track_record) ? `${r.track_record ? 'ton meilleur tour sur ce circuit' : `ton record ici : ${fmt(r.track_best)}`} (${r.track_rank === 1 ? '1er' : `${r.track_rank}e`})` : '', r.bp ? `Battle Pass : palier ${r.bp.palier}` : ''].filter(Boolean);
       const top = `${r.reward ? `<b class="end-gain">+${nf(r.reward)} Pomels</b>` : ''}${chips.map((c) => `<span class="tag ${c.startsWith('plafond') ? '' : 'zest'}">${c}</span>`).join('')}`;
       end.innerHTML = `<div class="end-top">${top || '<span class="muted">Score enregistré.</span>'}</div>`; end.classList.remove('hidden'); say('');
       if (libre) return; // entraînement : ni défi, ni partage, ni classement de la semaine
@@ -175,7 +176,9 @@ export default {
       };
     };
     const tracePause = (on) => { if (!tr || !!tr.pausedAt === on) return; if (on) { tr.pauses++; tr.pausedAt = now(); } else { tr.pausedMs += now() - tr.pausedAt; tr.pausedAt = 0; } };
+    let team = null; // mon écurie (couleurs portées par la voiture)
     const eng = E.create(canvas, {
+      team: () => team,
       owned: () => store.me?.owned || [],
       restart: () => start(), // recommencer tout de suite (Pomel Drive : bouton, Entrée, manette)
       paused: (on) => tracePause(on), // pause demandée par le jeu (réglages du son de Pomel Drive)
@@ -193,6 +196,7 @@ export default {
         // effaçait le jeton de la partie suivante : elle était refusée (« partie inconnue »).
         const run = cur, trace = traceOut(), moves = eng.moves ? eng.moves() : null;
         if (score <= 0) { say('Pas de score cette fois. Retente.'); return; }
+        if (trial()) { say('Essai avant l’ouverture : ce score n’est pas compté.'); return; }
         const tk = run ? await run.tokenP : null;
         if (!tk) { say('Partie non enregistrée : la connexion a coupé au lancement. Vérifie ton réseau et relance.'); return; }
         const r = await (eng.submit ? eng.submit(act, { score, token: tk, trace }) : act('score_submit', { game, score, token: tk, trace, ...(moves ? { moves } : {}) })).catch(() => null);
@@ -230,6 +234,7 @@ export default {
       }
       const run = cur = { tokenP: null };
       go();
+      if (trial()) return;
       run.tokenP = askToken().then((r) => r.token).catch(() => null);
     };
     $('[data-start]').addEventListener('click', start);
@@ -320,10 +325,12 @@ export default {
     document.addEventListener('visibilitychange', vis);
     if (libre) picker = mountPicker($('[data-circuits]'), { call: (fn, args) => api.call(fn, args), current: E.track });
     loadLb(); loadBp(); eng.idle?.(); eng.mountExtra?.($('[data-extra]'));
+    if (DRIVE.includes(game) && ecuriesShown()) api.call('ecurie_board').then((b) => { team = b?.list.find((g) => g.id === b.group_id) || null; if (team) eng.redeco?.(); }).catch(() => {});
     // Garage (Pomel Drive) : salle d'exposition dans l'image du jeu, ouverte depuis l'écran de départ
     const garage = E.garage ? await E.garage($('[data-garage]'), {
       me: () => store.me, act, confirmBox, toast, engine: eng, play: start,
-      best: async () => (await api.call('profile_get', { id: store.me.id }).catch(() => null))?.best?.[game] || 0,
+      best: async () => (await api.call('profile_get', { id: store.me.id }).catch(() => null))?.best?.drive || 0, // le permis se passe au chrono, même depuis le drift
+      team: () => team, deco: ecuriesShown,
       onClose: (toRace) => { if (!toRace) { overlay.classList.remove('hidden'); $('[data-garage-open]')?.focus({ preventScroll: true }); } },
     }) : null;
     $('[data-garage-open]')?.addEventListener('click', () => { overlay.classList.add('hidden'); garage?.open(); });
