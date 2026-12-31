@@ -62,6 +62,7 @@ const PROFILES = {
   citadine: { cyl: 4, pattern: [1, 0.9, 1.08, 0.94], rough: 0.14, width: 0.17, res: [[125, 1.2, 5], [480, 2.2, 4], [1650, 3, 3]], lp: 2600, drive: 2.4, intake: 0.6, turbo: 0, crackle: 0.55, gain: 1 },
   familiale: { cyl: 4, pattern: [1, 0.96, 1.03, 0.97], rough: 0.06, width: 0.24, res: [[95, 1, 4], [340, 1.5, 2]], lp: 1100, drive: 1.4, intake: 0.25, turbo: 0.6, crackle: 0, gain: 0.85 },
   compacte: { cyl: 4, pattern: [1, 0.93, 1.05, 0.95], rough: 0.1, width: 0.2, res: [[105, 1.2, 5], [420, 2, 4], [1300, 2.5, 2]], lp: 1900, drive: 2, intake: 0.4, turbo: 1, crackle: 0.85, gain: 1 },
+  championne: { cyl: 10, pattern: [1, 0.9, 1.06, 0.93, 1.04, 0.9, 1.05, 0.94, 1.02, 0.92], rough: 0.09, width: 0.17, res: [[120, 1.1, 6], [520, 2.2, 4], [1900, 2.8, 3]], lp: 3000, drive: 2.3, intake: 0.55, turbo: 0, crackle: 0.9, gain: 0.95 },
   limousine: { cyl: 8, pattern: [1, 0.97, 1.02, 0.98, 1.01, 0.96, 1, 0.99], rough: 0.05, width: 0.22, res: [[68, 1, 6], [250, 1.4, 3]], lp: 850, drive: 1.3, intake: 0.2, turbo: 0, crackle: 0, gain: 0.95 },
   jdm: { cyl: 8, pattern: [1, 0.62, 1.2, 0.7, 1.1, 0.6, 1.16, 0.74], rough: 0.12, width: 0.2, res: [[82, 1.1, 7], [330, 1.8, 4], [1150, 2.4, 3]], lp: 2100, drive: 2.5, intake: 0.45, turbo: 0, crackle: 1, gain: 1.05 },
 };

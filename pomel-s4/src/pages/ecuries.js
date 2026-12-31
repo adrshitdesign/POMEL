@@ -24,12 +24,21 @@ export function carSvg(c, cls = '') {
 
 export default {
   async mount(el) {
-    let B = null;
+    let B = null, vit = null; // vit : la vitrine 3D affichée
+    const show3d = () => {
+      vit?.then((v) => v?.dispose()); const cv = el.querySelector('[data-vit]'), c = B.champion; if (!cv) return;
+      vit = import('../games/drive/vitrine.js').then((m) => m.createVitrine(cv, { team: c, calm: matchMedia('(prefers-reduced-motion: reduce)').matches })).then((v) => { cv.classList.add('on'); return v; })
+        .catch(() => { cv.closest('.ec-vit').innerHTML = carSvg(c ? teamColors(c) : { c1: '#C9A227', c2: '#F4EFE6', motif: 'bandes' }); return null; }); // pas de 3D sur cet appareil : le dessin
+    };
     const end = () => { const d = new Date(), n = (8 - (d.getDay() || 7)) % 7 || 7; return n === 1 ? 'demain à minuit' : `dans ${n} jours`; };
     const rules = `<p class="small">Ton groupe est ton écurie. Chaque partie de ${ECURIE_MODES.map((m) => m.name).join(', ')} rapporte de 1 à 100 points.</p>
       <p class="small">Seuls comptent tes ${KEEP} meilleurs résultats de la semaine dans chaque mode, et les ${KEEP} meilleurs pilotes de l’écurie. Pas besoin d’y passer la soirée, ni d’être cinq.</p>
-      <p class="small">Le lundi, l’écurie en tête gagne ${nf(PRIZE)} Pomels dans sa cagnotte. Il faut au moins deux pilotes.</p>`;
-    const champ = (c) => c ? `<section class="card pad-lg ec-champ" style="--c1:${esc(teamColors(c).c1)};--c2:${esc(teamColors(c).c2)}">${carSvg(teamColors(c))}<div class="stack" style="--gap:6px"><span class="eyebrow">Championne de la semaine passée</span><h2 class="h3">${esc(c.name)}</h2><span class="muted small">${nf(c.pts)} points</span></div></section>` : '';
+      <p class="small">Le lundi, l’écurie en tête gagne ${nf(PRIZE)} Pomels dans sa cagnotte. Il faut au moins deux pilotes.</p>
+      <p class="small">Ses pilotes gardent aussi la voiture de championne pendant une semaine. Puis elle est remise en jeu.</p>`;
+    // la voiture de championne sur son podium : aux couleurs de l'écurie qui la garde, ou en or si elle est à prendre
+    const champ = (c) => { const t = c && teamColors(c); return `<section class="card ec-champ" ${c ? `style="--c1:${esc(t.c1)};--c2:${esc(t.c2)}"` : ''}><div class="ec-vit"><canvas data-vit role="img" aria-label="La voiture de championne${c ? `, aux couleurs de ${esc(c.name)}` : ''}. Glisse pour la faire tourner."></canvas></div>
+      <div class="stack" style="--gap:8px"><span class="eyebrow">${c ? 'Championne de la semaine passée' : 'À gagner cette semaine'}</span><h2 class="h3">${c ? esc(c.name) : 'La voiture de championne'}</h2>
+      <span class="muted small">${c ? `${nf(c.pts)} points. ${c.mine ? 'Elle est dans ton garage jusqu’à lundi.' : 'Ses pilotes roulent avec cette voiture jusqu’à lundi. Prends-la-leur.'}` : `L’écurie en tête lundi la conduit pendant une semaine, avec ${nf(PRIZE)} Pomels dans sa cagnotte.`}</span>${c?.mine ? `<a class="btn btn-primary btn-sm" style="justify-self:start;align-self:flex-start" href="#/pomel-drive">${icon('car')}La conduire</a>` : ''}</div></section>`; };
     const mine = (g) => {
       const chief = g.owner_id === store.me.id, me = Object.fromEntries(ECURIE_MODES.map((m) => [m.id, B.mine.filter((x) => x.mode === m.id)])), up = B.list[B.list.indexOf(g) - 1];
       return `<section class="card pad-lg stack" style="--gap:18px"><div class="row-between"><div class="row" style="gap:16px">${carSvg(teamColors(g))}<div class="stack" style="--gap:4px"><span class="label">Ton écurie</span><h2 class="h3">${esc(g.name)}</h2><span class="muted small">${g.rank ? `${ord(g.rank)} cette semaine${g.rank > 1 && up ? ` · encore ${nf(up.pts - g.pts + 1)} pts pour passer ${esc(up.name)}` : ''}` : 'Pas encore de points cette semaine'}</span></div></div>
@@ -49,7 +58,7 @@ export default {
     const load = async () => {
       const r = await api.call('ecurie_board').catch((e) => e);
       if (r instanceof Error || !r?.list) { el.innerHTML = `<div class="page"><p class="muted">${esc(r?.message || 'Impossible de charger les écuries. Réessaie.')}</p></div>`; return; }
-      B = r; draw();
+      B = r; draw(); show3d();
     };
     el.addEventListener('click', (e) => {
       if (!e.target.closest('[data-livery]')) return;
@@ -64,5 +73,6 @@ export default {
       } });
     });
     await load();
+    return () => { vit?.then((v) => v?.dispose()); vit = null; };
   },
 };

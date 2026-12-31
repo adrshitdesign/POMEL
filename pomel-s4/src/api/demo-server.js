@@ -157,10 +157,11 @@ function emit(channel, payload) { setTimeout(() => listeners.forEach((fn) => fn(
 // Cadeau de Noël 2026 : il tombe le 25 à minuit ('soon' avant), une fois par joueur inscrit avant, à ouvrir jusqu'au 5 janvier inclus
 const noelAt = () => (import.meta.env?.DEV && +globalThis.localStorage?.getItem('noel-at')) || Date.parse('2026-12-25T00:00:00+01:00'); // clé locale : tests
 const noelState = (u) => (Date.now() >= Date.parse('2027-01-06T00:00:00+01:00') || Date.parse(u.created_at) >= Date.parse('2026-12-25T00:00:00+01:00') ? null : Date.now() < noelAt() ? 'soon' : u.stats.noel26 ? 'opened' : 'ready');
+const driveChampion = (id) => (DB.ecurie_champions || []).some((c) => c.pilots?.includes(id) && c.now === weekKey());
 function meView(u) {
   const today = dayKey();
   return {
-    ...pub(u), is_admin: !!u.is_admin, owned: u.owned, custom_titles: u.custom_titles, streak: { days: streakDays(u), last: u.streak.last, claimed_today: u.streak.last === today },
+    ...pub(u), is_admin: !!u.is_admin, owned: u.owned, drive_champion: driveChampion(u.id), custom_titles: u.custom_titles, streak: { days: streakDays(u), last: u.streak.last, claimed_today: u.streak.last === today },
     can_spin: u.last_spin !== today && rouletteOpenNow(), spun_today: u.last_spin === today, gift_today: u.last_gift === today,
     bp: u.bp, s3: u.s3, total_spent: u.total_spent, pfc_today: pfcUsed(u), mission_today: u.mission_day === today, noel: noelState(u), chest_today: u.chest_day === today,
     hotel_today: u.hotel_day === today, stats: u.stats,
@@ -748,7 +749,7 @@ const H = {
   },
   ecurie_board: (ctx) => {
     if (!ctx.me.is_admin) need('drive_ecuries');
-    const wk = weekKey(), T = ecurieTable(wk), L = ecurieRank(wk), champ = (DB.ecurie_champions || []).at(-1), cg = champ && DB.groups.find((g) => g.id === champ.group_id);
+    const wk = weekKey(), T = ecurieTable(wk), L = ecurieRank(wk), champ = (DB.ecurie_champions || []).filter((c) => c.now === wk).at(-1), cg = champ && DB.groups.find((g) => g.id === champ.group_id);
     const list = DB.groups.map((g) => {
       const mineT = T.filter((x) => x.group_id === g.id), k = L.findIndex((x) => x.id === g.id), modes = {};
       mineT.filter((x) => x.counted).forEach((x) => (modes[x.mode] = (modes[x.mode] || 0) + x.pts));
@@ -756,7 +757,7 @@ const H = {
         members: Object.values(DB.users).filter((u) => u.group_id === g.id).map(pub), pilots: mineT.map((x) => ({ user_id: x.user_id, pseudo: userById(x.user_id)?.pseudo, mode: x.mode, pts: x.pts, n: x.n, counted: x.counted })).sort((a, b) => b.pts - a.pts) };
     }).sort((a, b) => (a.rank || 1e9) - (b.rank || 1e9));
     return { week: wk, group_id: ctx.me.group_id || null, list, mine: (DB.ecurie_runs || []).filter((x) => x.week === wk && x.user_id === ctx.me.id && x.group_id === ctx.me.group_id).map(({ mode, score, pts }) => ({ mode, score, pts })).sort((a, b) => b.pts - a.pts),
-      champion: champ ? { week: champ.week, group_id: champ.group_id, name: cg?.name || champ.name, pts: champ.pts, livery: cg?.livery || champ.livery || null, equip: cg?.equip || null } : null };
+      champion: champ ? { week: champ.week, group_id: champ.group_id, name: cg?.name || champ.name, pts: champ.pts, livery: cg?.livery || champ.livery || null, equip: cg?.equip || null, mine: driveChampion(ctx.me.id) } : null };
   },
   ecurie_livery: (ctx, { c1, c2, motif }) => {
     if (!ctx.me.is_admin) need('drive_ecuries');
@@ -1725,9 +1726,9 @@ const ecurieRank = (wk) => rankOf(ecurieTable(wk));
 function ecurieSettle(wk) {
   const w = ecurieRank(wk).find((x) => x.pilots >= 2 && x.pts > 0), g = w && DB.groups.find((x) => x.id === w.id);
   if (g) {
-    (DB.ecurie_champions ||= []).push({ week: wk, group_id: g.id, name: g.name, pts: w.pts, livery: g.livery || null });
+    (DB.ecurie_champions ||= []).push({ week: wk, group_id: g.id, name: g.name, pts: w.pts, livery: g.livery || null, now: weekKey(), pilots: Object.values(DB.users).filter((u) => u.group_id === g.id && !u.banned).map((u) => u.id) });
     g.cagnotte += 10000;
-    Object.values(DB.users).filter((u) => u.group_id === g.id && !u.banned).forEach((u) => notify(u.id, 'prime', `Ton écurie ${g.name} est championne de la semaine : +10 000 Pomels dans la cagnotte du groupe.`, '#/pomel-drive-ecuries'));
+    Object.values(DB.users).filter((u) => u.group_id === g.id && !u.banned).forEach((u) => notify(u.id, 'prime', `Ton écurie ${g.name} est championne de la semaine : +10 000 Pomels dans la cagnotte du groupe, et la voiture de championne dans ton garage jusqu’à lundi.`, '#/pomel-drive-ecuries'));
     feed('group', null, `L’écurie ${g.name} gagne la guerre des écuries de la semaine.`);
   }
   DB.ecurie_runs = (DB.ecurie_runs || []).filter((r) => r.week === weekKey() || r.week === wk);

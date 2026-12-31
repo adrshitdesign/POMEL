@@ -7,7 +7,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { icon } from '../../lib/icons.js';
 import { esc } from '../../lib/dom.js';
 import { GAMES, SHOP, scoreText } from '../../data/catalog.js';
-import { CARS, loadSetup, carStats } from './cars.js';
+import { CARS, SHOP_CARS, loadSetup, carStats } from './cars.js';
 import { buildTrack, buildWorld, loadScenery, HW, CURB, N } from './world.js';
 import { loadCar, ghostOf } from './car.js';
 import { mountCockpit } from './cockpit.js';
@@ -426,7 +426,7 @@ const ENGINE = {
     // fiche de conduite : l'orage enlève un peu d'adhérence
     const setSheet = () => { const c = carStatsCur || CARS[0], g = c.grip * (1 - (storm && !D ? (wetStep || 0) * 0.05 : 0)); VP = (DR ? driftSheet : vehicle)({ ...c, grip: g }); };
     async function setupCar(force = true) {
-      const setup = D ? { car: CARS[D.car % CARS.length].id, tune: ZERO, paint: {} } : loadSetup(api.owned?.() || []);
+      const setup = D ? { car: SHOP_CARS[D.car % SHOP_CARS.length].id, tune: ZERO, paint: {} } : loadSetup(api.owned?.() || []);
       const cfg = CARS.find((c) => c.id === (garage ? garage.car : setup.car)) || CARS[0];
       const owned = api.owned?.() || [];
       const pid = garage ? garage.paint : setup.paint?.[cfg.id];
@@ -1240,7 +1240,7 @@ const DEFI = {
   ...ENGINE,
   title: 'Drive · <b>défi du jour</b>', kicker: 'Défi du jour · à armes égales',
   get intro() {
-    const D = defiOfDay(), c = CARS[D.car % CARS.length];
+    const D = defiOfDay(), c = SHOP_CARS[D.car % SHOP_CARS.length];
     return `Aujourd’hui : <b>${D.track.name}</b> en <b>${c.name}</b>, réglages d’origine. La même voiture pour tout le monde : seul ton pilotage compte. Nouveau défi demain.`;
   },
   rewardText: 'Classement du jour à part : à minuit, le top 3 gagne 1 000 / 600 / 300 Pomels. Gains par course plus petits que la course libre.',

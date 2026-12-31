@@ -87,6 +87,7 @@ export async function loadCar(loader, cfg, url) {
     });
     o.material = Array.isArray(o.material) ? list : list[0];
   });
+  if (cfg.gold) paints.forEach((m) => m.color.set(cfg.gold)); // couleur d'origine choisie ici plutôt que dans le modèle
   // Roues : pièces « pneu / jante / disque » près des 4 coins, sous la mi-hauteur
   const wheelMeshes = [];
   model.traverse((o) => { if (o.isMesh && (WHEEL.test(matName(o)) || WHEEL.test(names(o)))) wheelMeshes.push(o); });

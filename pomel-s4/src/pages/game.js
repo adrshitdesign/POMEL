@@ -15,7 +15,7 @@ import { avatarHtml, nameHtml } from '../lib/people.js';
 import { GAMES, gameReward, WEEKLY_PRIZES, scoreText } from '../data/catalog.js';
 import { isPrelaunch, msToLaunch, gameClosed, isOpen } from '../lib/features.js';
 import { earnStatus, meterHtml } from '../lib/earn.js';
-import { CARS } from '../games/drive/cars.js';
+import { CARS, ownedCars } from '../games/drive/cars.js';
 import { modesHtml, ecuriesShown } from '../games/drive/modes.js';
 import { mountPicker, medalDot, medalOfScore } from '../games/drive/circuits.js';
 
@@ -181,7 +181,7 @@ export default {
     let team = null; // mon écurie (couleurs portées par la voiture)
     const eng = E.create(canvas, {
       team: () => team,
-      owned: () => store.me?.owned || [],
+      owned: () => ownedCars(store.me),
       restart: () => start(), // recommencer tout de suite (Pomel Drive : bouton, Entrée, manette)
       paused: (on) => tracePause(on), // pause demandée par le jeu (réglages du son de Pomel Drive)
       room: (n, on, ready) => api.room(n, on, ready), pseudo: () => store.me?.pseudo, // course en direct : le salon, mon nom

@@ -9,7 +9,7 @@ import { esc } from '../../lib/dom.js';
 import { nf } from '../../lib/fmt.js';
 import { SHOP, scoreText } from '../../data/catalog.js';
 import { zeroTo100 as physZeroTo100 } from './physics.js';
-import { CARS, SCENERY_CREDITS, TUNING, UP_NAMES, TUNING_MAX, KITS, tuningBudget, carItem, hasCar, loadSetup, saveSetup, carStats } from './cars.js';
+import { CARS, SHOP_CARS, ownedCars, SCENERY_CREDITS, TUNING, UP_NAMES, TUNING_MAX, KITS, tuningBudget, carItem, hasCar, loadSetup, saveSetup, carStats } from './cars.js';
 
 const RANK_COLOR = { D: '#A3B4A8', C: '#86D19A', B: '#7aa7ff', A: '#FF7C86', S: '#F5CF4A' };
 const rankTag = (r, big) => `<span class="dg-rank${big ? ' big' : ''}" style="background:${RANK_COLOR[r]}">${r}</span>`;
@@ -101,12 +101,13 @@ const CSS = `
 `;
 
 export function mountGarage(host, { me, act, confirmBox, toast, best, engine, onClose, play, team = () => null, deco: decoOn = () => false }) {
+  const cars = () => (decoOn() ? CARS : SHOP_CARS); // la voiture de championne se montre avec la guerre des écuries
   if (!document.getElementById('dg-css')) { const s = document.createElement('style'); s.id = 'dg-css'; s.textContent = CSS; document.head.appendChild(s); }
   const frame = host.closest('[data-frame]') || host.parentElement;
   const sheet = document.createElement('div'); sheet.className = 'dg-sheet'; sheet.hidden = true;
   frame.after(sheet);
   host.className = 'dg hidden';
-  let setup = loadSetup(me().owned), view = setup.car, myBest = 0, preview = null, open = false, narrow = false, tab = 'meca', tryD = null; // tryD : déco essayée, pas encore achetée
+  let setup = loadSetup(ownedCars(me())), view = setup.car, myBest = 0, preview = null, open = false, narrow = false, tab = 'meca', tryD = null; // tryD : déco essayée, pas encore achetée
   const paints = SHOP.filter((i) => i.type === 'car' && i.cat === 'paint');
   const item = (id) => SHOP.find((i) => i.id === id);
   // état d'achat d'un objet à prérequis : 'owned' | 'buy' | 'req' (objet d'avant manquant) | 'permis'
@@ -126,7 +127,7 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
   };
 
   const panelHtml = () => {
-    const owned = me().owned, budget = tuningBudget(owned);
+    const owned = ownedCars(me()), budget = tuningBudget(owned);
     const cfg = CARS.find((c) => c.id === view), mine = hasCar(view, owned), driving = mine && view === setup.car;
     const tuned = carStats(driving ? setup : { car: view, tune: { moteur: 0, boite: 0, pneus: 0, direction: 0 } });
     const base = carStats({ car: view, tune: { moteur: 0, boite: 0, pneus: 0, direction: 0 } });
@@ -136,7 +137,8 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
     const nextKit = KITS.map(item).find((k) => !owned.includes(k.id));
     const pct = (v, lo, hi) => Math.round(Math.max(0.05, Math.min(1, (v - lo) / (hi - lo))) * 100);
     let action = '';
-    if (!mine) {
+    if (!mine && cfg.prize) action = `<span>À gagner : l’écurie en tête de la semaine la conduit jusqu’au lundi suivant.</span><a class="dg-btn go" href="#/pomel-drive-ecuries">${icon('trophy')}Voir les écuries</a>`;
+    else if (!mine) {
       const permis = `Permis : un tour en moins de <b>${scoreText('drive', ci.reqScore)}</b><br><span style="opacity:.7">Ton record : ${myBest ? scoreText('drive', myBest) : 'aucun'}</span>`;
       if (st === 'req') action = `<span>Débloque d’abord la ${esc(CARS.find((c) => carItem(c.id) === ci.req)?.name || item(ci.req).name)}.</span><span>${permis}</span>`;
       else if (st === 'permis') action = `<span>${permis}</span><button class="dg-btn" disabled>${icon('lock')}${nf(ci.price)} Pomels</button>`;
@@ -160,25 +162,25 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
       ${tabs ? '' : paintHtml}` : ''}
       <details class="dg-credits"><summary>Crédits : musique et modèles 3D</summary>
         <ul><li>Musique de l’autoradio : @pas2reponse</li>
-        ${CARS.map((c) => `<li>« ${esc(c.credit.title)} » par <a href="${c.credit.url}" target="_blank" rel="noopener">${esc(c.credit.author)}</a>, CC-BY 4.0 (en jeu : ${esc(c.name)})</li>`).join('')}
+        ${cars().map((c) => `<li>« ${esc(c.credit.title)} » par <a href="${c.credit.url}" target="_blank" rel="noopener">${esc(c.credit.author)}</a>, CC-BY 4.0 (en jeu : ${esc(c.name)})</li>`).join('')}
         ${SCENERY_CREDITS.map((c) => `<li>« ${esc(c.title)} » par <a href="${c.url}" target="_blank" rel="noopener">${esc(c.author)}</a>, ${esc(c.license)}</li>`).join('')}</ul>
         <p style="margin:6px 0 0">Modèles optimisés pour le web. Logos de marques masqués.</p></details>`;
   };
   const draw = () => {
     if (!open) return;
-    const owned = me().owned;
+    const owned = ownedCars(me());
     if (!hasCar(setup.car, owned)) setup.car = CARS[0].id;
     narrow = frame.clientWidth < 620;
     const cfg = CARS.find((c) => c.id === view), mine = hasCar(view, owned);
-    const k = CARS.indexOf(cfg);
+    const k = cars().indexOf(cfg);
     host.classList.toggle('narrow', narrow);
-    host.innerHTML = `<div class="dg-head"><span class="eyebrow">Garage · ${k + 1}/${CARS.length}</span>
+    host.innerHTML = `<div class="dg-head"><span class="eyebrow">Garage · ${k + 1}/${cars().length}</span>
         <div class="dg-name">${rankTag(cfg.rank, true)}<span>${esc(cfg.name)}</span></div>
         <p class="dg-text">${esc(cfg.text)}${mine ? (view === setup.car ? ' <b style="color:#86D19A">Au volant.</b>' : '') : ''}</p></div>
       <div class="dg-top"><button class="dg-btn go" data-play>${icon('play')}Jouer</button><button class="dg-btn" data-close aria-label="Fermer le garage">${icon('close')}${narrow ? '' : 'Fermer'}</button></div>
       <div class="dg-cars dg-glass" role="radiogroup" aria-label="Voitures, de la moins bonne à la meilleure">
         <button class="dg-arrow" data-step="-1" aria-label="Voiture précédente"><span style="display:grid;transform:scaleX(-1)">${icon('chevron')}</span></button>
-        ${CARS.map((c) => { const has = hasCar(c.id, owned); return `<button class="dg-car" role="radio" aria-checked="${c.id === view}" data-car="${c.id}" title="${esc(c.name)}" aria-label="${esc(c.name)}, rang ${c.rank}${has ? '' : ', à débloquer'}">${rankTag(c.rank)}${has ? (c.id === setup.car ? '<i class="on"></i>' : '') : lock}</button>`; }).join('')}
+        ${cars().map((c) => { const has = hasCar(c.id, owned); return `<button class="dg-car" role="radio" aria-checked="${c.id === view}" data-car="${c.id}" title="${esc(c.name)}" aria-label="${esc(c.name)}, rang ${c.rank}${has ? '' : ', à débloquer'}">${rankTag(c.rank)}${has ? (c.id === setup.car ? '<i class="on"></i>' : '') : lock}</button>`; }).join('')}
         <button class="dg-arrow" data-step="1" aria-label="Voiture suivante">${icon('chevron')}</button></div>
       ${narrow ? '' : '<span class="dg-hint">GLISSE POUR TOURNER AUTOUR · ← → POUR CHANGER</span>'}
       ${narrow ? '' : `<div class="dg-panel dg-glass">${panelHtml()}</div>`}`;
@@ -195,14 +197,14 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
   };
   const pick = (id) => {
     view = id; preview = null; tryD = null;
-    if (hasCar(view, me().owned) && view !== setup.car) { setup.car = view; return commit(); }
+    if (hasCar(view, ownedCars(me())) && view !== setup.car) { setup.car = view; return commit(); }
     draw(); show(); best?.().then((b) => { myBest = b; draw(); }); // record à jour (il a pu tomber depuis l'ouverture)
   };
   const onClick = async (e) => {
     if (e.target.closest('[data-close]')) return api.close();
     if (e.target.closest('[data-play]')) { api.close(true); return play?.(); }
     const s = e.target.closest('[data-step]');
-    if (s) { const k = (CARS.findIndex((c) => c.id === view) + +s.dataset.step + CARS.length) % CARS.length; return pick(CARS[k].id); }
+    if (s) { const k = (cars().findIndex((c) => c.id === view) + +s.dataset.step + cars().length) % cars().length; return pick(cars()[k].id); }
     const c = e.target.closest('[data-car]');
     if (c) return pick(c.dataset.car);
     const u = e.target.closest('[data-use]');
@@ -217,7 +219,7 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
     const t = e.target.closest('[data-tune]');
     if (t) {
       const id = t.dataset.tune, d = +t.dataset.d, used = Object.values(setup.tune).reduce((a, b2) => a + b2, 0), v = setup.tune[id] + d;
-      if (v < 0 || v > TUNING_MAX || (d > 0 && used >= tuningBudget(me().owned))) return;
+      if (v < 0 || v > TUNING_MAX || (d > 0 && used >= tuningBudget(ownedCars(me())))) return;
       setup.tune[id] = v; return commit();
     }
     const tb = e.target.closest('[data-tab]'); if (tb) { tab = tb.dataset.tab; tryD = null; draw(); return show(); }
@@ -226,14 +228,14 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
     const nb = e.target.closest('[data-num]');
     if (nb) { // le numéro se choisit d'abord, il s'achète une fois pour toutes
       const cur = tryD?.num ?? setup.deco.num, v = nb.dataset.num === 'x' ? null : cur == null ? 7 : (cur + +nb.dataset.num + 100) % 100;
-      if (me().owned.includes('car_d_num') || v == null) { setup.deco.num = v; tryD = null; return commit(); }
+      if (ownedCars(me()).includes('car_d_num') || v == null) { setup.deco.num = v; tryD = null; return commit(); }
       tryD = { ...tryD, num: v }; draw(); return show();
     }
     if (e.target.closest('[data-buynum]')) { if (!(await buy('car_d_num', 'Acheter le numéro de course pour 3 000 Pomels ? Tu pourras en changer quand tu veux, sur toutes tes voitures.'))) return; setup.deco.num = tryD?.num ?? setup.deco.num ?? 7; tryD = null; return commit(); }
     const dc = e.target.closest('[data-deco]');
     if (dc) {
       const slot = dc.dataset.deco, id = dc.dataset.id || null;
-      if (id && !me().owned.includes(id)) { // essai sur la voiture, puis proposition d'achat
+      if (id && !ownedCars(me()).includes(id)) { // essai sur la voiture, puis proposition d'achat
         tryD = { [slot]: id }; draw(); show(); const it = item(id);
         const okB = await buy(id, `Acheter « ${esc(it.name)} » pour ${nf(it.price)} Pomels ? Valable sur toutes tes voitures.`);
         tryD = null; if (!okB) { draw(); show(); return; }
@@ -243,7 +245,7 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
     const p = e.target.closest('[data-paint]');
     if (p) {
       const id = p.dataset.paint || null;
-      if (id && !me().owned.includes(id)) { // aperçu sur la voiture, puis proposition d'achat
+      if (id && !ownedCars(me()).includes(id)) { // aperçu sur la voiture, puis proposition d'achat
         preview = id; draw(); show();
         const it = item(id);
         const ok = await buy(id, `Acheter la peinture « ${esc(it.name)} » pour ${nf(it.price)} Pomels ? Elle sera disponible sur toutes tes voitures.`);
@@ -256,7 +258,7 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
   const onKey = (e) => {
     if (!open || e.target.closest?.('input, textarea, select')) return;
     if (e.key === 'Escape') { e.preventDefault(); api.close(); }
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const k = (CARS.findIndex((c) => c.id === view) + (e.key === 'ArrowLeft' ? -1 : 1) + CARS.length) % CARS.length; pick(CARS[k].id); }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const k = (cars().findIndex((c) => c.id === view) + (e.key === 'ArrowLeft' ? -1 : 1) + cars().length) % cars().length; pick(cars()[k].id); }
   };
   const onResize = () => { if (open && (frame.clientWidth < 620) !== narrow) draw(); };
   const ro = new ResizeObserver(onResize); ro.observe(frame);
@@ -264,7 +266,7 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
   window.addEventListener('keydown', onKey);
   const api = {
     open() {
-      setup = loadSetup(me().owned); view = setup.car; preview = null; tryD = null; open = true;
+      setup = loadSetup(ownedCars(me())); view = setup.car; preview = null; tryD = null; open = true;
       host.classList.remove('hidden'); draw(); show();
       best?.().then((b) => { myBest = b; draw(); });
       host.querySelector('[data-close]')?.focus({ preventScroll: true });

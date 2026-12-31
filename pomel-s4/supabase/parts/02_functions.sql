@@ -106,9 +106,13 @@ create or replace function _pfc_used(u uuid) returns boolean language sql stable
   select exists (select 1 from pfc where status <> 'cancelled' and ((from_id = u and (created_at at time zone 'Europe/Paris')::date = _day())
     or (to_id = u and status = 'resolved' and (resolved_at at time zone 'Europe/Paris')::date = _day())))
 $$;
+-- Pilote de l'écurie championne de la semaine passée : il conduit la voiture de championne jusqu'à lundi
+create or replace function _drive_champion(u uuid) returns boolean language sql stable as $$
+  select exists (select 1 from ecurie_champions c where u = any(c.pilots) and c.at >= date_trunc('week', now() at time zone 'Europe/Paris') at time zone 'Europe/Paris')
+$$;
 create or replace function _me_view(u uuid) returns jsonb language sql stable as $$
   select _pub(p) || jsonb_build_object(
-    'owned', p.owned, 'custom_titles', p.custom_titles,
+    'owned', p.owned, 'drive_champion', _drive_champion(p.id), 'custom_titles', p.custom_titles,
     'streak', jsonb_build_object('days', _streak_days(p), 'last', p.streak -> 'last', 'claimed_today', (p.streak ->> 'last') = _day()::text),
     'can_spin', (p.last_spin is distinct from _day()) and _roulette_open(), 'spun_today', p.last_spin = _day(), 'gift_today', p.last_gift = _day(),
     'bp', p.bp, 'is_admin', p.is_admin, 's3', case when p.s3 is null then null else jsonb_build_object('pseudo', p.s3 ->> 'pseudo', 'wrapped', jsonb_build_object('avatar', p.s3 -> 'wrapped' -> 'avatar')) end, 'total_spent', p.total_spent,
@@ -3027,7 +3031,7 @@ begin
         'pilots', coalesce((select jsonb_agg(jsonb_build_object('user_id', e.user_id, 'pseudo', p.pseudo, 'mode', e.mode, 'pts', e.pts, 'n', e.n, 'counted', e.counted) order by e.pts desc) from _ecurie_table(wk) e join profiles p on p.id = e.user_id where e.group_id = g.id), '[]'))
       order by k.pts desc nulls last, k.rk, g.created_at) from groups g left join _ecurie_rank(wk) k on k.group_id = g.id), '[]'),
     'mine', coalesce((select jsonb_agg(jsonb_build_object('mode', r.mode, 'score', r.score, 'pts', r.pts) order by r.pts desc) from ecurie_runs r where r.week = wk and r.user_id = u and r.group_id = (select group_id from profiles where id = u)), '[]'),
-    'champion', (select jsonb_build_object('week', c.week, 'group_id', c.group_id, 'name', coalesce(g.name, c.name), 'pts', c.pts, 'livery', coalesce(g.livery, c.livery), 'equip', g.equip) from ecurie_champions c left join groups g on g.id = c.group_id order by c.week desc limit 1));
+    'champion', (select jsonb_build_object('week', c.week, 'group_id', c.group_id, 'name', coalesce(g.name, c.name), 'pts', c.pts, 'livery', coalesce(g.livery, c.livery), 'equip', g.equip, 'mine', _drive_champion(u)) from ecurie_champions c left join groups g on g.id = c.group_id where c.at >= date_trunc('week', now() at time zone 'Europe/Paris') at time zone 'Europe/Paris' order by c.week desc limit 1));
 end $$;
 -- Couleurs de l'écurie : choisies par le chef, portées par les voitures des pilotes
 create or replace function ecurie_livery(p_c1 text, p_c2 text, p_motif text) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -3046,11 +3050,11 @@ declare w record; g groups; m record;
 begin
   select * into w from _ecurie_rank(p_week) where pilots >= 2 and pts > 0 order by rk limit 1;
   if w.group_id is not null then
-    insert into ecurie_champions (week, group_id, name, pts, livery) select p_week, id, name, w.pts, livery from groups where id = w.group_id on conflict (week) do nothing;
+    insert into ecurie_champions (week, group_id, name, pts, livery, pilots) select p_week, id, name, w.pts, livery, array(select p.id from profiles p where p.group_id = groups.id and not p.banned) from groups where id = w.group_id on conflict (week) do nothing;
     if found then
       update groups set cagnotte = cagnotte + 10000 where id = w.group_id returning * into g;
       for m in select id from profiles where group_id = g.id and not banned loop
-        perform _notify(m.id, 'prime', 'Ton écurie ' || g.name || ' est championne de la semaine : +10 000 Pomels dans la cagnotte du groupe.', '#/pomel-drive-ecuries');
+        perform _notify(m.id, 'prime', 'Ton écurie ' || g.name || ' est championne de la semaine : +10 000 Pomels dans la cagnotte du groupe, et la voiture de championne dans ton garage jusqu’à lundi.', '#/pomel-drive-ecuries');
       end loop;
       perform _feed('group', null, 'L’écurie ' || g.name || ' gagne la guerre des écuries de la semaine.');
     end if;

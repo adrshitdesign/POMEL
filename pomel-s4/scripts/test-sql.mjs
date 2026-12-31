@@ -1011,7 +1011,10 @@ ok((await db.query(`select cap from games where id = 'g2048'`)).rows[0].cap === 
   await run(`update ecurie_runs set week = '2020-W01'; update ecurie_runs set pts = 1000 where group_id = '${gB.id}'`);
   const c0 = +(await q1(`select cagnotte c from groups where id = '${gA.id}'`)).c; await run(`select _ecurie_settle('2020-W01'); select _ecurie_settle('2020-W01')`);
   ok(+(await q1(`select cagnotte c from groups where id = '${gA.id}'`)).c === c0 + 10000, 'écurie championne : 10 000 dans la cagnotte, une seule fois');
-  const c = (await as('EcA', 'ecurie_board')).champion; ok(c.name === 'Ecurie Alpha' && c.pts === 320 && c.livery.motif === 'bandes', 'écurie championne affichée');
+  const c = (await as('EcA', 'ecurie_board')).champion; ok(c.mine === true && (await as('EcA', 'me')).drive_champion === true, 'voiture de championne : prêtée à l’écurie qui gagne');
+  ok(!(await as('EcD', 'me')).drive_champion && (await as('EcD', 'ecurie_board')).champion.mine === false, 'voiture de championne : pas aux autres');
+  await run(`update ecurie_champions set at = at - interval '7 days'`); ok(!(await as('EcA', 'me')).drive_champion && !(await as('EcA', 'ecurie_board')).champion, 'voiture de championne : rendue au bout d’une semaine'); await run(`update ecurie_champions set at = at + interval '7 days'`);
+  ok(c.name === 'Ecurie Alpha' && c.pts === 320 && c.livery.motif === 'bandes', 'écurie championne affichée');
   ok((await q1(`select count(*)::int n from inbox where user_id = '${ids.EcC}' and text like '%championne%'`)).n === 1, 'écurie championne : pilotes prévenus');
   await run(`select _ecurie_settle('2020-W02')`); ok((await q1('select count(*)::int n from ecurie_runs')).n === 0, 'écuries : vieilles semaines effacées');
   // le passage de semaine règle aussi les écuries

@@ -27,7 +27,14 @@ export const CARS = [
       screen: { at: [-0.338, 0.893, 0.765], w: 0.2, h: 0.075, tilt: 0.28 } },
     rank: 'S', top: 68, accel: 5.9, grip: 1.1, steer: 1.06, hand: 1.25, text: 'La meilleure : préparée pour la glisse, frein à main redoutable.',
     credit: { title: 'Toyota Celsior UCF10 SS Mach', author: 'Nieve5677', url: 'https://sketchfab.com/3d-models/toyota-celsior-ucf10-ss-mach-inital-d-wangan-b456a5df085a4dfc8486bf89ad03e71f' } },
+  // Voiture de championne : pas à vendre. Prêtée une semaine aux pilotes de l'écurie qui gagne (serveur : drive_champion).
+  // Aussi bonne que la meilleure du garage, pas plus : c'est un trophée, pas un avantage.
+  { id: 'championne', prize: true, file: 'celsior.glb', name: 'La Championne', length: 4.55, gold: '#C9A227', paint: /body_n_matte_unblend(_0)?$/i, noPaint: /^man_|glass|numberplate/i,
+    rank: 'S', top: 68.5, accel: 5.9, grip: 1.1, steer: 1.05, hand: 1.05, text: 'Elle ne s’achète pas. L’écurie qui gagne la semaine la garde jusqu’au lundi suivant.',
+    credit: { title: 'Car Concept', author: 'Eric Chadwick, Darmstadt Graphics Group (d’après Unity Fan)', url: 'https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept' } },
 ];
+export const CHAMPION = CARS.find((c) => c.prize);
+export const SHOP_CARS = CARS.filter((c) => !c.prize); // celles du garage et du défi du jour
 export const SCENERY_CREDITS = [
   { title: 'Big City', author: 'LiquidFlea9184', license: 'CC-BY 4.0', url: 'https://sketchfab.com/3d-models/big-city-b018d7dffd31460a91cd27d7b26ffdb7' },
   { title: 'Street City Buildings 8', author: 'dasy444', license: 'Sketchfab Standard', url: 'https://sketchfab.com/3d-models/street-city-buildings-8-873c5f14ec464966a11a4d772d187270' },
@@ -46,6 +53,8 @@ export const UP_NAMES = { top: 'Vitesse de pointe', accel: 'Puissance', grip: 'A
 export const TUNING_MAX = 4, KITS = ['car_kit_1', 'car_kit_2', 'car_kit_3'];
 export const tuningBudget = (owned = []) => 2 + 2 * KITS.filter((k) => owned.includes(k)).length;
 export const carItem = (id) => `car_m_${id}`;
+// Ce que le joueur peut conduire : ses achats, et la voiture de championne si son écurie a gagné la semaine passée
+export const ownedCars = (me) => [...(me?.owned || []), ...(me?.drive_champion ? [carItem(CHAMPION.id)] : [])];
 export const hasCar = (id, owned = []) => id === CARS[0].id || owned.includes(carItem(id));
 const DEFAULT = { car: 'citadine', tune: { moteur: 0, boite: 0, pneus: 0, direction: 0 }, paint: {}, deco: {} };
 // Déco (livery.js), la même sur toutes les voitures : motif, c2 (sa couleur), num (0 à 99), jantes, neon, fumee, team (couleurs de l'écurie)
