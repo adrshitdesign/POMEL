@@ -1,0 +1,23 @@
+// Pilotes du jeu, pour compléter la grille : des habitués du bureau
+export const BOTS = [
+  { n: 'La Machine à Café', c: 'compacte', p: '#4A2C1E', d: { motif: 'virgule', c2: '#F4EFE6', num: 8 } },
+  { n: 'Réunion de 14 h', c: 'familiale', p: '#5B6470', d: { motif: 'bandes', c2: '#F5CF4A', num: 14 } },
+  { n: 'Le Tupperware', c: 'citadine', p: '#1FA37A', d: { motif: 'damier', c2: '#F4EFE6', num: 12 } },
+  { n: 'Badge Oublié', c: 'jdm', p: '#16171B', d: { motif: 'eclair', c2: '#FF5A6A', num: 0, jantes: '#F5CF4A' } },
+  { n: 'Open Space', c: 'limousine', p: '#2E4A7D', d: { motif: 'bandes', c2: '#29D8FF', num: 33 } },
+  { n: 'RTT Posé', c: 'compacte', p: '#E8762C', d: { motif: 'flammes', c2: '#F5CF4A', num: 35 } },
+  { n: 'Trafic Perturbé', c: 'familiale', p: '#8E2333', d: { motif: 'eclair', c2: '#F4EFE6', num: 13 } },
+  { n: 'Mug Ébréché', c: 'citadine', p: '#D8C7A3', d: { motif: 'tranches', c2: '#FF7C86', num: 77 } },
+  { n: 'Le Câble HDMI', c: 'jdm', p: '#4B2E83', d: { motif: 'virgule', c2: '#4FE08A', num: 4, jantes: '#F1EEE6' } },
+];
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+// Grille de départ, décidée par le meneur : les joueurs partent derrière, les pilotes du jeu tournent autour du niveau des joueurs
+export function makeGrid(humans, size, medals) {
+  const M = Object.fromEntries(medals), recs = humans.map((h) => h.look.b).filter(Boolean).sort((a, b) => a - b);
+  const ref = Math.max(M.or * 0.97, Math.min(M.bronze * 1.08, recs.length ? recs[recs.length >> 1] : M.argent * 1.03)), n = size - humans.length;
+  const bots = shuffle(BOTS.map((_, i) => i)).slice(0, n), slots = shuffle(bots.map((_, i) => i));
+  return [
+    ...bots.map((i, k) => ({ u: `bot${i}`, slot: slots[k], time: Math.round(ref * (n > 1 ? 0.97 + 0.11 * (k / (n - 1)) : 1.01) * 100) / 100 })),
+    ...shuffle([...humans]).map((h, k) => ({ u: h.u, slot: n + k, look: h.look })),
+  ];
+}

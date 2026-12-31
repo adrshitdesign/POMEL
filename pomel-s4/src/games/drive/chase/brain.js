@@ -3,8 +3,18 @@
 // poussent et bouchent. Des barrages apparaissent devant, toujours avec un passage. La jauge « contrôle » monte quand on se
 // laisse coincer ou percuter ; pleine, c'est l'amende. Au bout de 150 s, fin de service : la Brigade rentre au dépôt.
 export const SERVICE = 150, LEVELS = 5, LEVEL_S = 22; // fin de service (s), niveaux, durée d'un niveau
-const HWC = 6.6, R = 0.98, AX = 1.3; // écart latéral possible, rayon et demi-entraxe des deux cercles d'une voiture
+export const HWC = 6.6, R = 0.98, AX = 1.3; // écart latéral possible, rayon et demi-entraxe des deux cercles d'une voiture
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+// Choc entre deux cercles : écarte le joueur et renvoie la vitesse d'impact
+export function bump(o, x, z, vx, vz, mass) {
+  const dx = o.x + o.cx - x, dz = o.z + o.cz - z, d = Math.hypot(dx, dz) || 0.01, pen = 2 * R - d;
+  if (pen <= 0) return null;
+  const nx = dx / d, nz = dz / d, vn = (o.vx - vx) * nx + (o.vz - vz) * nz;
+  o.x += nx * pen * mass; o.z += nz * pen * mass;
+  if (vn < 0) { const j = -vn * 1.25 * mass; o.vx += nx * j; o.vz += nz * j; }
+  return { nx, nz, pen, vn: Math.max(0, -vn) };
+}
 
 export function createChase(track, { grip = 1, rnd = Math.random } = {}) {
   const { P, T, NR } = track, N = P.length, ds = track.length / N;
@@ -33,16 +43,6 @@ export function createChase(track, { grip = 1, rnd = Math.random } = {}) {
     const i = at(best.sp), b = { id: ++s.id, s: Math.floor(best.sp), idx: i, gap, w, side, parked, jump: 0, done: false, touched: false };
     for (const c of parked) { c.x = P[i].x + NR[i].x * c.off; c.z = P[i].z + NR[i].z * c.off; c.head = Math.atan2(T[i].x, T[i].z) + c.rot; }
     s.blocks.push(b); return b;
-  }
-
-  // Choc entre deux cercles : écarte le joueur et renvoie la vitesse d'impact
-  function bump(o, x, z, vx, vz, mass) {
-    const dx = o.x + o.cx - x, dz = o.z + o.cz - z, d = Math.hypot(dx, dz) || 0.01, pen = 2 * R - d;
-    if (pen <= 0) return null;
-    const nx = dx / d, nz = dz / d, vn = (o.vx - vx) * nx + (o.vz - vz) * nz;
-    o.x += nx * pen * mass; o.z += nz * pen * mass;
-    if (vn < 0) { const j = -vn * 1.25 * mass; o.vx += nx * j; o.vz += nz * j; }
-    return { nx, nz, pen, vn: Math.max(0, -vn) };
   }
 
   // o : { x, z, vx, vz, head, idx, prog, off } — le joueur ; x, z, vx, vz, yaw sont modifiés par les chocs. Renvoie les évènements.

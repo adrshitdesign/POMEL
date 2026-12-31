@@ -44,7 +44,7 @@ export const FEATURES = [
   // later : prêt mais sans date. Invisible pour les joueurs (même dans « La saison ») tant qu'un admin ne l'ouvre pas (Admin, Ouvertures).
   { id: 'tcg', later: true, hint: 'Cinq cartes, une déchiqueteuse.', name: 'TCG Pomel', icon: 'cards', day: 3650, goal: 999999999999, routes: ['tcg'],
     pitch: '138 cartes sur la vie de bureau à collectionner, des decks à monter et des duels de cinq minutes.' },
-  { id: 'drive_ecuries', later: true, hint: 'Ça sent le pneu chaud.', name: 'Drive : la guerre des écuries', icon: 'car', day: 3650, goal: 999999999999, routes: ['pomel-drive-drift', 'pomel-drive-poursuite', 'pomel-drive-ecuries'], after: 'drive',
+  { id: 'drive_ecuries', later: true, hint: 'Ça sent le pneu chaud.', name: 'Drive : la guerre des écuries', icon: 'car', day: 3650, goal: 999999999999, routes: ['pomel-drive-course', 'pomel-drive-drift', 'pomel-drive-poursuite', 'pomel-drive-ecuries'], after: 'drive',
     pitch: 'Le mode Drift, des voitures à décorer, et ton groupe qui devient une écurie de course.' },
 ];
 // Tant qu'une nouveauté est fermée, on ne montre ni son nom ni sa description

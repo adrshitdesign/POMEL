@@ -17,6 +17,7 @@ export const ROUTES = {
   'pomel-drive': { u: 'jouer', label: 'Pomel Drive', icon: 'car', load: () => import('./pages/game.js'), params: { game: 'drive' } },
   'pomel-drive-defi': { u: 'jouer', label: 'Drive · défi', icon: 'car', hidden: true, parent: 'pomel-drive', load: () => import('./pages/game.js'), params: { game: 'drivedefi' } },
   'pomel-drive-libre': { u: 'jouer', label: 'Drive · entraînement', icon: 'car', hidden: true, parent: 'pomel-drive', load: () => import('./pages/game.js'), params: { game: 'drive', mode: 'libre' } },
+  'pomel-drive-course': { u: 'jouer', label: 'Drive · course en direct', icon: 'car', hidden: true, parent: 'pomel-drive', load: () => import('./pages/game.js'), params: { game: 'drivecourse' } },
   'pomel-drive-poursuite': { u: 'jouer', label: 'Drive · poursuite', icon: 'car', hidden: true, parent: 'pomel-drive', load: () => import('./pages/game.js'), params: { game: 'drivechase' } },
   'pomel-drive-drift': { u: 'jouer', label: 'Drive · drift', icon: 'car', hidden: true, parent: 'pomel-drive', load: () => import('./pages/game.js'), params: { game: 'drivedrift' } },
   'pomel-drive-ecuries': { u: 'jouer', label: 'Drive · écuries', icon: 'car', hidden: true, parent: 'pomel-drive', load: () => import('./pages/ecuries.js') },

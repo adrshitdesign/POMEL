@@ -336,11 +336,12 @@ export const GAMES = {
   // Défi du jour : même circuit et même voiture pour tout le monde, classement du jour à part
   drivedefi: { name: 'Drive · défi du jour', icon: 'car', unit: 'chrono', perPoint: 0.024, cap: 2600, timeBase: 12000, max: 9000, feature: 'drive' },
   // Drift (nouveauté « drive_ecuries ») : un tour, des points à la glisse. Rapporte aussi des points à l'écurie (ecuries.js).
+  drivecourse: { name: 'Drive · course en direct', icon: 'car', unit: 'points', perPoint: 0.03, cap: 4000, max: 12000, feature: 'drive_ecuries' },
   drivechase: { name: 'Drive · poursuite', icon: 'car', unit: 'points', perPoint: 0.02, cap: 4000, max: 40000, feature: 'drive_ecuries' },
   drivedrift: { name: 'Drive · drift', icon: 'car', unit: 'points', perPoint: 0.008, cap: 4000, max: 250000, feature: 'drive_ecuries' },
 };
 // Page de chaque jeu (#/…)
-export const GAME_ROUTE = { drivechase: 'pomel-drive-poursuite', snake: 'serpent', rer: 'rer-runner', flappy: 'flappy', tetris: 'tetris', g2048: 'jeu-2048', drive: 'pomel-drive', drivedefi: 'pomel-drive-defi', drivedrift: 'pomel-drive-drift' };
+export const GAME_ROUTE = { drivecourse: 'pomel-drive-course', drivechase: 'pomel-drive-poursuite', snake: 'serpent', rer: 'rer-runner', flappy: 'flappy', tetris: 'tetris', g2048: 'jeu-2048', drive: 'pomel-drive', drivedefi: 'pomel-drive-defi', drivedrift: 'pomel-drive-drift' };
 // Affichage d'un score : chrono pour les contre-la-montre (« 2:58,40 »), nombre pour les autres
 export function scoreText(game, score) {
   const g = GAMES[game];

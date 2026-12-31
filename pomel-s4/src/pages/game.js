@@ -27,10 +27,11 @@ const ENGINES = {
   g2048: () => import('../games/g2048.js'),
   drive: () => import('../games/drive/engine.js'),
   drivedefi: () => import('../games/drive/engine.js'),
+  drivecourse: () => import('../games/drive/engine.js'),
   drivechase: () => import('../games/drive/engine.js'),
   drivedrift: () => import('../games/drive/engine.js'),
 };
-const DRIVE = ['drive', 'drivedefi', 'drivedrift', 'drivechase']; // pages de Pomel Drive, reliées par des onglets (games/drive/modes.js)
+const DRIVE = ['drive', 'drivedefi', 'drivedrift', 'drivechase', 'drivecourse']; // pages de Pomel Drive, reliées par des onglets (games/drive/modes.js)
 
 export default {
   async mount(el, { game, mode = null, arg = null }) {
@@ -183,6 +184,8 @@ export default {
       owned: () => store.me?.owned || [],
       restart: () => start(), // recommencer tout de suite (Pomel Drive : bouton, Entrée, manette)
       paused: (on) => tracePause(on), // pause demandée par le jeu (réglages du son de Pomel Drive)
+      room: (n, on, ready) => api.room(n, on, ready), pseudo: () => store.me?.pseudo, // course en direct : le salon, mon nom
+      invite: trial() ? null : (track) => act('chat_send', { channel: 'jeux', text: `Course en direct sur Pomel Drive (${track}) : le départ est dans 45 secondes. Qui vient ? Onglet « En direct ».` }, { refresh: false }).then(() => toast('Appel envoyé dans le salon Jeux.', { ico: 'chat' })).catch(() => null), // pas d'appel dans le chat tant que la nouveauté est cachée
       call: (fn, args) => api.call(fn, args), meId: () => store.me?.id, // Pomel Drive : fantôme du n°1
       toggleFs: () => { autoFs = false; setFs(!stage.classList.contains('fs')); }, // bouton plein écran dans l'image du jeu
       score: (n) => { if (tr && !G.timeBase && tr.pts.length < 400) tr.pts.push(Math.round((now() - tr.t0) / 100) / 10); $('[data-score]').textContent = G.timeBase ? fmt(n) : nf(n); chase(n); $('[data-earn]').textContent = '+' + nf(Math.floor(gameReward(game, n) / (msToLaunch() > 0 ? 2 : 1))); }, // avant l'ouverture : gains / 2 (comme le serveur)
