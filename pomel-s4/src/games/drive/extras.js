@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PLATE_STYLES, cleanPlate, drawPlate } from './plaque.js';
-import { STICKER_IDS } from './stickers.js';
+import { MARKS } from './marks.js';
 import { TRAILS, WINS } from './bits.js';
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -11,7 +11,7 @@ export const ARC = 'arc'; // arc-en-ciel : néon ou fumée qui change de couleur
 export const EXTRA_IDS = {
   roues: ['cinq', 'batons', 'rayons', 'pleines', 'turbine', 'pomelo', 'pendule'], finition: ['mat', 'satin', 'metal', 'nacre', 'cameleon'], hauteur: ['bas', 'haut'],
   antenne: ['pomelo', 'fanion', 'badge', 'canard', 'ballon'], miroir: ['pomelo', 'des', 'sapin', 'badge'], tableau: ['figurine', 'mug', 'canard', 'cactus'],
-  klaxon: ['canard', 'telephone', 'ascenseur', 'trompette', 'camion', 'modem'], trainee: TRAILS, victoire: WINS, stp: STICKER_IDS, stc: STICKER_IDS,
+  klaxon: ['canard', 'telephone', 'ascenseur', 'trompette', 'camion', 'modem'], trainee: TRAILS, victoire: WINS, traces: MARKS,
 };
 export const EXTRA_COLORS = ['vitres', 'phares'];
 // Ce qui vient du réseau est filtré ici

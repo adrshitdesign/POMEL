@@ -3,7 +3,7 @@
 // Classées par rang, de la moins bonne (D, offerte) à la meilleure (S) : elles s'achètent dans l'ordre (voir SHOP).
 // kit : où se posent les pièces de carrosserie (kit.js), mesuré sur chaque modèle, en mètres.
 // pov : vue conducteur (voir cockpit.js). Réglages physiques : vitesse de pointe (m/s), accélération (m/s²), adhérence, braquage.
-import { earnedStickers } from './stickers.js';
+import { cleanStickers, earnedStickers } from './stickers.js';
 export const CARS = [
   { id: 'citadine', file: '106.glb', name: 'Citadine Rallye', length: 3.68, paint: /^carclr$/i,
     kit: { bas: { x: 0.79, y: 0.2, z0: -0.93, z1: 0.77 }, aile: { y: 1.29, z: -1.38, w: 0.56, h: 0.14 }, nez: { y: 0.2, zc: 1.8, zs: 1.53, w: 0.76 }, cul: { y: 0.27, zc: -1.79, zs: -1.64, w: 0.74 }, toit: { y: 1.34, z: -0.45 } },
@@ -65,15 +65,15 @@ export const carItem = (id) => `car_m_${id}`;
 // Ce que le joueur peut conduire : ses achats, et la voiture de championne si son écurie a gagné la semaine passée
 export const ownedCars = (me) => [...(me?.owned || []), ...earnedStickers(me), ...(me?.drive_champion ? [carItem(CHAMPION.id)] : [])];
 export const hasCar = (id, owned = []) => id === CARS[0].id || owned.includes(carItem(id));
-const DEFAULT = { car: 'citadine', tune: { moteur: 0, boite: 0, pneus: 0, direction: 0 }, paint: {}, deco: {} };
+const DEFAULT = { car: 'citadine', tune: { moteur: 0, boite: 0, pneus: 0, direction: 0 }, paint: {}, deco: {}, stk: {} }; // stk : autocollants posés, voiture par voiture (stickers.js)
 // Déco (livery.js), la même sur toutes les voitures : motif, c2 (sa couleur), num (0 à 99), jantes, neon, fumee, team (couleurs de l'écurie), bas, aileron, avant, arriere, toit (pièces, kit.js), fini (leur finition)
-// Et (extras.js) : roues (forme), finition, hauteur, vitres, phares, antenne, miroir, tableau, trainee, victoire, klaxon, stp et stc (autocollants portes, capot), plaque (texte) et pstyle
-export const DECO_SLOTS = ['motif', 'jantes', 'neon', 'fumee', 'bas', 'aileron', 'avant', 'arriere', 'toit', 'roues', 'finition', 'hauteur', 'vitres', 'phares', 'antenne', 'miroir', 'tableau', 'trainee', 'victoire', 'klaxon', 'stp', 'stc'];
+// Et (extras.js) : roues (forme), finition, hauteur, vitres, phares, antenne, miroir, tableau, trainee, victoire, klaxon, traces (de pneus), plaque (texte) et pstyle
+export const DECO_SLOTS = ['motif', 'jantes', 'neon', 'fumee', 'bas', 'aileron', 'avant', 'arriere', 'toit', 'roues', 'finition', 'hauteur', 'vitres', 'phares', 'antenne', 'miroir', 'tableau', 'trainee', 'victoire', 'klaxon', 'traces'];
 const KEY = 'pomel-drive-setup-v2';
 export function loadSetup(owned = []) {
   let s = null;
   try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
-  s = { ...DEFAULT, ...(s || {}), tune: { ...DEFAULT.tune, ...(s?.tune || {}) }, paint: { ...(s?.paint || {}) }, deco: { ...(s?.deco || {}) } };
+  s = { ...DEFAULT, ...(s || {}), tune: { ...DEFAULT.tune, ...(s?.tune || {}) }, paint: { ...(s?.paint || {}) }, deco: { ...(s?.deco || {}) }, stk: Object.fromEntries(Object.entries(s?.stk || {}).filter(([k]) => CARS.some((c) => c.id === k)).map(([k, l]) => [k, cleanStickers(l)])) };
   if (!CARS.some((c) => c.id === s.car) || !hasCar(s.car, owned)) s.car = DEFAULT.car;
   const vals = TUNING.map((t) => s.tune[t.id]);
   if (vals.some((v) => !(v >= 0 && v <= TUNING_MAX)) || vals.reduce((a, b) => a + b, 0) > tuningBudget(owned)) s.tune = { ...DEFAULT.tune };

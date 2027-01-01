@@ -6,7 +6,7 @@ import { icon } from '../../lib/icons.js';
 import { ACCENTS, teamColors } from './ecuries.js';
 import { createKit } from './kit.js';
 import { ARC, cleanExtras, createExtras, rainbow } from './extras.js';
-import { drawSticker } from './stickers.js';
+import { createDecals } from './decal.js';
 import { BADGES, GROUP_SHOP_BY_ID } from '../../data/catalog.js';
 
 const TW = 512, TH = 1024, SW = 1024, SH = 512; // dessus (avant en haut) ; côtés (moitié haute : côté gauche de la voiture, avant à gauche)
@@ -89,7 +89,7 @@ function emblemOf(team) {
 // Voiture chargée (car.js) → déco réglable. set({ motif, c2, num, team, jantes, neon })
 export function createLivery(car) {
   const dim = car.dims, mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return { c, g: c.getContext('2d'), t }; };
-  const kit = createKit(car, car.cfg), ex = createExtras(car, car.cfg), stock = car.paints.map((m) => Object.fromEntries(['clearcoat', 'clearcoatRoughness', 'roughness', 'metalness', 'envMapIntensity', 'iridescence', 'iridescenceIOR'].map((k) => [k, m[k]]))); let fin = null, arc = false, pw = 1, clock = 0, top = null, side = null, neon = null, sig = '', tok = 0;
+  const kit = createKit(car, car.cfg), ex = createExtras(car, car.cfg), decals = createDecals(car), stock = car.paints.map((m) => Object.fromEntries(['clearcoat', 'clearcoatRoughness', 'roughness', 'metalness', 'envMapIntensity', 'iridescence', 'iridescenceIOR'].map((k) => [k, m[k]]))); let fin = null, arc = false, pw = 1, clock = 0, top = null, side = null, neon = null, sig = '', tok = 0;
   const U = { lvTop: { value: null }, lvSide: { value: null }, lvDim: { value: new THREE.Vector3(dim.x, dim.y, dim.z) }, lvOn: { value: 0 }, lvCam: { value: 0 } };
   const R = { rimCol: { value: new THREE.Color() }, rimOn: { value: 0 }, rimHide: { value: 0 } };
   const m4 = new THREE.Matrix4(), v = new THREE.Vector3();
@@ -164,13 +164,15 @@ export function createLivery(car) {
   };
   return {
     get motif() { return sig; },
+    stickers: decals.set, pick: decals.pick, spot: decals.spot, // réglage au garage (sticker-edit.js)
     async set(o = {}, power = 1) {
-      const { motif = null, c2 = ACCENTS[0], num = null, team = null, jantes = null, neon: nc = null, service = false, stp = null, stc = null } = o, xt = cleanExtras(o);
+      const { motif = null, c2 = ACCENTS[0], num = null, team = null, jantes = null, neon: nc = null, service = false } = o, xt = cleanExtras(o);
       kit.set(o.kit, { body: team ? teamColors(team).c1 : `#${car.paints[0]?.color.getHexString() || 'd9dbe0'}`, accent: team ? teamColors(team).c2 : c2 });
+      decals.set(o.stk || [], o.sel ?? -1);
       ex.set(xt, { c1: team ? teamColors(team).c1 : c2, c2: team ? teamColors(team).c2 : '#16171B', jantes });
       if (fin !== (xt.finition || null)) { fin = xt.finition || null; car.paints.forEach((m, i) => { Object.assign(m, stock[i], FINISH[fin] || {}); m.needsUpdate = true; }); U.lvCam.value = fin === 'cameleon' ? 1 : 0; }
-      const s = JSON.stringify([fin === 'cameleon', !!xt.roues, stp, stc, motif, c2, num, team && [team.name, team.livery, team.equip?.badge], jantes, nc, power, service]); if (s === sig) return; sig = s;
-      const on = !!(motif || team || num != null || service || stp || stc); arc = nc === ARC; pw = power;
+      const s = JSON.stringify([fin === 'cameleon', !!xt.roues, motif, c2, num, team && [team.name, team.livery, team.equip?.badge], jantes, nc, power, service]); if (s === sig) return; sig = s;
+      const on = !!(motif || team || num != null || service); arc = nc === ARC; pw = power;
       if (nc) { neon ||= glow(); neon.visible = true; neon.material.color.set(arc ? '#FF4F81' : nc).multiplyScalar(1.6 * power); } else if (neon) neon.visible = false;
       if (!on && !jantes && !xt.roues && fin !== 'cameleon' && !top) return; // voiture d'origine : rien à préparer
       if (!top) setup();
@@ -180,12 +182,8 @@ export function createLivery(car) {
       top.g.clearRect(0, 0, TW, TH); side.g.clearRect(0, 0, SW, SH);
       const both = (fn) => { side.g.save(); side.g.beginPath(); side.g.rect(0, 0, SW, h); side.g.clip(); fn(side.g); side.g.restore(); side.g.save(); side.g.beginPath(); side.g.rect(0, h, SW, h); side.g.clip(); side.g.translate(SW, h); side.g.scale(-1, 1); fn(side.g); side.g.restore(); };
       for (const id of [service && 'service', team && 'equipe', motif]) { const M = id && MOTIFS[id]; if (!M) continue; both((g) => M.side?.(g, SW, h, c2, tc)); M.top?.(top.g, TW, TH, c2, tc); }
-      if (em) { side.g.drawImage(em, SW * 0.85, h * 0.45, 74, 74); side.g.drawImage(em, SW * 0.15 - 74, h * 1.45, 74, 74); const x = TW / 2 - 62; top.g.drawImage(em, x, TH * (num != null || stc ? 0.86 : 0.1), 124, 124); }
+      if (em) { side.g.drawImage(em, SW * 0.85, h * 0.45, 74, 74); side.g.drawImage(em, SW * 0.15 - 74, h * 1.45, 74, 74); const x = TW / 2 - 62; top.g.drawImage(em, x, TH * (num != null ? 0.86 : 0.1), 124, 124); }
       if (num != null) { const [ny, nr, nt] = car.num || [0.64, 0.17, 0.15]; plate(side.g, SW * 0.47, h * ny, h * nr, num); plate(side.g, SW * 0.53, h * (1 + ny), h * nr, num); plate(top.g, TW / 2, TH * nt, TW * 0.15, num); } // num (cars.js) : hauteur et taille sur les portes, place sur le capot
-      // autocollants : sur les portes (derrière le numéro s'il y en a un) et sur le capot (sur le toit avec un numéro) ; ronds malgré l'étirement de l'image
-      const [sy, , st] = car.num || [0.64, 0, 0.15], stick = (g, id, x, y, r, px, py) => { g.save(); g.translate(x, y); g.scale(r * px, r * py); if (g === top.g) g.rotate(Math.PI); drawSticker(g, id, 0, 0, 1); g.restore(); };
-      if (stp) { const x = num != null ? 0.69 : 0.48, r = num != null ? 0.15 : 0.2; stick(side.g, stp, SW * x, h * sy, r, SW / dim.z, h / dim.y); stick(side.g, stp, SW * (1 - x), h * (1 + sy), r, SW / dim.z, h / dim.y); }
-      if (stc) stick(top.g, stc, TW / 2, TH * (num != null ? 0.52 : st), 0.29, TW / dim.x, TH / dim.z);
       if (service) {
         const word = (g, x, y, s, t) => { g.fillStyle = '#12382b'; g.font = `800 ${s}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y); };
         word(side.g, SW * 0.47, h * 0.54, h * 0.15, 'CONTRÔLE'); word(side.g, SW * 0.53, h * 1.54, h * 0.15, 'CONTRÔLE');

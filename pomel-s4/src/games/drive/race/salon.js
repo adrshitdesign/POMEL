@@ -4,6 +4,7 @@ import { CARS } from '../cars.js';
 import { MOTIF_IDS } from '../livery.js';
 import { cleanKit } from '../kit.js';
 import { ARC, cleanExtras } from '../extras.js';
+import { cleanStickers } from '../stickers.js';
 import { SIZE } from './field.js';
 
 export const WAIT = 12, CALL = 45, LEAD_IN = 6200; // attente seul (s), attente après un appel (s), survol + compte à rebours (ms)
@@ -13,7 +14,7 @@ export function cleanLook(l) {
   const d = l?.d || {}, t = d.team;
   return {
     n: String(l?.n || 'Pilote').slice(0, 24), c: CARS.some((c) => c.id === l?.c) ? l.c : CARS[0].id, p: hex(l?.p), g: String(l?.g || '').slice(0, 30), b: l?.b > 20 && l.b < 300 ? +l.b : 0,
-    d: { ...cleanExtras(d), fumee: d.fumee === ARC ? ARC : hex(d.fumee), kit: cleanKit(d.kit), motif: MOTIF_IDS.includes(d.motif) && d.motif !== 'service' && d.motif !== 'equipe' ? d.motif : null, c2: hex(d.c2) || undefined, num: Number.isInteger(d.num) && d.num >= 0 && d.num < 100 ? d.num : null, jantes: hex(d.jantes), neon: d.neon === ARC ? ARC : hex(d.neon), team: t && hex(t.c1) && hex(t.c2) ? { c1: t.c1, c2: t.c2, motif: ['diagonale', 'bandes', 'damier'].includes(t.motif) ? t.motif : 'diagonale' } : null },
+    d: { ...cleanExtras(d), stk: cleanStickers(d.stk), fumee: d.fumee === ARC ? ARC : hex(d.fumee), kit: cleanKit(d.kit), motif: MOTIF_IDS.includes(d.motif) && d.motif !== 'service' && d.motif !== 'equipe' ? d.motif : null, c2: hex(d.c2) || undefined, num: Number.isInteger(d.num) && d.num >= 0 && d.num < 100 ? d.num : null, jantes: hex(d.jantes), neon: d.neon === ARC ? ARC : hex(d.neon), team: t && hex(t.c1) && hex(t.c2) ? { c1: t.c1, c2: t.c2, motif: ['diagonale', 'bandes', 'damier'].includes(t.motif) ? t.motif : 'diagonale' } : null },
   };
 }
 // on : { list(pilotes, reste, meneur), go(départ), row(ligne, t), bye(u), busy(n), item(évènement, auteur, il est meneur) }

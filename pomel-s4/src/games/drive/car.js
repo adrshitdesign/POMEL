@@ -131,7 +131,7 @@ export function ghostOf(car) {
   const g = car.root.clone(true);
   const mat = new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.28, depthWrite: false });
   const drop = [];
-  g.traverse((o) => { if (o.isMesh) { o.material = mat; o.castShadow = false; o.receiveShadow = false; } if (o.isSprite || o.isLight) drop.push(o); });
+  g.traverse((o) => { if (o.isMesh) { o.material = mat; o.castShadow = false; o.receiveShadow = false; } if (o.isSprite || o.isLight || o.userData.decal) drop.push(o); });
   drop.forEach((o) => o.removeFromParent()); // feux et phares : pas sur le fantôme
   g.userData.mat = mat;
   return g;

@@ -26,7 +26,7 @@ export async function createRivals({ scene, loader, base, sit, night, list }) {
     await createLivery(car).set({ ...c.look.d, neon: null }, 1);
     // la caisse est réunie par matière ; les roues restent à part pour tourner
     car.wheels.forEach((w) => (w.steer.visible = false)); const parts = mergeCar(car); car.wheels.forEach((w) => (w.steer.visible = true));
-    const g = new THREE.Group(); parts.forEach(({ geometry, material }) => { const m = new THREE.Mesh(geometry, material); m.castShadow = !material.transparent; m.receiveShadow = true; g.add(m); });
+    const g = new THREE.Group(); parts.forEach(({ geometry, material }) => { const m = new THREE.Mesh(geometry, material); m.castShadow = !material.transparent; m.receiveShadow = true; m.renderOrder = material.userData.order || 0; g.add(m); });
     car.wheels.forEach((w) => g.add(w.steer));
     const z = car.dims.z / 2, x = car.dims.x * 0.36, white = c.look.d?.phares ? glow(c.look.d.phares, night ? 0.95 : 0.6) : whites; for (const [m, sx, sy, sz, k] of [[red, x, 0.72, -z, 0.8], [red, -x, 0.72, -z, 0.8], [white, x, 0.66, z, 0.8], [white, -x, 0.66, z, 0.8]]) { const s = new THREE.Sprite(m); s.position.set(sx, sy, sz); s.scale.setScalar(k); g.add(s); }
     const tag = nameTag(c.look.n, colorOf(c.look)); tag.position.set(0, car.dims.y + 0.75, 0); g.add(tag);
