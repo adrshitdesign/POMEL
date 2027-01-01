@@ -22,6 +22,13 @@ for o in ms:
     if o.data.users>1: o.data=o.data.copy()
     w=o.modifiers.new('w','WELD'); w.merge_threshold=0.0002/max(1e-6,o.matrix_world.to_scale().x)
     d=o.modifiers.new('d','DECIMATE'); d.ratio=r*part; d.use_collapse_triangulate=True
+    # l'allègement peut envoyer un sommet loin de la pièce (le jeu poserait alors la voiture en l'air) : on le ramène dans la boîte d'origine
+    bb=[mathutils.Vector(c) for c in o.bound_box]; lo=[min(c[k] for c in bb) for k in range(3)]; hi=[max(c[k] for c in bb) for k in range(3)]
+    me=bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); far=[v for v in me.vertices if any(v.co[k]<lo[k]-.01 or v.co[k]>hi[k]+.01 for k in range(3))]
+    if far:
+        import bmesh
+        print('SOMMETS PERDUS',o.name,len(far)); bm=bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm,geom=[bm.verts[v.index] for v in far],context='VERTS'); bm.to_mesh(me); bm.free()
+    o.modifiers.clear(); o.data=me
 for o in gone: ms.remove(o); bpy.data.objects.remove(o,do_unlink=True)
 for m in bpy.data.materials:
     if not m.node_tree: continue
