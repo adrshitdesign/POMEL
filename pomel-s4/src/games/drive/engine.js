@@ -15,6 +15,8 @@ import { createRadio } from './radio.js';
 import { vehicle, driftSheet, driveStep, resetDrive } from './physics.js';
 import { createDrift } from './drift/score.js';
 import { createLivery } from './livery.js';
+import { createBits } from './bits.js';
+import { ARC, rainbow } from './extras.js';
 import { ecuriePts, teamColors } from './ecuries.js';
 import { createField, gridSlot, racePoints, SIZE } from './race/field.js';
 import { createSalon, cleanLook } from './race/salon.js';
@@ -197,6 +199,8 @@ const ENGINE = {
       .dh.compact .dh-snd.dh-radio { top: 50px; right: 8px; } .dh.compact .dh-snd.dh-next { top: 50px; right: 50px; }
       .dh.compact.touch :is(.dh-fs, .dh-snd) { width: 34px; height: 34px; right: 6px; } .dh.compact.touch .dh-snd { right: 43px; } .dh.compact.touch .dh-rs { right: 80px; }
       .dh.compact.touch .dh-snd.dh-radio { top: 8px; right: 117px; } .dh.compact.touch .dh-next { display: none !important; } /* éteindre puis rallumer change de morceau */
+      .dh.expo .dh-snd { display: none !important; } .dh-snd.dh-horn { display: none; right: 188px; } .dh.klx .dh-horn { display: grid; } .dh.klx .dh-snd.dh-next { right: 232px; } .dh-horn svg path { stroke-linejoin: round; }
+      .dh.compact .dh-snd.dh-horn { top: 50px; right: 50px; } .dh.klx.compact .dh-snd.dh-next { top: 50px; right: 92px; } .dh.compact.touch .dh-snd.dh-horn { top: 8px; right: 154px; }
       .dh-now { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); max-width: 46%; padding: 6px 14px; border-radius: 999px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transition: opacity .35s; }
       .dh-now.show { opacity: 1; }
       /* mode Drift : la série en cours, en haut au centre ; la jauge se vide quand on ne glisse plus */
@@ -229,6 +233,8 @@ const ENGINE = {
       @keyframes dhPop { 0% { transform: scale(1.9); opacity: 0; } 30% { transform: scale(1); opacity: 1; } 80% { opacity: 1; } 100% { transform: scale(.9); opacity: 0; } }
       @keyframes dhIn { from { opacity: 0; transform: translateX(-50%) skewX(-10deg) translateY(-10px); } }
       @keyframes dhFade { from { opacity: 0; } }
+      /* effet d'arrivée : le texte monte et perd son voile, on voit la voiture et la fête */
+      .dh.fete .dh-fin.show { background: none; align-content: start; padding-top: 7%; text-shadow: 0 2px 16px rgba(0, 0, 0, .75), 0 1px 3px rgba(0, 0, 0, .6); } .dh.fete .dh-fin b { font-size: clamp(24px, 4vw, 44px); } .dh.fete .dh-fin .t { font-size: clamp(18px, 2.6vw, 28px); margin-top: 4px; } .dh.fete .dh-fin .s, .dh.fete .dh-fin .m { width: fit-content; margin: 5px auto 0; padding: 4px 12px; border-radius: 99px; background: rgba(6, 12, 10, .62); text-shadow: none; } .dh.fete .dh-fin .s:empty { display: none; }
       @media (prefers-reduced-motion: reduce) { .dh-center.pop, .dh-msg.show, .dh-title.show, .dh-fin.show, .dh-dr i.pop { animation: none; } }
       </style>
       <div data-h="tl" class="dh-tl dh-box"><div class="dh-lbl"><span>${RC ? 'POSITION' : EC ? 'POINTS' : 'CHRONO'}</span><span data-h="lap">SECTEUR 1/${SECTORS.length + 1}</span></div><div data-h="time" class="dh-time">${RC ? '–' : EC ? '0' : '0:00,00'}</div>
@@ -250,6 +256,7 @@ const ENGINE = {
       <button data-h="snd" class="dh-snd" title="Réglages du son" aria-label="Réglages du son" aria-haspopup="dialog"></button>
       <button data-h="radio" class="dh-snd dh-radio" title="Autoradio (T)" aria-label="Autoradio" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></button>
       <button data-h="next" class="dh-snd dh-next" title="Morceau suivant (N)" aria-label="Morceau suivant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l10 7-10 7zM19 5v14"/></svg></button>
+      <button data-h="horn" class="dh-snd dh-horn" title="Klaxon (H)" aria-label="Klaxon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4h4l9 4V6l-9 4z"/><path d="M8 14v4"/><path d="M19.5 9.5a4 4 0 0 1 0 5"/></svg></button>
       <div data-h="now" class="dh-now dh-box" role="status"></div>
       <button data-h="rs" class="dh-fs dh-rs" title="Recommencer (Entrée · Start sur la manette)" aria-label="Recommencer la course">↻</button>
       <div data-h="loading" class="dh-load">CHARGEMENT DU CIRCUIT…</div>`;
@@ -395,7 +402,10 @@ const ENGINE = {
     // Fumée des pneus (glisse, patinage au départ) et étincelles contre le muret
     const smoke = smokeFx(scene, !!amb.night), sparks = sparkFx(scene);
     fxScale = (h) => { smoke.setScale(h); sparks.setScale(h); }; resize();
-    let tails = null;
+    let tails = null, decoCur = {}; const bits = createBits(scene, { calm }), tint = new THREE.Color(), trAcc = {}, gDemo = { k: null, t: 0 };
+    // effet d'arrivée choisi au garage, autour de la voiture
+    const winAt = {}, follow = () => Object.assign(winAt, { x: st.x, y: roadY(st.idx, st.x, st.z), z: st.z, vx: st.vx, vz: st.vz, a: st.head }); // l'effet suit la voiture, qui file encore
+    const celebrate = () => { hud.classList.toggle('fete', !!decoCur.victoire); st.feteS = 0; if (decoCur.victoire) bits.win(decoCur.victoire, st.x, roadY(st.idx, st.x, st.z), st.z, st.head, 5, true, follow); };
     function effects(dt) {
       const c = carStatsCur || CARS[0], back = (c.length || 4.2) * 0.32, fx = Math.sin(st.head), fz = Math.cos(st.head);
       const racing = st.phase === 'race' || st.phase === 'done' || st.phase === 'replay', gy = roadY(st.idx, st.x, st.z);
@@ -408,6 +418,11 @@ const ENGINE = {
             { floor: gy - 0.3, life: 1.4 + Math.random() * 0.9, size: 0.9, grow: DR ? 4.6 : 3.4, alpha: (DR ? 0.2 : 0.16) + 0.22 * s });
         }
       }
+      if (decoCur.fumee === ARC) smoke.setColor(rainbow(st.t * 3, tint)); // fumée arc-en-ciel
+      if (decoCur.trainee && s > 0.12 && st.phase !== 'replay') bits.trail(decoCur.trainee, dt, s, { x: st.x - fx * back, y: gy, z: st.z - fz * back, vx: st.vx, vz: st.vz }, trAcc);
+      if (gDemo.t > 0) { gDemo.t -= dt; const at = { x: st.x - fx * back * 1.25, y: gy, z: st.z - fz * back * 1.25, vx: -fx * 5, vz: -fz * 5 }; // essai au garage
+        if (gDemo.k === 'trainee') bits.trail(decoCur.trainee, dt, 1, at, trAcc); else { if (decoCur.fumee === ARC) smoke.setColor(rainbow(gDemo.t * 4, tint)); for (const sd of [0.75, -0.75]) if (Math.random() < dt * 45) smoke.emit(at.x + fz * sd, gy + 0.25, at.z - fx * sd, -fx * 1.6, 0.7, -fz * 1.6, { floor: gy - 0.3, life: 1.6, size: 0.9, grow: 3.2, alpha: 0.34 }); } }
+      bits.update(dt);
       if (storm?.k > 0.5 && racing && !storm.snow && st.vl > 14) for (const sd of [0.75, -0.75]) if (Math.random() < dt * 34) smoke.emit(st.x - fx * back + fz * sd, gy + 0.3, st.z - fz * back - fx * sd, st.vx * 0.5, 1 + Math.random(), st.vz * 0.5, { floor: gy - 0.3, life: 0.6, size: 0.7, grow: 3, alpha: 0.13 }); // gerbes d'eau
       if (st.scrape > 0) {
         const n = st.scrape, k = Math.ceil(dt * 160 * Math.min(1, n));
@@ -425,8 +440,8 @@ const ENGINE = {
     const neonPower = amb.night || amb.headlights ? 1 : 0.5; // de jour, une lueur plus discrète
     // déco choisie au garage : objets achetés seulement (ou celle qu'on essaie au garage), couleurs de l'écurie si on en a une
     function decoOf(setup, owned) {
-      const d = garage?.deco || setup.deco || {}, free = !!garage?.deco, val = (slot) => { const i = d[slot] && SHOP.find((x) => x.id === d[slot] && x.cat === slot); return i && (free || owned.includes(i.id)) ? i.value : null; };
-      return { motif: val('motif'), c2: d.c2, kit: { ...Object.fromEntries(KIT_SLOTS.map((s) => [s, val(s)])), fini: d.fini }, num: d.num != null && (free || owned.includes('car_d_num')) ? d.num : null, jantes: val('jantes'), neon: val('neon'), fumee: val('fumee'), team: d.team ? api.team?.() || null : null };
+      const d = garage?.deco || setup.deco || {}, free = !!garage?.deco, val = (slot, cat = slot) => { const i = d[slot] && SHOP.find((x) => x.id === d[slot] && x.cat === cat); return i && (free || owned.includes(i.id)) ? i.value : null; };
+      return { motif: val('motif'), c2: d.c2, kit: { ...Object.fromEntries(KIT_SLOTS.map((s) => [s, val(s)])), fini: d.fini }, num: d.num != null && (free || owned.includes('car_d_num')) ? d.num : null, jantes: val('jantes'), neon: val('neon'), fumee: val('fumee'), ...Object.fromEntries(['roues', 'finition', 'hauteur', 'vitres', 'phares', 'antenne', 'miroir', 'tableau', 'trainee', 'victoire', 'klaxon'].map((s) => [s, val(s)])), stp: val('stp', 'sticker'), stc: val('stc', 'sticker'), plaque: d.plaque && (free || owned.includes('car_k_plaque')) ? d.plaque : null, pstyle: d.pstyle, team: d.team ? api.team?.() || null : null };
     }
     // fiche de conduite : l'orage enlève un peu d'adhérence
     // Course aux Pomelos : la même fiche pour tout le monde (la compacte d'origine), quels que soient la voiture et ses réglages ; une flaque de jus enlève de l'adhérence
@@ -443,7 +458,7 @@ const ENGINE = {
       if (TRK.grip) carStatsCur = { ...carStatsCur, grip: carStatsCur.grip * TRK.grip }; // chaussée enneigée ou humide
       setSheet();
       const deco = D ? {} : decoOf(setup, owned);
-      smoke.setColor(deco.fumee || (amb.night ? 0x9aa0b0 : 0xe8e4de));
+      decoCur = deco; smoke.setColor((deco.fumee !== ARC && deco.fumee) || (amb.night ? 0x9aa0b0 : 0xe8e4de));
       if (!force && car?.sig === sig) { car.livery.set(deco, neonPower); return; }
       const token = ++carToken;
       const next = await loadCar(loader, cfg, BASE + cfg.file);
@@ -455,7 +470,7 @@ const ENGINE = {
       if (amb.headlights) { // phares : un seul projecteur, sans ombre (léger)
         const hl = new THREE.SpotLight(0xfff2d8, amb.beam || 60, amb.beamFar || 70, 0.5, 0.55, 1.2);
         hl.position.set(0, 0.8, cfg.length / 2 - 0.2); hl.target.position.set(0, 0, cfg.length / 2 + 20);
-        car.root.add(hl, hl.target);
+        car.root.add(hl, hl.target); car.beam = hl;
       }
       car.livery = createLivery(car); car.livery.set(deco, neonPower);
       scene.add(car.root);
@@ -498,7 +513,7 @@ const ENGINE = {
       const thr = b(7), brk = b(6);
       const edge = (i, fn) => { const on = b(i) > 0.5; if (on && !padBtn[i]) fn(); padBtn[i] = on; };
       edge(3, () => { if (st.phase === 'race') { if (DR) drift(DRV.hit()); if (CH) CHS.meter += 0.08; place(st.idx); flash('VOITURE REPLACÉE', 1); } });
-      edge(1, useItem); edge(4, useItem);
+      edge(1, useItem); edge(4, useItem); edge(10, honk);
       edge(2, () => (camMode = (camMode + 1) % 3));
       if (st.phase === 'race' || st.phase === 'count') { edge(12, toggleRadio); edge(15, () => radio.next()); edge(14, () => radio.next(-1)); }
       if (thr > 0.05 || brk > 0.05 || steer || b(0) || b(1) || b(4) || b(5)) padOn = true;
@@ -599,6 +614,7 @@ const ENGINE = {
     if (RC && api.room) {
       SAL.io = createSalon({ name: PO ? 'drive-pomelos' : 'drive-course', room: api.room, look: myLook, on: {
         item: (e, u, host) => ITM?.receive(e, u, host),
+        honk: (u) => { const c = FLD?.cars.find((q) => q.u === u); if (c && !muted && !paused) sound.honk(c.look.d?.klaxon, Math.max(0, 1 - Math.hypot(c.x - st.x, c.z - st.z) / 75) ** 1.4); },
         list: drawSalon, join: (n) => { beep(880, 0.12); SAL.news = n; }, busy: (n) => { if (n !== SAL.busy) { SAL.busy = n; busyChip(); } },
         make: (L) => ({ grid: makeGrid(L, SIZE, medalTimes(TRK.id), PO ? 1.06 : 0), storm: Math.random() < (PO ? 0.25 : 0.5) ? Math.round(12 + Math.random() * 28) : 0 }),
         go: (m) => { GO = m; begin(); }, row: (row, t) => FLD?.unpack(row, t),
@@ -623,7 +639,7 @@ const ENGINE = {
     // la grille est connue : on pose tout le monde, les voitures se chargent pendant le survol
     function setGrid() {
       closeRace(); const me = SAL.io.uid;
-      const list = GO.grid.map((g) => { const b = String(g.u).startsWith('bot') ? BOTS[+String(g.u).slice(3)] : null; return { u: String(g.u), slot: Math.max(0, Math.min(SIZE - 1, g.slot | 0)), time: Math.max(40, Math.min(160, +g.time || 70)), kind: g.u === me ? 'me' : b ? 'bot' : 'peer', look: cleanLook(b || g.look) }; });
+      const list = GO.grid.map((g) => { const b = String(g.u).startsWith('bot') ? BOTS[+String(g.u).slice(3)] : null; return { u: String(g.u), slot: Math.max(0, Math.min(SIZE - 1, g.slot | 0)), time: Math.max(40, Math.min(160, +g.time || 70)), kind: g.u === me ? 'me' : b ? 'bot' : 'peer', look: cleanLook(b ? (PO ? { ...b, d: { ...b.d, ...b.x } } : b) : g.look) }; });
       FLD = createField(track, list); SAL.place = FLD.me.slot + 1; SAL.bdT = SAL.plT = 0; const tok = rivTok;
       createRivals({ scene, loader, base: BASE, sit, night: !!(amb.night || amb.headlights), list: list.filter((c) => c.kind !== 'me') }).then((r) => { if (disposed || tok !== rivTok) r.dispose(); else riv = r; }).catch((e) => console.error(e));
       const s = gridSlot(FLD.me.slot, FLD.ds), i = ((Math.round(s.s) % N) + N) % N; place(i); st.x += NR[i].x * s.off; st.z += NR[i].z * s.off; st.prog = Math.round(s.s); st.off = s.off;
@@ -648,9 +664,20 @@ const ENGINE = {
     }
     // podium : le classement du moment ; ceux qui roulent encore sont classés à la distance
     function showPodium() {
+      bits.stop();
       const L = FLD.order().slice(0, 3); pod ||= createPodium({ scene, track, roadY, sun, calm }); repActors = null; rep.stop(); hud.classList.add('tv'); hud.querySelector('.dh-tv b').textContent = 'PODIUM'; H$.fin.className = 'dh-fin';
       pod.show(L.map((c) => ({ root: c === FLD.me ? car.root : riv?.get(c.u) || new THREE.Object3D(), n: c.look.n, g: c.look.g })), 26); riv?.tags(false);
+      if (L[0]?.look.d?.victoire) { const q = P[26]; bits.win(L[0].look.d.victoire, q.x, roadY(26, q.x, q.z), q.z, Math.atan2(T[26].x, T[26].z), 6); } // l'effet du vainqueur, pour tout le monde
       car.root.visible = L.includes(FLD.me); car.body.rotation.set(0, 0, 0); st.phase = 'podium'; showTouch(); st.podT = 6.5; if (L.includes(FLD.me)) [660, 880, 1100, 1320].forEach((f, k) => setTimeout(() => beep(f, 0.18), k * 130));
+    }
+    // traînées des autres : leur voiture glisse quand son cap et sa trajectoire ne vont pas ensemble
+    const trPrev = new Map();
+    function rivalTrails(dt) {
+      for (const c of FLD.cars) {
+        if (c === FLD.me || c.gone || !c.look?.d?.trainee) continue; const q = trPrev.get(c.u), vx = q ? (c.x - q.x) / dt : 0, vz = q ? (c.z - q.z) / dt : 0, v = Math.hypot(vx, vz); trPrev.set(c.u, { x: c.x, z: c.z, acc: q?.acc || {} });
+        if (!q || v < 8 || v > 90 || Math.hypot(c.x - st.x, c.z - st.z) > 90) continue; const d = Math.atan2(vx, vz) - c.head, sl = Math.abs(Math.atan2(Math.sin(d), Math.cos(d))), b = 1.4;
+        if (sl > 0.13) bits.trail(c.look.d.trainee, dt, Math.min(1, sl * 3), { x: c.x - Math.sin(c.head) * b, y: roadY(c.idx, c.x, c.z), z: c.z - Math.cos(c.head) * b, vx, vz }, q.acc);
+      }
     }
     // hors course (bandeau, ralenti, podium) : le peloton continue, et les autres savent que je suis arrivé
     function raceTick(dt) {
@@ -740,6 +767,7 @@ const ENGINE = {
     }
     // Fin d'une partie de la guerre des écuries : bandeau, ralenti télé, puis l'écran de score
     function endParty(score, title, line, small, mode, last) {
+      if (!(mode === 'drivechase' && last)) celebrate();
       st.phase = 'done'; st.doneT = 0;
       H$.fin.innerHTML = `<div><b>${title}</b><div class="t">${nfr(score)} points</div><div class="s rec">${ecuriePts(mode, score)} / 100 POINTS D’ÉCURIE</div><div class="m on"><small>${line ? `${line}<br>` : ''}${small}</small></div></div>`; H$.fin.className = 'dh-fin show';
       flash('', 0.01); H$.center.className = 'dh-center'; H$.center.textContent = ''; $h('dr')?.classList.remove('on');
@@ -827,7 +855,7 @@ const ENGINE = {
       if (!CH && st.t > TIME_BASE / 100) { st.phase = 'done'; st.doneT = 0; lastResult = null; if (RC) { SAL.io.leave(); closeRace(); GO = null; } flash('TEMPS ÉCOULÉ', 3, 'warn'); const rid = st.rid; setTimeout(() => { if (st.rid === rid) api.over(0); }, 1500); }
     }
     function finish() {
-      st.phase = 'done'; st.doneT = 0;
+      st.phase = 'done'; st.doneT = 0; celebrate();
       const time = st.t, prev = readGhost(), vs = st.ghost?.top ? st.ghost : null; // record perso (sur cet appareil) ; vs : fantôme du n°1
       const best = !prev || time < prev.time;
       if (best) { try { localStorage.setItem(GHOST_KEY, JSON.stringify({ time, car: car?.id, sec: st.sec, f: st.frames, dt: GDT, sig: SIG })); } catch {} }
@@ -845,7 +873,7 @@ const ENGINE = {
       const score = Math.max(0, TIME_BASE - Math.round(time * 100));
       lastRun = { score, frames: st.frames.slice(), car: car?.id || CARS[0].id, track: TRK.id, best }; // envoyé au serveur si c'est le meilleur tour de la semaine
       api.score(score);
-      const rid = st.rid; setTimeout(() => { if (!disposed && st.rid === rid) { H$.fin.className = 'dh-fin'; api.over(score); } }, 2700);
+      const rid = st.rid; setTimeout(() => { if (!disposed && st.rid === rid) { H$.fin.className = 'dh-fin'; api.over(score); } }, decoCur.victoire ? 3600 : 2700);
     }
     // ── Fantôme : mon record (sur cet appareil), le n°1, le joueur juste devant moi, ou n'importe quel joueur ──
     // (classement de la semaine en course libre, du jour au défi, du circuit à l'entraînement)
@@ -976,7 +1004,7 @@ const ENGINE = {
       if (st.phase === 'replay' && rep.on) { car?.pov?.show(false); pov.on = false; rep.camera(camera, st); camPos.copy(camera.position); look.set(st.x, 0, st.z); sunLight.position.set(st.x + sun.x * 160, roadY(st.idx, st.x, st.z) + sun.y * 160, st.z + sun.z * 160); sunLight.target.position.set(st.x, roadY(st.idx, st.x, st.z), st.z); return; }
       const inside = camMode === 2 && !!car?.pov && !garage && !st.devCam && (st.phase === 'count' || st.phase === 'race');
       if (inside !== pov.on) { pov.on = inside; pov.yaw = pov.side = pov.fore = 0; if (!garage) keyLight.intensity = inside ? (amb.night || amb.headlights ? 0.25 : 0.5) * car.pov.light : 0; }
-      car?.pov?.show(inside);
+      const cab = inside || (garage?.look === 'in' && !st.devCam); car?.pov?.show(cab); for (const h of car?.halos || []) h.visible = !cab; // vus du volant, les halos des phares gêneraient
       if (inside) povCamera(dt, snap); else outsideCamera(dt, snap);
       sunLight.position.set(st.x + sun.x * 160, roadY(st.idx, st.x, st.z) + sun.y * 160, st.z + sun.z * 160);
       sunLight.target.position.set(st.x, roadY(st.idx, st.x, st.z), st.z);
@@ -986,12 +1014,16 @@ const ENGINE = {
       const slope = track.alt ? SL[st.idx] * (T[st.idx].x * fx + T[st.idx].z * fz) : 0; // pente devant la voiture
       if (import.meta.env.DEV && st.devCam) { // caméra libre pour les captures en local : [x, y, z, visée x, y, z]
         const [x, y, z, lx, ly, lz] = st.devCam; camera.position.set(x, y, z); camera.lookAt(lx, ly, lz); camera.fov = 55; camera.updateProjectionMatrix(); camPos.copy(camera.position);
+      } else if (garage?.look === 'in' && car?.pov) { // habitacle : on regarde depuis le siège, le doigt tourne la tête
+        drag.t = Math.max(0, drag.t - dt); const e = car.pov.eye; car.body.updateWorldMatrix(true, false); camera.position.set(e.x, e.y, e.z - 0.05); car.body.localToWorld(camera.position);
+        camera.quaternion.copy(car.body.getWorldQuaternion(povQ)).multiply(povL.setFromEuler(povE.set(-0.13, Math.PI + (e.x ? Math.sign(e.x) * 0.3 : -0.12) + Math.max(-0.9, Math.min(0.9, st.orbit)), 0)));
+        camera.fov = 56; camera.updateProjectionMatrix(); camPos.copy(camera.position); keyLight.position.set(e.x * 0.3, e.y + 0.15, e.z); car.body.localToWorld(keyLight.position);
       } else if (garage) {
         drag.t = Math.max(0, drag.t - dt);
         if (!drag.on && !drag.t) st.orbit += dt * 0.16;
-        const R = (carStatsCur?.length || 4.4) * 1.05 + 3.4;
-        camera.position.set(st.x + Math.sin(st.orbit) * R, gy + 1.35, st.z + Math.cos(st.orbit) * R);
-        camera.lookAt(st.x, gy + 0.62, st.z); camera.fov = 34; camera.updateProjectionMatrix();
+        const R = ((carStatsCur?.length || 4.4) * 1.05 + 3.4) * (!garage.look ? 1 : garage.look === 'cote' ? 1.02 : garage.look === 'fete' ? 1.15 : 0.86);
+        camera.position.set(st.x + Math.sin(st.orbit) * R, gy + (garage.look === 'haut' ? 2.7 : 1.35), st.z + Math.cos(st.orbit) * R);
+        camera.lookAt(st.x, gy + (garage.look === 'haut' ? 1.05 : garage.look === 'fete' ? 1.15 : 0.62), st.z); camera.fov = 34; camera.updateProjectionMatrix();
         camPos.copy(camera.position);
         keyLight.position.set(st.x + Math.sin(st.orbit + 0.7) * 4, gy + 4.2, st.z + Math.cos(st.orbit + 0.7) * 4);
       } else if (st.phase === 'intro') { // survol : de haut et devant, la caméra plonge derrière la voiture
@@ -1001,6 +1033,11 @@ const ENGINE = {
         camera.position.set(q(A[0], M[0], B[0]), q(A[1], M[1], B[1]), q(A[2], M[2], B[2]));
         camera.lookAt(st.x + fx * 3 * e, gy + 1 + (1 - e) * 0.5, st.z + fz * 3 * e); camera.fov = 50 + 8 * e; camera.updateProjectionMatrix();
         camPos.copy(camera.position); st.camYaw = st.head;
+      } else if (st.phase === 'done' && (st.doneT || 0) < 3.7 && hud.classList.contains('fete')) { // effet d'arrivée : on passe devant la voiture pour voir la fête
+        const R = (carStatsCur?.length || 4.4) + 3.6, q = P[st.idx], nr = NR[st.idx], off = (x, z) => Math.abs((x - q.x) * nr.x + (z - q.z) * nr.z), at = (s) => off(st.x + Math.sin(st.head + s * 0.5) * R, st.z + Math.cos(st.head + s * 0.5) * R);
+        if (!st.feteS) st.feteS = at(1) <= at(-1) ? 1 : -1; // du côté de la piste, pas derrière le muret
+        const a = st.head + st.feteS * (0.5 + (st.doneT || 0) * 0.07 + (calm ? 0 : 1.5 * Math.exp(-(st.doneT || 0) * 2.6)));
+        camera.position.set(st.x + Math.sin(a) * R, gy + 1.5, st.z + Math.cos(a) * R); camera.lookAt(st.x, gy + 1.5, st.z); camera.fov = 50; camera.updateProjectionMatrix(); camPos.copy(camera.position); st.camYaw = st.head;
       } else if (st.phase === 'done' && (st.doneT || 0) < 2.7) { // arrivée : la caméra tourne autour de la voiture
         const a = st.head + 2.2 + (st.doneT || 0) * 0.55, R = 8;
         camPos.lerp(new THREE.Vector3(st.x + Math.sin(a) * R, gy + 1.9, st.z + Math.cos(a) * R), snap ? 1 : 1 - Math.exp(-dt * 5));
@@ -1045,6 +1082,10 @@ const ENGINE = {
     const syncRadio = () => { const b = $h('radio'); b.classList.toggle('on', radio.on); b.setAttribute('aria-pressed', String(radio.on)); $h('next').style.display = radio.on && radio.many ? '' : 'none'; if (!radio.on) $h('now').classList.remove('show'); };
     const toggleRadio = () => { if (radio.toggle() && muted) setMuted(false); syncRadio(); };
     syncRadio();
+    // Klaxon : touche H, bouton, clic du joystick gauche ; les autres l'entendent en course en direct
+    hud.classList.toggle('klx', !!api.kit?.()); let hornT = 0;
+    function honk() { if (!api.kit?.() || paused || !['race', 'count', 'done'].includes(st.phase) || performance.now() - hornT < 1000) return; hornT = performance.now(); audioStart(); if (!muted) sound.honk(decoCur.klaxon); SAL.io?.honk(); }
+    $h('horn').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); honk(); });
     $h('radio').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); toggleRadio(); });
     $h('next').addEventListener('click', (e) => { e.stopPropagation(); e.currentTarget.blur(); radio.next(); });
     const audioStart = () => { if (!muted) { sound.start(carStatsCur?.id || CARS[0].id); radio.wake(); } };
@@ -1115,13 +1156,13 @@ const ENGINE = {
         while (acc >= 1 / 120 && steps < 2400) { physics(1 / 120); race(1 / 120); acc -= 1 / 120; steps++; }
       }
       if (st.phase !== 'podium') sit(car.root, st.idx, st.x, st.z, st.head + (PO ? st.twirl || 0 : 0));
-      if (RC) { raceTick(dt); if (riv && FLD && st.phase !== 'podium') riv.update(dt, repActors?.cars || FLD.cars, camera.position); }
+      if (RC) { raceTick(dt); if (riv && FLD && st.phase !== 'podium') riv.update(dt, repActors?.cars || FLD.cars, camera.position); if (riv && FLD && !repActors && !paused && dt > 0) rivalTrails(dt); }
       if (PO) { drawItems(dt); if (brig && st.phase !== 'idle' && st.phase !== 'salon') brig.update(dt, { cars: [], blocks: st.phase === 'podium' ? [] : repActors?.blocks || ITM?.blocks || [], player: st, flash: !calm }); }
       if (CH && brig && st.phase !== 'idle') { brig.update(paused ? 0 : dt, { ...(repActors || CHS), player: st, flash: !calm }); if (st.phase === 'done' && CHS.over === 'caught' && Math.abs(st.vl) < 0.6) brig.arrest(st); else brig.arrest(st, false); }
       if (!paused) stormTick(dt);
       if (st.phase !== 'podium') car.body.rotation.set(st.pitch, 0, st.roll);
       skidMarks();
-      if (!paused) { effects(dt); sceneryUpdate?.(dt); }
+      if (!paused) { effects(dt); sceneryUpdate?.(dt); car.livery?.update(dt, st.phase === 'race' ? -(st.ayF || 0) : 0, st.phase === 'race' ? st.axF || 0 : 0, calm); }
       for (const w of car.wheels) { w.spin.rotation.x = st.along / car.radius; if (w.front) w.steer.rotation.y = st.steer; }
       car.pov?.update(st.steer, st.rpmN || 0, String(st.gear), Math.abs(st.vl) * 3.6, (st.erpm || 0) * 0.00955);
       if (ghostMesh) {
@@ -1199,11 +1240,11 @@ const ENGINE = {
       st.rid = (st.rid || 0) + 1;
       Object.assign(st, { phase: 'intro', introT: INTRO, count: 3.5, lastN: 0, cps: new Set(), sec: [], t: 0, prevF: 0, prog: 0, frames: [], frameT: 0, wrongT: 0, doneT: 0, stun: 0, stuckT: 0 });
       H$.title.innerHTML = `<b>${TRK.name}</b><span>${AMBIANCES[TRK.amb].name.toUpperCase()} · ${(track.length / 1000).toFixed(2).replace('.', ',')} KM${track.alt ? ` · ▲ ${climbOf(TRK)} M` : ' · 1 TOUR'}</span><small>${touch.on ? 'TOUCHE L’IMAGE' : 'UNE TOUCHE'} POUR PASSER</small>`;
-      H$.title.className = 'dh-title show'; H$.fin.className = 'dh-fin'; H$.center.className = 'dh-center'; H$.center.textContent = '';
+      H$.title.className = 'dh-title show'; H$.fin.className = 'dh-fin'; hud.classList.remove('fete'); H$.center.className = 'dh-center'; H$.center.textContent = '';
       recText();
       for (let k = 0; k < 3; k++) H$[`s${k}`].className = '';
-      if (garage) { garage = null; podium.visible = false; keyLight.intensity = 0; $h('fs').style.display = ''; viewOffset(); setupCar(false); }
-      place(4); if (RC) setGrid(); lastResult = null; skid.count = skidK = 0; showRaceHud(true); showTouch(); updateCamera(0, true);
+      if (garage) { garage = null; hud.classList.remove('expo'); gDemo.t = 0; podium.visible = false; keyLight.intensity = 0; $h('fs').style.display = ''; viewOffset(); setupCar(false); }
+      bits.stop(); place(4); if (RC) setGrid(); lastResult = null; skid.count = skidK = 0; showRaceHud(true); showTouch(); updateCamera(0, true);
       api.score(EC ? 0 : TIME_BASE);
     }
     return {
@@ -1244,13 +1285,16 @@ const ENGINE = {
       },
       // garage : sel = { car, paint } montre cette voiture sur le podium ; null referme la salle d'exposition
       showroom(sel) {
-        const was = !!garage; garage = sel || null;
+        const was = !!garage, view = garage?.look; garage = sel || null; if (!garage) { bits.stop(); gDemo.t = 0; }
         if (garage && !was) { st.phase = 'idle'; hud.classList.remove('survol'); place(4); showRaceHud(false); st.orbit = 0.95; }
-        podium.visible = !!garage; podium.position.set(st.x, roadY(st.idx, st.x, st.z), st.z);
-        keyLight.intensity = garage ? (amb.night || amb.headlights ? 22 : 6) : 0;
+        if (garage && (garage.look || null) !== (view || null)) { st.orbit = garage.look === 'in' ? 0 : st.head + ({ av: 0.55, ar: Math.PI + 0.6, cote: 1.35, haut: 0.75, fete: 0.8 }[garage.look] ?? 0.95); drag.t = garage.look ? 5 : 0; }
+        hud.classList.toggle('expo', !!garage);
+        podium.visible = !!garage && garage.look !== 'in'; podium.position.set(st.x, roadY(st.idx, st.x, st.z), st.z);
+        keyLight.intensity = garage ? (garage.look === 'in' ? 0.7 : amb.night || amb.headlights ? 22 : 6) : 0;
         if (raceHudExtra) raceHudExtra.style.display = garage ? 'none' : '';
         $h('fs').style.display = garage ? 'none' : '';
         viewOffset(); setupCar(false);
+        const t = garage?.demo; if (t && decoCur[t]) { if (t === 'klaxon') { audioStart(); if (!muted) sound.honk(decoCur.klaxon); } else if (t === 'victoire') { bits.stop(); bits.win(decoCur.victoire, st.x, roadY(st.idx, st.x, st.z), st.z, st.head, 3.5, true); } else { bits.stop(); gDemo.k = t; gDemo.t = 3; } drag.t = 5; }
       },
       key(e, down) {
         const k = e.code || e.key;
@@ -1266,6 +1310,7 @@ const ENGINE = {
         if (PO && !e.repeat && ['KeyE', 'KeyX'].includes(k)) useItem();
         if (k === 'KeyC') camMode = (camMode + 1) % 3;
         if (k === 'KeyM') setMuted(!muted);
+        if (k === 'KeyH' && !e.repeat) honk();
         if (k === 'KeyT' && !e.repeat) toggleRadio();
         if (k === 'KeyN' && !e.repeat) radio.next();
         audioStart();

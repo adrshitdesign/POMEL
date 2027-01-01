@@ -182,7 +182,7 @@ export default {
     const tracePause = (on) => { if (!tr || !!tr.pausedAt === on) return; if (on) { tr.pauses++; tr.pausedAt = now(); } else { tr.pausedMs += now() - tr.pausedAt; tr.pausedAt = 0; } };
     let team = null; // mon écurie (couleurs portées par la voiture)
     const eng = E.create(canvas, {
-      team: () => team,
+      team: () => team, kit: pomelosShown,
       owned: () => ownedCars(store.me),
       restart: () => start(), // recommencer tout de suite (Pomel Drive : bouton, Entrée, manette)
       paused: (on) => tracePause(on), // pause demandée par le jeu (réglages du son de Pomel Drive)

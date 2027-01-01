@@ -243,6 +243,18 @@ export function createDriveAudio() {
       if (!ac || !out) return;
       for (const f of [392, 494]) { const t = ac.currentTime, o = ac.createOscillator(), g = gain(0); o.type = 'sawtooth'; o.frequency.value = f; o.connect(filt('lowpass', 1500, 0.8)).connect(g).connect(bus.fx); g.gain.setValueAtTime(0.09 * v, t); g.gain.setValueAtTime(0.09 * v, t + 0.22); g.gain.exponentialRampToValueAtTime(0.001, t + 0.32); o.start(t); o.stop(t + 0.35); }
     },
+    // klaxons du garage ; v : volume (0 à 1, baisse avec la distance)
+    honk(id, v = 1) {
+      if (!ac || !out || !(v > 0.02)) return; const t0 = ac.currentTime;
+      const note = (type, f, at, d, vol, { f2 = f, lp = 2600, q = 0.7, bp = 0, att = 0.008 } = {}) => { const o = ac.createOscillator(), g = gain(0), t = t0 + at; o.type = type; o.frequency.setValueAtTime(f, t); if (f2 !== f) o.frequency.exponentialRampToValueAtTime(f2, t + d); o.connect(filt(bp ? 'bandpass' : 'lowpass', bp || lp, q)).connect(g).connect(bus.fx); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol * v, t + att); g.gain.setValueAtTime(vol * v, t + d * 0.7); g.gain.exponentialRampToValueAtTime(0.0008, t + d); o.start(t); o.stop(t + d + 0.03); };
+      if (id === 'canard') for (const at of [0, 0.24]) { note('sawtooth', 330, at, 0.17, 0.5, { f2: 215, bp: 1150, q: 3.2 }); note('square', 332, at, 0.15, 0.16, { f2: 210, bp: 2300, q: 4 }); }
+      else if (id === 'telephone') for (const r of [0, 0.62]) for (let i = 0; i < 11; i++) { note('sine', i % 2 ? 1480 : 1180, r + i * 0.04, 0.075, 0.2, { lp: 6000, att: 0.002 }); note('sine', i % 2 ? 3700 : 2960, r + i * 0.04, 0.05, 0.07, { lp: 8000, att: 0.002 }); }
+      else if (id === 'ascenseur') { for (const [f, a] of [[1318, 0.3], [2637, 0.1], [3951, 0.05]]) note('sine', f, 0, 1.5, a, { lp: 9000, att: 0.003 }); note('sine', 1046, 0.34, 1.6, 0.26, { lp: 9000, att: 0.003 }); }
+      else if (id === 'trompette') [[392, 0, 0.11], [523, 0.13, 0.11], [659, 0.26, 0.11], [784, 0.39, 0.2], [659, 0.61, 0.11], [784, 0.74, 0.45]].forEach(([f, a, d]) => { note('sawtooth', f, a, d, 0.16, { lp: 2300, att: 0.018 }); note('square', f * 1.003, a, d, 0.05, { lp: 3200, att: 0.018 }); });
+      else if (id === 'camion') for (const f of [147, 185, 220, 294]) note('sawtooth', f, 0, 0.95, 0.13, { lp: 1100, att: 0.05 });
+      else if (id === 'modem') { [[1200, 0, 0.16], [2200, 0.17, 0.16], [1200, 0.34, 0.1], [2400, 0.45, 0.3], [980, 0.76, 0.18], [1650, 0.95, 0.24]].forEach(([f, a, d]) => note('square', f, a, d, 0.06, { lp: 4200 })); const n = noise(), g = gain(0); n.connect(filt('bandpass', 1900, 1.1)).connect(g).connect(bus.fx); g.gain.setValueAtTime(0, t0 + 1.15); g.gain.linearRampToValueAtTime(0.22 * v, t0 + 1.2); g.gain.setValueAtTime(0.22 * v, t0 + 1.7); g.gain.linearRampToValueAtTime(0, t0 + 1.82); n.stop(t0 + 1.9); }
+      else this.horn(v * 1.15);
+    },
     // bips du compte à rebours (direct, hors compresseur)
     beep(f, d) {
       if (!ac) return;

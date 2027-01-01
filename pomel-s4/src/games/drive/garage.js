@@ -5,12 +5,15 @@
 // Sur un cadre étroit (téléphone), le panneau passe sous l'image.
 import { ACCENTS } from './ecuries.js';
 import { KIT_SLOTS, KIT_FINISH } from './kit.js';
+import { ARC } from './extras.js';
+import { PLATE_MAX, PLATE_STYLES, cleanPlate, plateOk, plateText } from './plaque.js';
+import { drawSticker, earnHint } from './stickers.js';
 import { icon } from '../../lib/icons.js';
 import { esc } from '../../lib/dom.js';
 import { nf } from '../../lib/fmt.js';
 import { SHOP, scoreText } from '../../data/catalog.js';
 import { zeroTo100 as physZeroTo100 } from './physics.js';
-import { CARS, SHOP_CARS, ownedCars, SCENERY_CREDITS, TUNING, UP_NAMES, TUNING_MAX, KITS, tuningBudget, carItem, hasCar, loadSetup, saveSetup, carStats } from './cars.js';
+import { CARS, DECO_SLOTS, SHOP_CARS, ownedCars, SCENERY_CREDITS, TUNING, UP_NAMES, TUNING_MAX, KITS, tuningBudget, carItem, hasCar, loadSetup, saveSetup, carStats } from './cars.js';
 
 const RANK_COLOR = { D: '#A3B4A8', C: '#86D19A', B: '#7aa7ff', A: '#FF7C86', S: '#F5CF4A' };
 const rankTag = (r, big) => `<span class="dg-rank${big ? ' big' : ''}" style="background:${RANK_COLOR[r]}">${r}</span>`;
@@ -49,7 +52,7 @@ const CSS = `
 .dg-car[aria-checked="true"] { border-color: #F5CF4A; background: rgba(245, 207, 74, .16); box-shadow: 0 0 0 3px rgba(245, 207, 74, .18); }
 .dg-car .lk { position: absolute; right: -3px; bottom: -3px; width: 14px; height: 14px; color: #F4EFE6; background: #16191a; border-radius: 5px; padding: 2px; }
 .dg-car .on { position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: #86D19A; box-shadow: 0 0 0 2px #16191a; }
-.dg-hint { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); font: 600 10px var(--mono); letter-spacing: .14em; color: rgba(244, 239, 230, .6); pointer-events: none; white-space: nowrap; }
+.dg-hint { position: absolute; left: calc((100% - 312px) / 2); bottom: 74px; transform: translateX(-50%); font: 600 10px var(--mono); letter-spacing: .14em; color: rgba(244, 239, 230, .6); pointer-events: none; white-space: nowrap; }
 .dg-panel { position: absolute; top: 58px; right: 12px; bottom: 12px; width: 300px; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; scrollbar-width: thin; }
 .dg-sec { display: flex; flex-direction: column; gap: 8px; }
 .dg-label { font: 600 10px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: #A3B4A8; display: flex; justify-content: space-between; gap: 8px; }
@@ -92,7 +95,13 @@ const CSS = `
 .dg-tabs .on { background: #F5CF4A; color: #0D1712; } .dg-sheet .dg-tabs, .dg-sheet .dg-chips button:not(.on) { background: var(--surface-2); }
 .dg-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; } .dg-chips button { background: rgba(255, 255, 255, .08); display: inline-flex; align-items: center; gap: 6px; } .dg-chips button svg { width: 13px; height: 13px; opacity: .7; } .dg-chips .on { background: #F5CF4A !important; color: #0D1712; }
 .dg-num { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .dg-num b { min-width: 40px; text-align: center; font: 800 24px var(--font, sans-serif); font-variant-numeric: tabular-nums; } .dg-num .dg-step { width: auto; min-width: 36px; font-weight: 700; font-size: 12px; }
-.dg-tabs.trois { grid-template-columns: repeat(3, 1fr); } .dg-kit { display: grid; gap: 6px; } .dg-kit button { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 9px; background: rgba(255, 255, 255, .08); color: inherit; font: 600 13px var(--font, sans-serif); text-align: left; cursor: pointer; } .dg-kit small { display: inline-flex; align-items: center; gap: 5px; font: 600 11px var(--mono); opacity: .8; } .dg-kit svg { width: 12px; height: 12px; } .dg-kit .on { background: #F5CF4A !important; color: #0D1712; } .dg-sheet .dg-kit button { background: var(--surface-2); } .dg-kit button:focus-visible { outline: 2px solid #F5CF4A; outline-offset: 2px; } .dg-note { margin: 0; font-size: 12px; line-height: 1.45; opacity: .75; }
+.dg-tabs.trois { grid-template-columns: repeat(4, 1fr); } .dg-tabs.trois button { padding: 9px 2px; } .dg-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; } .dg-duo button { min-height: 44px; padding: 6px 10px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; border: 0; border-radius: 9px; background: rgba(255, 255, 255, .08); color: inherit; font: 600 12.5px/1.2 var(--font, sans-serif); text-align: left; cursor: pointer; } .dg-duo small { display: inline-flex; align-items: center; gap: 4px; font: 600 11px var(--mono); opacity: .8; } .dg-duo svg { width: 11px; height: 11px; } .dg-duo .on { background: #F5CF4A !important; color: #0D1712; } .dg-sheet .dg-duo button, .dg-sheet .dg-stk button, .dg-sheet .dg-plq input { background: var(--surface-2); }
+.dg-stk { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; } .dg-stk button { position: relative; aspect-ratio: 1; padding: 4px; border: 2px solid transparent; border-radius: 10px; background: rgba(255, 255, 255, .08); color: inherit; font: 600 11px var(--font, sans-serif); cursor: pointer; } .dg-stk img { width: 100%; height: 100%; display: block; } .dg-stk .on { border-color: #F5CF4A; } .dg-stk .lk { position: absolute; right: 2px; bottom: 2px; width: 15px; height: 15px; padding: 2px; border-radius: 5px; background: #16191a; color: #F5CF4A; } .dg-stk .lk svg { width: 11px; height: 11px; display: block; }
+.dg-plq { display: flex; gap: 8px; } .dg-plq input { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 9px; background: rgba(255, 255, 255, .08); color: inherit; font: 800 20px var(--font, sans-serif); letter-spacing: .08em; text-transform: uppercase; text-align: center; } .dg-plq input[aria-invalid="true"] { border-color: #FF7C86; } .dg-try { position: sticky; bottom: -14px; z-index: 2; margin: 0 -14px -14px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #10181a; border-top: 1px solid rgba(255, 255, 255, .14); font-size: 12.5px; line-height: 1.3; } .dg-try b { display: block; font-size: 13.5px; } .dg-try .dg-btn { height: 42px; flex: none; } .dg-sheet .dg-try { background: var(--surface); border-color: var(--line-3); }
+/* téléphone : la liste défile dans son cadre, la voiture reste à l'écran */
+.dg-sheet.col .dg-panel { overflow: hidden auto; max-height: max(270px, calc(100dvh - var(--gh, 190px) - 234px - env(safe-area-inset-bottom, 0px))); }
+.dg-sub { margin-bottom: 0; } .dg-sub button { padding: 7px 11px; font-size: 12.5px; min-height: 36px; } :is(.dg-duo, .dg-stk, .dg-plq) :is(button, input):focus-visible { outline: 2px solid #F5CF4A; outline-offset: 2px; }
+ .dg-kit { display: grid; gap: 6px; } .dg-kit button { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; padding: 8px 12px; border: 0; border-radius: 9px; background: rgba(255, 255, 255, .08); color: inherit; font: 600 13px var(--font, sans-serif); text-align: left; cursor: pointer; } .dg-kit small { display: inline-flex; align-items: center; gap: 5px; font: 600 11px var(--mono); opacity: .8; } .dg-kit svg { width: 12px; height: 12px; } .dg-kit .on { background: #F5CF4A !important; color: #0D1712; } .dg-sheet .dg-kit button { background: var(--surface-2); } .dg-kit button:focus-visible { outline: 2px solid #F5CF4A; outline-offset: 2px; } .dg-note { margin: 0; font-size: 12px; line-height: 1.45; opacity: .75; }
 .dg-team { width: 100%; justify-content: center; }
 .dg.narrow .dg-head { max-width: calc(100% - 120px); top: 10px; left: 12px; }
 .dg.narrow .dg-name { font-size: 20px; margin: 2px 0 0; }
@@ -109,14 +118,16 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
   const sheet = document.createElement('div'); sheet.className = 'dg-sheet'; sheet.hidden = true;
   frame.after(sheet);
   host.className = 'dg hidden';
-  let setup = loadSetup(ownedCars(me())), view = setup.car, myBest = 0, preview = null, open = false, narrow = false, tab = 'meca', tryD = null; // tryD : déco essayée, pas encore achetée
-  const paints = SHOP.filter((i) => i.type === 'car' && i.cat === 'paint');
+  let setup = loadSetup(ownedCars(me())), view = setup.car, myBest = 0, preview = null, open = false, narrow = false, tab = 'meca', tryD = null, look = null, keep = true; const sub = { deco: 'peinture', kit: 'caisse' }; // tryD : déco essayée, pas encore achetée
+  const shown = (i) => kitOn() || !i.id.startsWith('car_k_'); // les nouveautés de la Course aux Pomelos sortent avec elle
+  const paints = SHOP.filter((i) => i.type === 'car' && i.cat === 'paint' && shown(i));
   const item = (id) => SHOP.find((i) => i.id === id);
   // état d'achat d'un objet à prérequis : 'owned' | 'buy' | 'req' (objet d'avant manquant) | 'permis'
   const status = (it, owned) => owned.includes(it.id) ? 'owned' : it.req && !owned.includes(it.req) ? 'req' : it.reqScore != null && myBest < it.reqScore ? 'permis' : 'buy';
   const lock = '<span class="lk">' + icon('lock') + '</span>';
-  const show = () => { if (open) engine.showroom?.({ car: view, paint: preview ?? (view === setup.car ? setup.paint[view] : null) ?? null, ...(decoOn() ? { deco: { ...setup.deco, ...tryD } } : {}) }); };
-  const DECO = Object.fromEntries(['motif', 'jantes', 'neon', 'fumee', ...KIT_SLOTS].map((c) => [c, SHOP.filter((i) => i.type === 'car' && i.cat === c)]));
+  const show = (demo) => { if (open) engine.showroom?.({ look: tab === 'meca' || view !== setup.car ? null : look, demo, car: view, paint: preview ?? (view === setup.car ? setup.paint[view] : null) ?? null, ...(decoOn() ? { deco: { ...setup.deco, ...tryD } } : {}) }); };
+  const DECO = Object.fromEntries([...DECO_SLOTS, 'sticker'].map((c) => [c, SHOP.filter((i) => i.type === 'car' && i.cat === c && shown(i))]));
+  const numHtml = (owned) => { const d = { ...setup.deco, ...tryD }, has = (id) => owned.includes(id); return `<div class="dg-sec"><span class="dg-label"><span>Numéro</span><span>${d.num == null ? 'Aucun' : `n° ${d.num}`}</span></span><div class="dg-num"><button class="dg-step" data-num="-1" aria-label="Numéro précédent">${icon('minus')}</button><b>${d.num ?? '–'}</b><button class="dg-step" data-num="1" aria-label="Numéro suivant">${icon('plus')}</button><button class="dg-step" data-num="10" aria-label="Plus dix">+10</button>${d.num != null ? '<button class="dg-btn" data-num="x">Retirer</button>' : ''}${has('car_d_num') ? '' : `<button class="dg-btn go" data-buynum>${icon('lock')}${nf(item('car_d_num').price)} Pomels</button>`}</div></div>`; };
   // onglet Déco : couleurs de l'écurie, motif et sa couleur, numéro, jantes, néon, fumée (livery.js)
   const decoHtml = (owned) => {
     const d = { ...setup.deco, ...tryD }, t = team(), has = (id) => owned.includes(id), price = (i) => `${esc(i.name)}${has(i.id) ? '' : ` · ${nf(i.price)} Pomels`}`;
@@ -124,17 +135,42 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
     return `<div class="dg-sec"><button class="dg-btn dg-team ${d.team && t ? 'go' : ''}" data-team aria-pressed="${!!(d.team && t)}" ${t ? '' : 'disabled'}>${icon('group')}${t ? `Couleurs de l’écurie ${esc(t.name)}` : 'Couleurs d’écurie : rejoins un groupe'}</button></div>
       <div class="dg-sec"><span class="dg-label"><span>Motif</span><span>${esc(DECO.motif.find((i) => i.id === d.motif)?.name || 'Aucun')}</span></span><div class="dg-chips"><button class="${d.motif ? '' : 'on'}" data-deco="motif" data-id="">Aucun</button>${DECO.motif.map((i) => `<button class="${d.motif === i.id ? 'on' : ''}" data-deco="motif" data-id="${i.id}" title="${price(i)}">${has(i.id) ? '' : icon('lock')}${esc(i.name)}</button>`).join('')}</div>
         <div class="dg-sws" role="radiogroup" aria-label="Couleur du motif">${ACCENTS.map((c) => `<button class="dg-sw ${(d.c2 || ACCENTS[0]) === c ? 'on' : ''}" data-c2="${c}" aria-label="Couleur du motif ${c}" style="background:${c}"></button>`).join('')}</div></div>
-      <div class="dg-sec"><span class="dg-label"><span>Numéro</span><span>${d.num == null ? 'Aucun' : `n° ${d.num}`}</span></span><div class="dg-num"><button class="dg-step" data-num="-1" aria-label="Numéro précédent">${icon('minus')}</button><b>${d.num ?? '–'}</b><button class="dg-step" data-num="1" aria-label="Numéro suivant">${icon('plus')}</button><button class="dg-step" data-num="10" aria-label="Plus dix">+10</button>${d.num != null ? '<button class="dg-btn" data-num="x">Retirer</button>' : ''}${has('car_d_num') ? '' : `<button class="dg-btn go" data-buynum>${icon('lock')}${nf(item('car_d_num').price)} Pomels</button>`}</div></div>
+      ${numHtml(owned)}
       ${sws('jantes', 'Jantes')}${sws('neon', 'Néon')}${sws('fumee', 'Fumée')}`;
   };
-  // onglet Carrosserie : bas de caisse, aileron, avant, arrière, toit, et leur finition (kit.js)
-  const KIT_NAMES = { bas: 'Bas de caisse', aileron: 'Aileron', avant: 'Avant', arriere: 'Arrière', toit: 'Sur le toit' };
-  const kitHtml = (owned) => {
-    const d = { ...setup.deco, ...tryD }, has = (id) => owned.includes(id), fini = d.fini || 'noir';
-    return `<div class="dg-sec"><span class="dg-label"><span>Finition des pièces</span></span><div class="dg-chips">${KIT_FINISH.map(([id, l]) => `<button class="${fini === id ? 'on' : ''}" aria-pressed="${fini === id}" data-fini="${id}">${l}</button>`).join('')}</div></div>
-      ${KIT_SLOTS.map((s) => `<div class="dg-sec"><span class="dg-label"><span>${KIT_NAMES[s]}</span></span><div class="dg-kit"><button class="${d[s] ? '' : 'on'}" aria-pressed="${!d[s]}" data-deco="${s}" data-id=""><span>D’origine</span></button>${DECO[s].map((i) => `<button class="${d[s] === i.id ? 'on' : ''}" aria-pressed="${d[s] === i.id}" data-deco="${s}" data-id="${i.id}"><span>${esc(i.name)}</span>${has(i.id) ? '' : `<small>${icon('lock')}${nf(i.price)}</small>`}</button>`).join('')}</div></div>`).join('')}
-      <p class="dg-note">Pour le style seulement : ces pièces ne changent rien à la conduite. Elles vont sur toutes tes voitures.</p>`;
+  // ── Version complète (drive_pomelos) : Déco, Pièces et Effets, rangés par petites familles ──
+  const SUBS = { deco: [['peinture', 'Peinture', 'cote'], ['motif', 'Motif', null], ['collants', 'Autocollants', 'cote'], ['plaque', 'Numéro et plaque', 'av'], ['lum', 'Lumières', 'av']], kit: [['caisse', 'Carrosserie', null], ['roues', 'Roues', 'cote'], ['toit', 'Toit', 'haut'], ['int', 'Habitacle', 'in']] };
+  const LOOK = { aileron: 'ar', arriere: 'ar', avant: 'av', bas: 'cote', hauteur: 'cote', neon: 'cote', vitres: 'cote', phares: 'av', stp: 'cote', stc: 'haut', antenne: 'ar', fumee: 'ar', trainee: 'ar', victoire: 'fete', klaxon: 'av' };
+  const DEMO = ['fumee', 'trainee', 'victoire', 'klaxon'], now = () => ({ ...setup.deco, ...tryD });
+  const nameOf = (cat, id, none) => esc(DECO[cat].find((i) => i.id === id)?.name || none);
+  const tag = (i, owned) => (owned.includes(i.id) ? '' : `<small>${icon('lock')}${i.hidden ? 'à gagner' : nf(i.price)}</small>`);
+  const sec = (title, value, body) => `<div class="dg-sec"><span class="dg-label"><span>${title}</span><span>${value}</span></span>${body}</div>`;
+  const tiles = (slot, title, none, owned) => { const d = now(); return sec(title, '', `<div class="dg-duo"><button class="${d[slot] ? '' : 'on'}" aria-pressed="${!d[slot]}" data-deco="${slot}" data-id="">${none}</button>${DECO[slot].map((i) => `<button class="${d[slot] === i.id ? 'on' : ''}" aria-pressed="${d[slot] === i.id}" data-deco="${slot}" data-id="${i.id}">${esc(i.name)}${tag(i, owned)}</button>`).join('')}</div>`); };
+  const swatches = (slot, title, none, owned) => { const d = now(); return sec(title, nameOf(slot, d[slot], none), `<div class="dg-sws" role="radiogroup" aria-label="${title}"><button class="dg-sw ${d[slot] ? '' : 'on'}" data-deco="${slot}" data-id="" title="${none}" aria-label="${title} : ${none}" style="background:repeating-linear-gradient(45deg,#333 0 4px,#555 4px 8px)"></button>${DECO[slot].map((i) => { const t = `${esc(i.name)}${owned.includes(i.id) ? '' : ` · ${nf(i.price)} Pomels`}`; return `<button class="dg-sw ${d[slot] === i.id ? 'on' : ''}" data-deco="${slot}" data-id="${i.id}" title="${t}" aria-label="${t}" style="background:${i.value === ARC ? 'conic-gradient(#FF4F81,#F5CF4A,#4CFF8A,#29D8FF,#9B5CFF,#FF4F81)' : i.value}">${owned.includes(i.id) ? '' : lock}</button>`; }).join('')}</div>`); };
+  const thumbs = new Map(), thumb = (id) => { if (!thumbs.has(id)) { const c = document.createElement('canvas'); c.width = c.height = 96; drawSticker(c.getContext('2d'), id, 48, 48, 44); thumbs.set(id, c.toDataURL()); } return thumbs.get(id); };
+  const collants = (slot, title, owned) => { const d = now(); return sec(title, nameOf('sticker', d[slot], 'Aucun'), `<div class="dg-stk"><button class="${d[slot] ? '' : 'on'}" data-deco="${slot}" data-id="">Aucun</button>${DECO.sticker.map((i) => { const has = owned.includes(i.id), t = `${esc(i.name)}${has ? '' : i.hidden ? ` · à gagner : ${esc(earnHint(i.id))}` : ` · ${nf(i.price)} Pomels`}`; return `<button class="${d[slot] === i.id ? 'on' : ''}" data-deco="${slot}" data-id="${i.id}" title="${t}" aria-label="${title} : ${t}"><img src="${thumb(i.value)}" alt="">${has ? '' : lock}</button>`; }).join('')}</div>`); };
+  const plaqueHtml = (owned) => { const d = now(), has = owned.includes('car_k_plaque'), st = d.pstyle || 'blanche'; return sec('Plaque', d.plaque ? esc(d.plaque) : 'Aucune', `<div class="dg-plq"><input data-plq maxlength="${PLATE_MAX}" value="${esc(d.plaque || '')}" placeholder="TON TEXTE" aria-label="Texte de la plaque, ${PLATE_MAX} caractères au plus" autocomplete="off" autocapitalize="characters" spellcheck="false">${has ? '' : `<button class="dg-btn go" data-buyplq style="height:44px">${icon('lock')}${nf(item('car_k_plaque').price)}</button>`}</div><div class="dg-chips" style="margin:0">${PLATE_STYLES.map(([id, l, bg]) => `<button class="${st === id ? 'on' : ''}" aria-pressed="${st === id}" data-pstyle="${id}"><i style="width:12px;height:12px;border-radius:3px;background:${bg};box-shadow:0 0 0 1px rgba(128,128,128,.5)"></i>${l}</button>`).join('')}</div><p class="dg-note" data-plqmsg>${PLATE_MAX} lettres ou chiffres, devant et derrière.</p>`); };
+  // essai en cours : la pièce se voit sur la voiture, l'achat se fait d'ici
+  const trying = () => { const id = preview || Object.entries(tryD || {}).find(([k]) => DECO_SLOTS.includes(k))?.[1]; return id && !ownedCars(me()).includes(id) ? item(id) : null; };
+  const tryHtml = () => { const i = trying(); return i ? `<div class="dg-try" role="status"><span>${i.hidden ? 'À gagner' : 'À l’essai'}<b>${esc(i.name)}</b></span>${i.hidden ? `<span>${esc(earnHint(i.id))}</span>` : `<button class="dg-btn go" data-buytry>Acheter · ${nf(i.price)}</button>`}</div>` : ''; };
+  const subsHtml = (t) => `<div class="dg-chips dg-sub" role="tablist" aria-label="Familles">${SUBS[t].map(([id, l]) => `<button role="tab" aria-selected="${sub[t] === id}" class="${sub[t] === id ? 'on' : ''}" data-sub="${id}">${l}</button>`).join('')}</div>`;
+  const fullHtml = (owned, paintHtml) => {
+    const d = now(), t = team();
+    if (tab === 'fx') return tiles('trainee', 'Traînée quand tu glisses', 'Aucune', owned) + swatches('fumee', 'Fumée des pneus', 'D’origine', owned) + tiles('victoire', 'Effet à l’arrivée', 'Aucun', owned) + tiles('klaxon', 'Klaxon (touche H)', 'Classique', owned) + '<p class="dg-note">Choisis pour essayer. En course en direct, tes collègues les voient et les entendent aussi.</p>';
+    const S = sub[tab];
+    const body = tab === 'deco' ? {
+      peinture: () => `<div class="dg-sec"><button class="dg-btn dg-team ${d.team && t ? 'go' : ''}" data-team aria-pressed="${!!(d.team && t)}" ${t ? '' : 'disabled'}>${icon('group')}${t ? `Couleurs de l’écurie ${esc(t.name)}` : 'Couleurs d’écurie : rejoins un groupe'}</button></div>${paintHtml}${tiles('finition', 'Finition', 'Vernie', owned)}`,
+      motif: () => tiles('motif', 'Motif', 'Aucun', owned) + sec('Couleur du motif', '', `<div class="dg-sws" role="radiogroup" aria-label="Couleur du motif">${ACCENTS.map((c) => `<button class="dg-sw ${(d.c2 || ACCENTS[0]) === c ? 'on' : ''}" data-c2="${c}" aria-label="Couleur du motif ${c}" style="background:${c}"></button>`).join('')}</div>`),
+      collants: () => collants('stp', 'Sur les portes', owned) + collants('stc', 'Sur le capot', owned) + '<p class="dg-note">Les médailles se gagnent : touche-les pour savoir comment.</p>',
+      plaque: () => `${numHtml(owned)}${plaqueHtml(owned)}`, lum: () => swatches('neon', 'Néon', 'Aucun', owned) + swatches('phares', 'Phares', 'D’origine', owned) + swatches('vitres', 'Vitres', 'D’origine', owned),
+    }[S]() : {
+      caisse: () => sec('Finition des pièces', '', `<div class="dg-chips" style="margin:0">${KIT_FINISH.map(([id, l]) => `<button class="${(d.fini || 'noir') === id ? 'on' : ''}" aria-pressed="${(d.fini || 'noir') === id}" data-fini="${id}">${l}</button>`).join('')}</div>`) + tiles('hauteur', 'Hauteur', 'D’origine', owned) + ['avant', 'bas', 'aileron', 'arriere'].map((s) => tiles(s, KIT_NAMES[s], 'D’origine', owned)).join(''),
+      roues: () => tiles('roues', 'Forme des jantes', 'D’origine', owned) + swatches('jantes', 'Couleur des jantes', 'D’origine', owned), toit: () => tiles('toit', 'Sur le toit', 'Rien', owned) + tiles('antenne', 'Antenne', 'Aucune', owned),
+      int: () => tiles('miroir', 'Au rétroviseur', 'Rien', owned) + tiles('tableau', 'Sur la planche de bord', 'Rien', owned) + '<p class="dg-note">Visibles en vue conducteur (touche C). Ils bougent avec la voiture.</p>',
+    }[S]();
+    return `${subsHtml(tab)}${body}${tab === 'kit' && S !== 'int' ? '<p class="dg-note">Pour le style seulement : rien ne change la conduite. Valable sur toutes tes voitures.</p>' : ''}`;
   };
+  const KIT_NAMES = { bas: 'Bas de caisse', aileron: 'Aileron', avant: 'Avant', arriere: 'Arrière', toit: 'Sur le toit' };
 
   const panelHtml = () => {
     const owned = ownedCars(me()), budget = tuningBudget(owned);
@@ -154,12 +190,12 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
       else if (st === 'permis') action = `<span>${permis}</span><button class="dg-btn" disabled>${icon('lock')}${nf(ci.price)} Pomels</button>`;
       else action = `<span class="ok">Permis obtenu.</span><button class="dg-btn go" data-buy="${ci.id}">${icon('car')}Acheter · ${nf(ci.price)} Pomels</button>`;
     } else if (!driving) action = `<button class="dg-btn go" data-use="${view}">${icon('car')}Prendre cette voiture</button>`;
-    const tabs = decoOn() && driving ? `<div class="dg-tabs${kitOn() ? ' trois' : ''}" role="tablist">${[['meca', kitOn() ? 'Méca' : 'Mécanique'], ['deco', 'Déco'], ...(kitOn() ? [['kit', 'Pièces']] : [])].map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>` : '';
+    const tabs = decoOn() && driving ? `<div class="dg-tabs${kitOn() ? ' trois' : ''}" role="tablist">${[['meca', kitOn() ? 'Méca' : 'Mécanique'], ['deco', 'Déco'], ...(kitOn() ? [['kit', 'Pièces'], ['fx', 'Effets']] : [])].map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>` : '';
     const paintHtml = `<div class="dg-sec"><span class="dg-label"><span>Peinture</span><span>${esc(paints.find((p) => p.id === (preview ?? cur))?.name || 'D’origine')}</span></span><div class="dg-sws" role="radiogroup" aria-label="Peinture">
         <button class="dg-sw ${!(preview ?? cur) ? 'on' : ''}" data-paint="" title="Couleur d’origine" aria-label="Couleur d’origine" style="background:repeating-linear-gradient(45deg,#333 0 4px,#555 4px 8px)"></button>
         ${paints.map((i) => { const has = owned.includes(i.id); return `<button class="dg-sw ${(preview ?? cur) === i.id ? 'on' : ''}" data-paint="${i.id}" title="${esc(i.name)}${has ? '' : ' · ' + nf(i.price) + ' Pomels'}" aria-label="${esc(i.name)}${has ? '' : ', ' + nf(i.price) + ' Pomels'}" style="background:${i.value}">${has ? '' : lock}</button>`; }).join('')}
       </div></div>`;
-    if (tabs && tab === 'kit' && kitOn()) return tabs + kitHtml(owned);
+    if (tabs && tab !== 'meca' && kitOn()) return tabs + fullHtml(owned, paintHtml) + tryHtml();
     if (tabs && tab === 'deco') return tabs + paintHtml + decoHtml(owned);
     return tabs + `<div class="dg-sec">${STATS.map(([name, f, lo, hi, txt]) => `<div class="dg-stat"><span>${name}</span><b>${txt(tuned) !== txt(base) ? `<s>${txt(base).replace('0-100 en ', '')}</s> ` : ''}${txt(tuned)}</b><span class="dg-bar"><i style="width:${pct(f(tuned), lo, hi)}%"></i><i class="base" style="width:${pct(f(base), lo, hi)}%"></i></span></div>`).join('')}</div>
       ${action ? `<div class="dg-act">${action}</div>` : ''}
@@ -185,6 +221,7 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
     const cfg = CARS.find((c) => c.id === view), mine = hasCar(view, owned);
     const k = cars().indexOf(cfg);
     host.classList.toggle('narrow', narrow);
+    const panel = () => (narrow ? sheet : host).querySelector('.dg-panel'), top = panel()?.scrollTop || 0;
     host.innerHTML = `<div class="dg-head"><span class="eyebrow">Garage · ${k + 1}/${cars().length}</span>
         <div class="dg-name">${rankTag(cfg.rank, true)}<span>${esc(cfg.name)}</span></div>
         <p class="dg-text">${esc(cfg.text)}${mine ? (view === setup.car ? ' <b style="color:#86D19A">Au volant.</b>' : '') : ''}</p></div>
@@ -196,7 +233,15 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
       ${narrow ? '' : '<span class="dg-hint">GLISSE POUR TOURNER AUTOUR · ← → POUR CHANGER</span>'}
       ${narrow ? '' : `<div class="dg-panel dg-glass">${panelHtml()}</div>`}`;
     sheet.hidden = !narrow;
-    sheet.innerHTML = narrow ? `<div class="dg-panel">${panelHtml()}</div>` : '';
+    sheet.innerHTML = narrow ? `<div class="dg-panel">${panelHtml()}</div>` : ''; sheet.classList.toggle('col', narrow && kitOn()); sheet.style.setProperty('--gh', frame.clientHeight + 'px');
+    if (top && keep && panel()) panel().scrollTop = top; keep = true; // la liste reste où elle était
+  };
+  const viewOf = () => (!kitOn() || tab === 'meca' ? null : tab === 'fx' ? 'ar' : SUBS[tab].find((s) => s[0] === sub[tab])[2]);
+  // plaque : le texte se voit sur la voiture pendant la saisie ; gardé s'il est à toi et correct
+  const onInput = (e) => {
+    const i = e.target.closest?.('[data-plq]'); if (!i) return; const at = i.selectionStart, t = plateText(i.value), ok = plateOk(t); i.value = t; try { i.setSelectionRange(at, at); } catch {}
+    i.setAttribute('aria-invalid', String(!ok)); const m = i.closest('.dg-sec').querySelector('[data-plqmsg]'); m.textContent = ok ? `${PLATE_MAX} lettres ou chiffres, devant et derrière.` : 'Ce texte ne passe pas, essaie autre chose.'; if (!ok) return;
+    if (ownedCars(me()).includes('car_k_plaque')) { setup.deco.plaque = cleanPlate(t); saveSetup(setup); } else { tryD = { plaque: cleanPlate(t) }; preview = null; } show();
   };
   const commit = () => { saveSetup(setup); draw(); show(); }; // le moteur relit les réglages en montrant la voiture
   const buy = async (id, msg) => {
@@ -207,7 +252,7 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
     return true;
   };
   const pick = (id) => {
-    view = id; preview = null; tryD = null;
+    view = id; preview = null; tryD = null; look = viewOf();
     if (hasCar(view, ownedCars(me())) && view !== setup.car) { setup.car = view; return commit(); }
     draw(); show(); best?.().then((b) => { myBest = b; draw(); }); // record à jour (il a pu tomber depuis l'ouverture)
   };
@@ -233,7 +278,14 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
       if (v < 0 || v > TUNING_MAX || (d > 0 && used >= tuningBudget(ownedCars(me())))) return;
       setup.tune[id] = v; return commit();
     }
-    const tb = e.target.closest('[data-tab]'); if (tb) { tab = tb.dataset.tab; tryD = null; draw(); return show(); }
+    const tb = e.target.closest('[data-tab]'); if (tb) { tab = tb.dataset.tab; tryD = preview = null; keep = false; look = viewOf(); draw(); return show(); }
+    const sb = e.target.closest('[data-sub]'); if (sb) { sub[tab] = sb.dataset.sub; tryD = preview = null; keep = false; look = viewOf(); draw(); return show(); }
+    if (e.target.closest('[data-buytry]')) {
+      const i = trying(), slot = preview ? null : Object.keys(tryD).find((k) => tryD[k] === i?.id); if (!i || !(await buy(i.id, `Acheter « ${esc(i.name)} » pour ${nf(i.price)} Pomels ? Valable sur toutes tes voitures.`))) return;
+      if (slot) setup.deco[slot] = i.id; else setup.paint[setup.car] = i.id; tryD = preview = null; return commit();
+    }
+    const ps = e.target.closest('[data-pstyle]'); if (ps) { setup.deco.pstyle = ps.dataset.pstyle; return commit(); }
+    if (e.target.closest('[data-buyplq]')) { const t = cleanPlate(tryD?.plaque); if (!(await buy('car_k_plaque', `Acheter la plaque personnalisée pour ${nf(item('car_k_plaque').price)} Pomels ? Tu pourras changer le texte quand tu veux, sur toutes tes voitures.`))) return; if (t) setup.deco.plaque = t; tryD = null; return commit(); }
     if (e.target.closest('[data-team]')) { setup.deco.team = !setup.deco.team; return commit(); }
     const c2 = e.target.closest('[data-c2]'); if (c2) { setup.deco.c2 = c2.dataset.c2; return commit(); }
     const nb = e.target.closest('[data-num]');
@@ -246,17 +298,19 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
     const fi = e.target.closest('[data-fini]'); if (fi) { setup.deco.fini = fi.dataset.fini; return commit(); }
     const dc = e.target.closest('[data-deco]');
     if (dc) {
-      const slot = dc.dataset.deco, id = dc.dataset.id || null;
+      const slot = dc.dataset.deco, id = dc.dataset.id || null, demo = DEMO.includes(slot) ? slot : null; tryD = preview = null; if (kitOn() && LOOK[slot]) look = LOOK[slot];
+      if (id && kitOn() && !ownedCars(me()).includes(id)) { tryD = { [slot]: id }; draw(); return show(demo); }
       if (id && !ownedCars(me()).includes(id)) { // essai sur la voiture, puis proposition d'achat
-        tryD = { [slot]: id }; draw(); show(); const it = item(id);
+        tryD = { [slot]: id }; draw(); show(demo); const it = item(id);
         const okB = await buy(id, `Acheter « ${esc(it.name)} » pour ${nf(it.price)} Pomels ? Valable sur toutes tes voitures.`);
         tryD = null; if (!okB) { draw(); show(); return; }
       }
-      setup.deco[slot] = id; return commit();
+      setup.deco[slot] = id; saveSetup(setup); draw(); return show(demo);
     }
     const p = e.target.closest('[data-paint]');
     if (p) {
-      const id = p.dataset.paint || null;
+      const id = p.dataset.paint || null; tryD = preview = null;
+      if (id && kitOn() && tab === 'deco' && !ownedCars(me()).includes(id)) { preview = id; draw(); return show(); }
       if (id && !ownedCars(me()).includes(id)) { // aperçu sur la voiture, puis proposition d'achat
         preview = id; draw(); show();
         const it = item(id);
@@ -274,12 +328,13 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
   };
   const onResize = () => { if (open && (frame.clientWidth < 620) !== narrow) draw(); };
   const ro = new ResizeObserver(onResize); ro.observe(frame);
-  host.addEventListener('click', onClick); sheet.addEventListener('click', onClick);
+  host.addEventListener('click', onClick); sheet.addEventListener('click', onClick); host.addEventListener('input', onInput); sheet.addEventListener('input', onInput);
   window.addEventListener('keydown', onKey);
   const api = {
     open() {
-      setup = loadSetup(ownedCars(me())); view = setup.car; preview = null; tryD = null; open = true;
+      setup = loadSetup(ownedCars(me())); view = setup.car; preview = null; tryD = null; open = true; look = viewOf();
       host.classList.remove('hidden'); draw(); show();
+      if (narrow && kitOn()) { const bar = document.querySelector('.subnav')?.getBoundingClientRect().bottom || 0; window.scrollBy({ top: frame.getBoundingClientRect().top - Math.min(bar, 150) - 8, behavior: 'instant' }); }
       best?.().then((b) => { myBest = b; draw(); });
       host.querySelector('[data-close]')?.focus({ preventScroll: true });
     },

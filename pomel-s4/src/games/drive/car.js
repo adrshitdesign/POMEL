@@ -5,7 +5,7 @@ import * as THREE from 'three';
 
 const WHEEL = /tire|tyre|rubber|rim|disk|disc|wheel|rotor|_WH_/i;
 const FRONT = /head ?light|headlamp|light_f|flights|glass_headlights/i;
-const LOGO = /logo|badge|emblem|nameplate|punch_eff_num/i;
+const LOGO = /logo|badge|emblem|nameplate|punch_eff_num|f_focus_3_56kjnytfgng/i;
 // pièces techniques de certains modèles (ombres précalculées, plaques de mélange de textures) : retirées,
 // sinon elles faussent la taille de la voiture (elle flottait et se décalait)
 const JUNK = /TexBlendObj|car_shadow|shadow_gnd|^shadow/i;
@@ -88,6 +88,9 @@ export async function loadCar(loader, cfg, url) {
     o.material = Array.isArray(o.material) ? list : list[0];
   });
   if (cfg.gold) paints.forEach((m) => m.color.set(cfg.gold)); // couleur d'origine choisie ici plutôt que dans le modèle
+  // place des phares (halos de couleur) : au bout de la voiture, à hauteur des optiques du modèle
+  const lb = new THREE.Box3(); model.traverse((o) => { if (o.isMesh && o.visible && (FRONT.test(matName(o)) || FRONT.test(names(o)))) { const q = new THREE.Box3().setFromObject(o); if (q.max.z > dims.z * 0.3) lb.union(q); } });
+  const lamp = lb.isEmpty() ? { x: dims.x * 0.36, y: dims.y * 0.45, z: dims.z / 2 } : { x: Math.max(0.35, lb.max.x - 0.2), y: (lb.min.y + lb.max.y) / 2, z: Math.min(dims.z / 2 + 0.05, lb.max.z + 0.02) };
   // Roues : pièces « pneu / jante / disque » près des 4 coins, sous la mi-hauteur
   const wheelMeshes = [];
   model.traverse((o) => { if (o.isMesh && (WHEEL.test(matName(o)) || WHEEL.test(names(o)))) wheelMeshes.push(o); });
@@ -109,7 +112,9 @@ export async function loadCar(loader, cfg, url) {
   let radius = 0.32;
   for (let i = 0; i < 4; i++) {
     if (!groups[i].length) continue;
-    const wb = new THREE.Box3(); groups[i].forEach((o) => wb.union(new THREE.Box3().setFromObject(o)));
+    // l'axe est celui du pneu (la plus grande pièce) ; ce qui n'est pas centré dessus (étrier, biellette) ne tourne pas avec la roue
+    const bx = groups[i].map((o) => new THREE.Box3().setFromObject(o)), hs = bx.map((b) => b.max.y - b.min.y), wb = bx[hs.indexOf(Math.max(...hs))].clone(), mid = wb.getCenter(new THREE.Vector3());
+    groups[i] = groups[i].filter((o, k) => { const c = bx[k].getCenter(new THREE.Vector3()); return Math.hypot(c.y - mid.y, c.z - mid.z) < 0.06; });
     const wc = wb.getCenter(new THREE.Vector3()), ws = wb.getSize(new THREE.Vector3());
     radius = Math.max(0.2, Math.min(0.45, ws.y / 2));
     root.worldToLocal(wc);
@@ -118,7 +123,7 @@ export async function loadCar(loader, cfg, url) {
     groups[i].forEach((o) => spin.attach(o));
     wheels.push({ steer, spin, front: i < 2 });
   }
-  return { root, body, model, wheels, radius, paints, dims, cfg, num: cfg.num, defaultColors: paints.map((m) => m.color.clone()) };
+  return { root, body, model, wheels, radius, paints, dims, cfg, lamp, num: cfg.num, defaultColors: paints.map((m) => m.color.clone()) };
 }
 
 // Fantôme : copie translucide, sans ombres

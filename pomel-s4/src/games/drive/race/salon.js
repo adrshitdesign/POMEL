@@ -3,6 +3,7 @@
 import { CARS } from '../cars.js';
 import { MOTIF_IDS } from '../livery.js';
 import { cleanKit } from '../kit.js';
+import { ARC, cleanExtras } from '../extras.js';
 import { SIZE } from './field.js';
 
 export const WAIT = 12, CALL = 45, LEAD_IN = 6200; // attente seul (s), attente après un appel (s), survol + compte à rebours (ms)
@@ -12,7 +13,7 @@ export function cleanLook(l) {
   const d = l?.d || {}, t = d.team;
   return {
     n: String(l?.n || 'Pilote').slice(0, 24), c: CARS.some((c) => c.id === l?.c) ? l.c : CARS[0].id, p: hex(l?.p), g: String(l?.g || '').slice(0, 30), b: l?.b > 20 && l.b < 300 ? +l.b : 0,
-    d: { kit: cleanKit(d.kit), motif: MOTIF_IDS.includes(d.motif) && d.motif !== 'service' && d.motif !== 'equipe' ? d.motif : null, c2: hex(d.c2) || undefined, num: Number.isInteger(d.num) && d.num >= 0 && d.num < 100 ? d.num : null, jantes: hex(d.jantes), neon: hex(d.neon), team: t && hex(t.c1) && hex(t.c2) ? { c1: t.c1, c2: t.c2, motif: ['diagonale', 'bandes', 'damier'].includes(t.motif) ? t.motif : 'diagonale' } : null },
+    d: { ...cleanExtras(d), fumee: d.fumee === ARC ? ARC : hex(d.fumee), kit: cleanKit(d.kit), motif: MOTIF_IDS.includes(d.motif) && d.motif !== 'service' && d.motif !== 'equipe' ? d.motif : null, c2: hex(d.c2) || undefined, num: Number.isInteger(d.num) && d.num >= 0 && d.num < 100 ? d.num : null, jantes: hex(d.jantes), neon: d.neon === ARC ? ARC : hex(d.neon), team: t && hex(t.c1) && hex(t.c2) ? { c1: t.c1, c2: t.c2, motif: ['diagonale', 'bandes', 'damier'].includes(t.motif) ? t.motif : 'diagonale' } : null },
   };
 }
 // on : { list(pilotes, reste, meneur), go(départ), row(ligne, t), bye(u), busy(n), item(évènement, auteur, il est meneur) }
@@ -31,6 +32,7 @@ export function createSalon({ room, look, on, name = 'drive-course' }) {
       if (state === 'salon') { if (neu) { if (host() === uid && left < 7) left = 7; hiT = 0; on.join?.(peers.get(u).look.n); } if (u === host() && m.left > 0) left = Math.min(CALL, +m.left); show(); }
       else on.busy?.(alive().length);
     } else if (m.k === 'bye') { peers.delete(u); if (race) on.bye?.(u); if (state === 'salon') show(); else on.busy?.(alive().length); }
+    else if (m.k === 'h' && race && m.r === race.r) { const t = now(), p = race.honks ||= new Map(); if (t - (p.get(u) || -9e9) > 900) { p.set(u, t); on.honk?.(u); } } // klaxon : un par seconde au plus
     else if (m.k === 'i' && race && m.r === race.r) on.item?.(m.e, u, u === owner());
     else if (m.k === 'go') {
       peers.clear(); on.busy?.(0);
@@ -63,6 +65,7 @@ export function createSalon({ room, look, on, name = 'drive-course' }) {
     send(dt, t, rows) { if (!race || race.humans.length < 2) return; if ((posT -= dt) > 0) return; posT = race.humans.length > 3 ? 0.25 : 0.165; io.send({ k: 'p', u: uid, r: race.r, t: Math.round(t * 1000) / 1000, c: rows() }); },
     // objet ramassé, lancé, reçu : envoyé tout de suite, puis répété (un message peut se perdre ; l'identifiant évite les doublons)
     item(e) { if (!race || race.humans.length < 2) return; const r = race.r, go = () => { if (!closed && race?.r === r) io.send({ k: 'i', u: uid, r, e }); }; go(); setTimeout(go, 300); setTimeout(go, 1000); },
+    honk() { if (race && race.humans.length > 1) io.send({ k: 'h', u: uid, r: race.r }); },
     lost: (u) => !!race && u !== uid && now() - (race.seen.get(u) || 0) > 6000,
     leave() { if (state !== 'veille') io.send({ k: 'bye', u: uid }); state = 'veille'; race = null; },
     close() { if (state !== 'veille') io.send({ k: 'bye', u: uid }); closed = true; clearInterval(timer); setTimeout(() => io.close(), 50); },
