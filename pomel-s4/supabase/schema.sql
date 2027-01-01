@@ -515,7 +515,7 @@ insert into catalog (id, type, name, price, hidden, bp, req, req_game, req_score
   ('car_k_rcentrale', 'car', 'Double sortie centrale', 8000, false, null, null, null, null, null),
   ('car_k_rcasseroles', 'car', 'Casseroles de mariage', 15000, false, null, null, null, null, null),
   ('car_k_tcone', 'car', 'Cône de chantier', 5000, false, null, null, null, null, null),
-  ('car_k_tcoffre', 'car', 'Coffre de toit', 7000, false, null, null, null, null, null),
+  ('car_k_tcoffre', 'car', 'Bagages de vacances', 7000, false, null, null, null, null, null),
   ('car_k_trampe', 'car', 'Rampe de phares', 9000, false, null, null, null, null, null),
   ('car_k_tplante', 'car', 'Plante verte', 10000, false, null, null, null, null, null),
   ('car_k_tgyro', 'car', 'Gyrophare', 12000, false, null, null, null, null, null),

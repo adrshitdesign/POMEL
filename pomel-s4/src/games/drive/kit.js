@@ -1,12 +1,12 @@
-// Carrosserie : bas de caisse, aileron, lame avant, diffuseur, accessoire de toit. Tout est dessiné ici (aucun modèle à
-// télécharger) et posé grâce aux mesures de chaque voiture (kit, dans cars.js). Purement esthétique : la conduite ne change pas.
+// Carrosserie : bas de caisse, aileron, lame avant, diffuseur dessinés ici ; objets de toit en 3D (toit.js). Posés grâce aux mesures de chaque voiture (kit, dans cars.js). Purement esthétique : la conduite ne change pas.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { build, duck } from './extras.js';
+import { build } from './extras.js';
+import { TOITS, roofItem } from './toit.js';
 
 export const KIT_SLOTS = ['bas', 'aileron', 'avant', 'arriere', 'toit'];
 export const KIT_IDS = { bas: ['sport', 'course', 'marchepied', 'bicolore'], aileron: ['becquet', 'gt', 'double', 'canard', 'requin', 'geant'], avant: ['lame', 'course', 'buffle', 'longue'], arriere: ['diffuseur', 'echappement', 'centrale', 'casseroles'],
-  toit: ['taxi', 'archives', 'pomelo', 'plante', 'tasse', 'imprimante', 'gyro', 'couronne', 'cone', 'coffre', 'rampe', 'canard'] };
+  toit: Object.keys(TOITS) };
 export const KIT_FINISH = [['noir', 'Carbone'], ['caisse', 'Couleur caisse'], ['accent', 'Couleur du motif']];
 // Ce qui vient du réseau ou du navigateur est filtré ici
 export function cleanKit(k) {
@@ -60,63 +60,44 @@ const PARTS = {
       const q = k.cul, z = -Math.abs(q.zc); [[-0.42, 0.62, 'c'], [-0.2, 0.95, 'p'], [0.02, 0.7, 'c'], [0.22, 1.05, 'c'], [0.44, 0.78, 'p']].forEach(([x, L, t], i) => { const y0 = q.y + 0.02, X = x * 1.25; A.p('#E9DCC0', tube([[x, y0, z + 0.05], [(x + X) / 2, 0.07, z - L * 0.55], [X, 0.06, z - L + 0.05]], 0.006, 12), { r: 0.9 }); if (t === 'c') { const g = (r, h, y) => cyl(r, r, h, 0, y, 0, 18).rotateZ(Math.PI / 2).rotateY(0.5 - i * 0.35).translate(X, 0.062, z - L); A.p('#C9CCD2', g(0.056, 0.15, 0), { m: 0.85, r: 0.3 }); A.p(i % 2 ? '#FF6F7C' : '#F5CF4A', g(0.0575, 0.09, 0), { r: 0.6 }); } else A.p('#F2A93B', ball(0.075, X, 0.075, z - L), { r: 0.55 }); });
     },
   },
-  toit: {
-    taxi(k, A) { const { y, z } = k.toit; A.noir.push(box(0.5, 0.03, 0.24, 0, y + 0.01, z)); A.signe = { y: y + 0.12, z }; },
-    archives(k, A) { // la galerie de bureau : barres, trois cartons d'archives et une sangle
-      const { y, z } = k.toit; for (const dz of [-0.34, 0.34]) { A.metal.push(new THREE.CylinderGeometry(0.014, 0.014, 1.02, 8).rotateZ(Math.PI / 2).translate(0, y + 0.06, z + dz)); for (const s of [1, -1]) A.noir.push(box(0.05, 0.09, 0.05, s * 0.48, y + 0.02, z + dz)); }
-      for (const [x, dy, dz, a, s] of [[-0.23, 0, 0.02, 0.06, 1], [0.24, 0, -0.03, -0.05, 1], [-0.04, 0.27, 0, 0.2, 0.92]]) { A.carton.push(box(0.43 * s, 0.25 * s, 0.56 * s, x, y + 0.2 + dy, z + dz, 0, a)); A.papier.push(box(0.46 * s, 0.055, 0.59 * s, x, y + 0.31 + dy - (1 - s) * 0.1, z + dz, 0, a)); A.accent.push(box(0.2, 0.09, 0.57 * s, x, y + 0.19 + dy, z + dz, 0, a)); }
-    },
-    pomelo(k, A) { // un demi-pomelo posé sur le toit, tranche vers l'arrière (face à la caméra de course)
-      const { y, z } = k.toit, r = 0.36, tilt = 0.5, put = (g) => g.rotateX(tilt).translate(0, y + r * 0.72, z); A.zeste.push(put(new THREE.SphereGeometry(r, 30, 18, 0, Math.PI))); A.blanc.push(put(new THREE.CircleGeometry(r * 0.985, 36).rotateY(Math.PI).translate(0, 0, -0.002)));
-      for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2, s = new THREE.Shape(); s.moveTo(0.03, 0); s.lineTo(r * 0.84 * Math.cos(0.29), -r * 0.84 * Math.sin(0.29)); s.absarc(0, 0, r * 0.84, -0.29, 0.29, false); s.closePath(); A.pulpe.push(put(new THREE.ExtrudeGeometry(s, { depth: 0.012, bevelEnabled: true, bevelSize: 0.006, bevelThickness: 0.006, bevelSegments: 2, curveSegments: 6 }).rotateZ(a).translate(0, 0, -0.022))); }
-    },
-    plante(k, A) { // monstera de bureau dans son cache-pot
-      const { y, z } = k.toit; A.p('#F4EFE6', cyl(0.19, 0.15, 0.27, 0, y + 0.135, z, 26), { r: 0.5 }); A.p('#FF8A3D', cyl(0.192, 0.186, 0.05, 0, y + 0.2, z, 26)); A.p('#4A3222', cyl(0.175, 0.175, 0.01, 0, y + 0.268, z, 20), { r: 1 });
-      for (let i = 0; i < 13; i++) { const a = i * 2.4, r = 0.1 + (i % 4) * 0.055, h = 0.3 + (i % 5) * 0.085, x1 = Math.sin(a) * r * 1.5, z1 = Math.cos(a) * r * 1.5, Y = y + 0.26 + h, s = new THREE.Shape(), L = 0.15 + (i % 3) * 0.03; A.p('#3F7D44', tube([[0, y + 0.26, z], [x1 * 0.3, y + 0.26 + h * 0.6, z + z1 * 0.3], [x1, Y, z + z1]], 0.009, 8)); s.moveTo(0, 0); s.bezierCurveTo(L * 0.9, L * 0.1, L * 0.7, L * 1.2, 0, L * 1.7); s.bezierCurveTo(-L * 0.7, L * 1.2, -L * 0.9, L * 0.1, 0, 0); A.p(i % 2 ? '#3E9B52' : '#57B768', new THREE.ShapeGeometry(s, 8).rotateX(Math.PI / 2 - 0.35 - (i % 3) * 0.18).rotateY(a).translate(x1, Y, z + z1), { r: 0.6 }); }
-    },
-    tasse(k, A) { // tasse de café géante
-      const { y, z } = k.toit; A.p('#F4EFE6', cyl(0.44, 0.34, 0.03, 0, y + 0.02, z, 36), { r: 0.3 }); A.p('#F4EFE6', new THREE.LatheGeometry([[0.0, 0], [0.16, 0], [0.25, 0.1], [0.3, 0.26], [0.31, 0.36], [0.285, 0.36], [0.27, 0.25], [0, 0.2]].map(([a, b]) => new THREE.Vector2(a, b)), 36).translate(0, y + 0.035, z), { r: 0.25 }); A.p('#3B2415', new THREE.CircleGeometry(0.278, 32).rotateX(-Math.PI / 2).translate(0, y + 0.345, z), { r: 0.12 }); A.p('#D9B88A', new THREE.TorusGeometry(0.15, 0.022, 6, 28, 4.8).rotateX(-Math.PI / 2).translate(0, y + 0.345, z), { r: 0.6 });
-      A.p('#F4EFE6', new THREE.TorusGeometry(0.11, 0.03, 10, 24).scale(1, 1, 1).translate(0.35, y + 0.23, z), { r: 0.25 }); A.p('#FF6F7C', cyl(0.307, 0.293, 0.055, 0, y + 0.27, z, 36)); A.p('#C9CCD2', box(0.025, 0.012, 0.36, -0.37, y + 0.05, z, 0, 0.35), { m: 0.9, r: 0.2 });
-    },
-    imprimante(k, A) { // l'imprimante du service, bourrage compris
-      const { y, z } = k.toit; A.p('#E4E5E2', box(0.72, 0.3, 0.5, 0, y + 0.2, z)); A.p('#3A3E45', box(0.74, 0.07, 0.52, 0, y + 0.085, z)); A.p('#3A3E45', box(0.5, 0.05, 0.02, 0, y + 0.22, z + 0.25)); A.p('#3A3E45', box(0.7, 0.035, 0.46, 0, y + 0.367, z)); A.p('#C9CBC7', box(0.5, 0.012, 0.3, 0, y + 0.14, z + 0.36, 0.12)); A.p('#FFFFFF', box(0.32, 0.006, 0.3, 0.01, y + 0.17, z + 0.37, 0.2, 0.08), { r: 0.9 }); A.p('#FFFFFF', box(0.3, 0.005, 0.28, -0.02, y + 0.2, z + 0.34, -0.25, -0.15, 0.1), { r: 0.9 });
-      A.p('#FFFFFF', box(0.34, 0.32, 0.006, 0, y + 0.48, z - 0.19, -0.35), { r: 0.9 }); A.p('#5FE0FF', box(0.15, 0.07, 0.01, 0.22, y + 0.3, z + 0.252), { e: '#2BB8DD', ei: 0.7 }); A.p('#FF3B30', ball(0.016, 0.31, y + 0.3, z + 0.255, 10), { e: '#FF2A1F', ei: 1.5 });
-    },
-    gyro(k, A) { const { y, z } = k.toit; A.p('#1A1C20', cyl(0.13, 0.15, 0.05, 0, y + 0.03, z, 26)); A.p('#FF8A1F', cyl(0.095, 0.11, 0.15, 0, y + 0.13, z, 24), { e: '#FF7A10', ei: 1.1, r: 0.15, blink: 1 }); A.p('#FF8A1F', ball(0.095, 0, y + 0.205, z), { e: '#FF7A10', ei: 1.1, r: 0.15, blink: 1 }); A.beam = { y: y + 0.15, z }; },
-    couronne(k, A) { const { y, z } = k.toit, n = 8, r = 0.31; A.p('#F0B429', new THREE.CylinderGeometry(r, r * 0.94, 0.15, 40, 1, true).translate(0, y + 0.09, z), { m: 0.85, r: 0.22 }); for (const h of [0.02, 0.165]) A.p('#F0B429', new THREE.TorusGeometry(r * (h > 0.1 ? 1 : 0.95), 0.018, 8, 40).rotateX(Math.PI / 2).translate(0, y + h, z), { m: 0.85, r: 0.22 }); A.p('#9B1C3A', ball(r * 0.9, 0, 0, 0, 20).scale(1, 0.62, 1).translate(0, y + 0.1, z), { r: 0.9 });
-      for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, X = Math.sin(a) * r, Z = z + Math.cos(a) * r; A.p('#F0B429', new THREE.ConeGeometry(0.072, 0.2, 4).rotateY(Math.PI / 4).scale(1, 1, 0.4).rotateY(a).translate(X, y + 0.26, Z), { m: 0.85, r: 0.22 }); A.p('#F4EFE6', ball(0.026, X, y + 0.37, Z, 10), { r: 0.2 }); A.p(i % 2 ? '#FF4F6D' : '#29B6E8', ball(0.03, Math.sin(a) * r * 1.01, y + 0.09, z + Math.cos(a) * r * 1.01, 10), { r: 0.1 }); } },
-    cone(k, A) { const { y, z } = k.toit, r = (h) => 0.17 - 0.142 * (h / 0.56); A.p('#FF6A1F', box(0.44, 0.035, 0.44, 0, y + 0.025, z), { r: 0.6 }); for (const [a, b, c] of [[0, 0.16, '#FF6A1F'], [0.16, 0.27, '#F6F3EA'], [0.27, 0.38, '#FF6A1F'], [0.38, 0.46, '#F6F3EA'], [0.46, 0.56, '#FF6A1F']]) A.p(c, cyl(r(b), r(a), b - a, 0, y + 0.04 + (a + b) / 2, z, 28), { r: 0.55 }); },
-    coffre(k, A) { const { y, z } = k.toit; for (const d of [-0.34, 0.34]) A.metal.push(cyl(0.014, 0.014, 1.0, 0, 0, 0, 8).rotateZ(Math.PI / 2).translate(0, y + 0.06, z + d)); A.fini.push(new THREE.CapsuleGeometry(0.2, 0.95, 8, 20).rotateX(Math.PI / 2).scale(1.55, 0.72, 1).translate(0, y + 0.215, z)); A.accent.push(box(0.625, 0.016, 1.16, 0, y + 0.2, z)); },
-    rampe(k, A) { const { y, z } = k.toit, Z = z + 0.34; A.p('#15171A', box(0.98, 0.075, 0.07, 0, y + 0.1, Z), { m: 0.3 }); for (const s of [1, -1]) A.p('#15171A', box(0.03, 0.09, 0.05, s * 0.45, y + 0.04, Z)); for (let i = 0; i < 9; i++) A.p('#FFF6DC', box(0.085, 0.05, 0.01, (i - 4) * 0.103, y + 0.1, Z + 0.037), { e: '#FFF0C0', ei: 1.3 }); },
-    canard(k, A) { const { y, z } = k.toit; for (const [c, g] of duck(0.3)) A.p(c, g.translate(0, y + 0.01, z), { r: 0.28 }); },
-  },
+  // objets de toit : toit.js (modèles 3D), sauf ce qui bouge ou se lit (faisceau du gyrophare, texte du taxi)
 };
 // faisceau du gyrophare : vif à la lampe, éteint au bout
 const beamGeo = () => { const g = new THREE.ConeGeometry(0.34, 1.5, 20, 6, true).rotateX(-Math.PI / 2).translate(0, 0, 0.75), p = g.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) c.fill(Math.max(0, 1 - p.getZ(i) / 1.45) ** 2, i * 3, i * 3 + 3); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };
-const signTex = () => { const c = document.createElement('canvas'); c.width = 256; c.height = 96; const g = c.getContext('2d'); g.fillStyle = '#F5CF4A'; g.fillRect(0, 0, 256, 96); g.fillStyle = '#16171B'; for (let i = 0; i < 16; i++) g.fillRect(i * 16, (i % 2) * 8, 16, 8), g.fillRect(i * 16, 80 + (i % 2) * 8, 16, 8); g.font = '800 46px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('POMEL', 128, 50, 230); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+const SIGNE = { y: 0.14, z: 0.13, rx: 0.2 }; // place et pente du texte sur le panneau du taxi
+let sign = null; const signTex = () => { if (sign) return sign; const c = document.createElement('canvas'); c.width = 384; c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#16171B'; g.font = '800 104px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('POMEL', 192, 68, 372); sign = new THREE.CanvasTexture(c); sign.colorSpace = THREE.SRGBColorSpace; sign.anisotropy = 4; return sign; };
+// verre des phares de la rampe : ampoule chaude au centre, stries
+let lens = null; const lensTex = () => { if (lens) return lens; const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 4, 64, 64, 64); r.addColorStop(0, '#FFFBEA'); r.addColorStop(0.3, '#FFE08A'); r.addColorStop(0.75, '#F5B93A'); r.addColorStop(1, '#A8690F'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); g.fillStyle = 'rgba(110,60,0,.22)'; for (let i = 6; i < 128; i += 12) g.fillRect(i, 0, 3, 128); g.fillStyle = 'rgba(90,50,0,.3)'; g.fillRect(0, 62, 128, 3); lens = new THREE.CanvasTexture(c); lens.colorSpace = THREE.SRGBColorSpace; return lens; };
 const std = (o) => new THREE.MeshStandardMaterial(o);
 const plain = (g, flat) => { const q = g.index ? g.toNonIndexed() : g; for (const n of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(n)) q.deleteAttribute(n); if (flat) q.computeVertexNormals(); return q; }; // flat : arêtes franches (pièces plates) ; sinon les rondeurs restent lisses
 
 // car : voiture chargée (car.js) ; cfg : sa fiche (cars.js). set(pièces, { body, accent }) refait les pièces, dans la caisse.
 export function createKit(car, cfg) {
   const k = cfg?.kit, g = new THREE.Group(); let sig = '', blink = [], spot = null, tt = 0; g.name = 'carrosserie';
-  const clear = () => { g.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); }); g.clear(); };
+  const clear = () => { g.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); g.clear(); };
+  // l'objet arrive après son chargement, sauf si on a changé d'avis entre-temps ; sans réseau, le toit reste nu
+  async function roof(id, want) {
+    const m = await roofItem(id).catch(() => null); if (!m || sig !== want) { m?.geometry.dispose(); return; } const { y, z } = k.toit;
+    m.position.set(0, y, z); g.add(m);
+    if (id === 'taxi') for (const s of [1, -1]) { const t = signTex(), q = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.13), new THREE.MeshBasicMaterial({ map: t, transparent: true, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 })); q.position.set(0, y + SIGNE.y, z + s * SIGNE.z); q.rotation.set(-SIGNE.rx, s > 0 ? 0 : Math.PI, 0, 'YXZ'); g.add(q); }
+    if (id === 'rampe') { const t = lensTex(), T = TOITS.rampe, q = new THREE.Mesh(mergeGeometries([-0.38, -0.118, 0.13, 0.384].map((u) => new THREE.CircleGeometry(0.089 * T.t, 24).translate(u * T.t, 0.369 * T.t + T.dy, 0.159 * T.t + T.dz))), std({ map: t, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0.75, roughness: 0.15 })); q.position.set(0, y, z); g.add(q); }
+    if (id === 'gyro') { blink = [m.material]; spot = new THREE.Mesh(beamGeo(), new THREE.MeshBasicMaterial({ color: '#3F8CFF', vertexColors: true, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); spot.userData.light = true; spot.position.set(0, y + 0.2, z); g.add(spot); }
+  }
   return {
     set(kit, { body = '#d9dbe0', accent = '#F4EFE6' } = {}) {
       const c = cleanKit(kit), s = JSON.stringify([c, body, accent]); if (!k || s === sig) return; sig = s; clear();
-      const A = { noir: [], fini: [], accent: [], metal: [], carton: [], papier: [], zeste: [], blanc: [], pulpe: [], signe: null, beam: null, L: [] }; A.p = (c2, geo, o) => A.L.push([c2, geo, o || {}]); blink = []; spot = null;
-      for (const sl of KIT_SLOTS) PARTS[sl][c[sl]]?.(k, A);
+      const A = { noir: [], fini: [], accent: [], metal: [], L: [] }; A.p = (c2, geo, o) => A.L.push([c2, geo, o || {}]); blink = []; spot = null;
+      for (const sl of KIT_SLOTS) PARTS[sl]?.[c[sl]]?.(k, A);
       const gloss = (col) => new THREE.MeshPhysicalMaterial({ color: col, metalness: 0.35, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.08 }), black = () => new THREE.MeshPhysicalMaterial({ color: '#15171a', metalness: 0.2, roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.2 });
-      const M = { noir: black, fini: () => (c.fini === 'caisse' ? gloss(body) : c.fini === 'accent' ? gloss(accent) : black()), accent: () => gloss(accent), metal: () => std({ color: '#c9ccd2', metalness: 0.9, roughness: 0.25 }), carton: () => std({ color: '#b98d5d', roughness: 0.9 }), papier: () => std({ color: '#efe9db', roughness: 0.85 }), zeste: () => std({ color: '#F2A93B', roughness: 0.55 }), blanc: () => std({ color: '#F6E7CF', roughness: 0.7 }), pulpe: () => std({ color: '#FF6F7C', roughness: 0.25, emissive: '#5a1118', emissiveIntensity: 0.25 }) };
-      for (const [n, mk] of Object.entries(M)) { if (!A[n].length) continue; const m = new THREE.Mesh(mergeGeometries(A[n].map((x) => plain(x, ['fini', 'noir', 'accent', 'carton', 'papier'].includes(n)))), mk()); m.material.side = THREE.DoubleSide; m.material.name = `carro_${n}`; m.castShadow = m.receiveShadow = true; g.add(m); A[n].forEach((x) => x.dispose()); }
-      if (A.signe) { const t = signTex(), m = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.18, 0.15), std({ map: t, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0.55, roughness: 0.4 })); m.position.set(0, A.signe.y, A.signe.z); m.castShadow = true; g.add(m); }
-      if (A.L.length) { const q = build(A.L); q.traverse((o) => { if (o.isMesh && o.material.emissiveIntensity === 1.1) blink.push(o.material); }); g.add(q); }
-      if (A.beam) { spot = new THREE.Mesh(beamGeo(), new THREE.MeshBasicMaterial({ color: '#FF8A1F', vertexColors: true, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })); spot.userData.light = true; spot.position.set(0, A.beam.y, A.beam.z); g.add(spot); }
+      const M = { noir: black, fini: () => (c.fini === 'caisse' ? gloss(body) : c.fini === 'accent' ? gloss(accent) : black()), accent: () => gloss(accent), metal: () => std({ color: '#c9ccd2', metalness: 0.9, roughness: 0.25 }) };
+      for (const [n, mk] of Object.entries(M)) { if (!A[n].length) continue; const m = new THREE.Mesh(mergeGeometries(A[n].map((x) => plain(x, n !== 'metal'))), mk()); m.material.side = THREE.DoubleSide; m.material.name = `carro_${n}`; m.castShadow = m.receiveShadow = true; g.add(m); A[n].forEach((x) => x.dispose()); }
+      if (A.L.length) g.add(build(A.L));
       if (!g.parent) car.body.add(g);
+      return c.toit ? roof(c.toit, s) : null;
     },
     // gyrophare : il tourne (fixe si « animations réduites »)
     update(dt, calm) {
-      if (!spot || calm) return; tt += dt; spot.rotation.y = tt * 5.5; for (const m of blink) m.emissiveIntensity = 0.7 + 0.9 * Math.max(0, Math.sin(tt * 11));
+      if (!spot || calm) return; tt += dt; spot.rotation.y = tt * 5.5; for (const m of blink) m.emissiveIntensity = 0.6 + 1.7 * Math.max(0, Math.sin(tt * 11));
     },
   };
 }

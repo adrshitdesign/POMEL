@@ -162,12 +162,14 @@ export function createLivery(car) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(dim.x * 2.1, dim.z * 1.42).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
     m.position.y = 0.07; m.renderOrder = 1; car.root.add(m); return m;
   };
-  return {
+  let roof = null; // objet de toit en cours de chargement
+  const look = {
     get motif() { return sig; },
     stickers: decals.set, pick: decals.pick, spot: decals.spot, // réglage au garage (sticker-edit.js)
-    async set(o = {}, power = 1) {
+    async set(o = {}, power = 1) { await look.paint(o, power); await roof; }, // tout est posé, objet de toit compris
+    async paint(o, power) {
       const { motif = null, c2 = ACCENTS[0], num = null, team = null, jantes = null, neon: nc = null, service = false } = o, xt = cleanExtras(o);
-      kit.set(o.kit, { body: team ? teamColors(team).c1 : `#${car.paints[0]?.color.getHexString() || 'd9dbe0'}`, accent: team ? teamColors(team).c2 : c2 });
+      roof = kit.set(o.kit, { body: team ? teamColors(team).c1 : `#${car.paints[0]?.color.getHexString() || 'd9dbe0'}`, accent: team ? teamColors(team).c2 : c2 });
       decals.set(o.stk || [], o.sel ?? -1);
       ex.set(xt, { c1: team ? teamColors(team).c1 : c2, c2: team ? teamColors(team).c2 : '#16171B', jantes });
       if (fin !== (xt.finition || null)) { fin = xt.finition || null; car.paints.forEach((m, i) => { Object.assign(m, stock[i], FINISH[fin] || {}); m.needsUpdate = true; }); U.lvCam.value = fin === 'cameleon' ? 1 : 0; }
@@ -194,5 +196,5 @@ export function createLivery(car) {
     },
     // ce qui bouge : antenne, objets de l'habitacle, gyrophare, néon arc-en-ciel. ax, az : accélérations (m/s²)
     update(dt, ax, az, calm) { clock += dt; kit.update(dt, calm); ex.update(dt, ax, az); if (arc && neon?.visible) rainbow(calm ? 0 : clock, neon.material.color).multiplyScalar(1.7 * pw); },
-  };
+  }; return look;
 }

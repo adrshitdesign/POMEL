@@ -280,7 +280,7 @@ export const SHOP = [
   { id: 'car_k_rcentrale', type: 'car', cat: 'arriere', value: 'centrale', name: 'Double sortie centrale', price: 8000 },
   { id: 'car_k_rcasseroles', type: 'car', cat: 'arriere', value: 'casseroles', name: 'Casseroles de mariage', price: 15000 },
   { id: 'car_k_tcone', type: 'car', cat: 'toit', value: 'cone', name: 'Cône de chantier', price: 5000 },
-  { id: 'car_k_tcoffre', type: 'car', cat: 'toit', value: 'coffre', name: 'Coffre de toit', price: 7000 },
+  { id: 'car_k_tcoffre', type: 'car', cat: 'toit', value: 'coffre', name: 'Bagages de vacances', price: 7000 },
   { id: 'car_k_trampe', type: 'car', cat: 'toit', value: 'rampe', name: 'Rampe de phares', price: 9000 },
   { id: 'car_k_tplante', type: 'car', cat: 'toit', value: 'plante', name: 'Plante verte', price: 10000 },
   { id: 'car_k_tgyro', type: 'car', cat: 'toit', value: 'gyro', name: 'Gyrophare', price: 12000 },
