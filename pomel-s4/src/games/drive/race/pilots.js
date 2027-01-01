@@ -1,13 +1,13 @@
 // Pilotes du jeu, pour compléter la grille : des habitués du bureau
 export const BOTS = [
-  { n: 'La Machine à Café', c: 'compacte', p: '#4A2C1E', d: { motif: 'virgule', c2: '#F4EFE6', num: 8 } },
+  { n: 'Mise à jour Pomdoc', c: 'compacte', p: '#2456C8', d: { motif: 'virgule', c2: '#F4EFE6', num: 99, jantes: '#16181C' } },
   { n: 'Réunion de 14 h', c: 'familiale', p: '#5B6470', d: { motif: 'bandes', c2: '#F5CF4A', num: 14 } },
   { n: 'Le Tupperware', c: 'citadine', p: '#1FA37A', d: { motif: 'damier', c2: '#F4EFE6', num: 12 } },
   { n: 'Badge Oublié', c: 'jdm', p: '#16171B', d: { motif: 'eclair', c2: '#FF5A6A', num: 0, jantes: '#F5CF4A' } },
   { n: 'Open Space', c: 'limousine', p: '#2E4A7D', d: { motif: 'bandes', c2: '#29D8FF', num: 33 } },
-  { n: 'RTT Posé', c: 'compacte', p: '#E8762C', d: { motif: 'flammes', c2: '#F5CF4A', num: 35 } },
+  { n: 'Télétravail', c: 'compacte', p: '#E8762C', d: { motif: 'flammes', c2: '#F5CF4A', num: 35, jantes: '#16181C' } },
   { n: 'Trafic Perturbé', c: 'familiale', p: '#8E2333', d: { motif: 'eclair', c2: '#F4EFE6', num: 13 } },
-  { n: 'Mug Ébréché', c: 'citadine', p: '#D8C7A3', d: { motif: 'tranches', c2: '#FF7C86', num: 77 } },
+  { n: 'La Direction', c: 'limousine', p: '#101216', d: { motif: 'bandes', c2: '#C9A227', num: 1, jantes: '#C9A227' } },
   { n: 'Le Câble HDMI', c: 'jdm', p: '#4B2E83', d: { motif: 'virgule', c2: '#4FE08A', num: 4, jantes: '#F1EEE6' } },
 ];
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
