@@ -6,13 +6,15 @@
 // ═══════════════════════════════════════════════════════════
 import { BOITE, SALLES, SERVICES, ORDRE_DIFFICULTE, CREATION, EVENEMENTS, BADGES, MUSEE, FINS } from './data.js';
 import { NOUVEAU_DES, LEGENDES, SEUIL_LEGENDE, LEGENDES_ANCIENNES } from './lore.js';
+import { VARIE_DES, THEMES, ecart, parTheme, SUITES } from './varie.js';
 import { seeded } from '../../api/rules.js';
 import { esc } from '../../lib/dom.js';
 
 export { BADGES, FINS, SERVICES, LEGENDES };
 
 // Lore du TCG (événements, légendes) : tout de suite en mode libre, à date fixe en classée
-export const estNouveau = (seed) => { const m = /^carriere\|(\d{4}-\d\d-\d\d)/.exec(seed); return !m || m[1] >= NOUVEAU_DES; };
+const des = (seed, date) => { const m = /^carriere\|(\d{4}-\d\d-\d\d)/.exec(seed); return !m || m[1] >= date; };
+export const estNouveau = (seed) => des(seed, NOUVEAU_DES);
 
 const NOMS_STATS = { technique: 'Technique', reseau: 'Réseau', credibilite: 'Crédibilité', mental: 'Mental', assiduite: 'Assiduité' };
 const MAXI = 10, MAX_CHOIX = 4, REPOS = 7, NB_STATS = 5, MOIS_MAX = 24;
@@ -52,7 +54,7 @@ export function dossierDuJour(seed) {
 }
 
 export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEnd, stats = null, preset = null }) {
-  const R = (tag) => seeded(`${seed}|${tag}`), nouveau = estNouveau(seed);
+  const R = (tag) => seeded(`${seed}|${tag}`), nouveau = estNouveau(seed), varie = des(seed, VARIE_DES);
   let S = nouvelEtat(), etapeCreation = 0, verrou = false, deltas = {};
   const choices = [];
 
@@ -226,6 +228,19 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
   // ── Boucle ──
   const dejaVu = (id) => S.utilises.filter((x) => x === id).length;
   const forcable = (id) => dejaVu(id) < (PLAFOND_FORCE[id] || 1) && (S.derniers[id] === undefined || S.exercice - S.derniers[id] >= REPOS);
+  // Une suite (convocations) : la prochaine pas encore vue, après REPOS exercices de calme
+  const suivante = (id) => {
+    if (!varie) return forcable(id) ? id : null;
+    const vus = SUITES[id].map((x) => S.derniers[x]).filter((x) => x !== undefined);
+    return vus.length && S.exercice - Math.max(...vus) < REPOS ? null : SUITES[id].find((x) => !dejaVu(x)) || null;
+  };
+  // Jamais deux fois la même situation, et les thèmes sont espacés ; on ne relâche une règle que s'il ne reste rien d'autre
+  function varier(pool) {
+    const vu = {}, nb = {};
+    S.utilises.forEach((id, k) => (THEMES[id] || []).forEach((t) => { vu[t] = k + 1; nb[t] = (nb[t] || 0) + 1; }));
+    const neufs = pool.filter((e) => !dejaVu(e.id)), tour = S.utilises.length + 1, ok = (f) => neufs.filter((e) => (THEMES[e.id] || []).every(f));
+    return [ok((t) => !nb[t] || (nb[t] < parTheme(t) && tour - vu[t] >= ecart(t))), ok((t) => !nb[t] || tour - vu[t] >= 2), neufs].find((l) => l.length) || pool;
+  }
   const parId = (id) => EVENEMENTS.find((e) => e.id === id) || null;
   function evenementsDispos() {
     return EVENEMENTS.filter((e) => {
@@ -233,7 +248,7 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
       if (n >= (e.uniq === false ? 2 : 1)) return false;
       if (e.service && !e.service.includes(S.service)) return false;
       if (e.graine) return false;
-      if (e.v2 && !nouveau) return false;
+      if ((e.v2 && !nouveau) || (e.v3 && !varie) || e.suite) return false;
       if (svc().exclusif && !e.service) return false;
       if (e.hors && e.hors.includes(S.service)) return false;
       const vu = S.derniers[e.id];
@@ -243,6 +258,7 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
     });
   }
   function graineMure() {
+    if (varie) S.graines = S.graines.filter((g) => !dejaVu(g.id)); // deux choix peuvent planter la même conséquence
     const i = S.graines.findIndex((g) => g.ex <= S.exercice);
     if (i < 0) return null;
     const g = S.graines.splice(i, 1)[0];
@@ -256,12 +272,12 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
     const mure = graineMure();
     if (mure) return mure;
     if (c.forces && c.forces[S.exercice] && !dejaVu(c.forces[S.exercice])) return parId(c.forces[S.exercice]);
-    if (c.convocation && S.exercice > 1 && forcable('prod_convocation')) {
+    if (c.convocation && S.exercice > 1 && suivante('prod_convocation')) {
       const taux = c.convocation + (S.flags.includes('accroche') ? 0.14 : 0);
-      if (rnd('convoc') < taux) return parId('prod_convocation');
+      if (rnd('convoc') < taux) return parId(suivante('prod_convocation'));
     }
     const pretexte = S.stats.assiduite <= 4 ? 1 : 0;
-    if (!c.patron && S.fiche + pretexte >= 3 && S.exercice > 3 && forcable('dossier_direction') && rnd('dossier') < 0.12 * (S.fiche + pretexte)) return parId('dossier_direction');
+    if (!c.patron && S.fiche + pretexte >= 3 && S.exercice > 3 && suivante('dossier_direction') && rnd('dossier') < 0.12 * (S.fiche + pretexte)) return parId(suivante('dossier_direction'));
     return null;
   }
   function choixAffiches(ev) {
@@ -292,7 +308,7 @@ export function createCarriere(root, { seed, pseudo, ranked, registry = {}, onEn
   function tirerEvenement() {
     const force = evenementForce();
     if (force) return force;
-    const pool = evenementsDispos();
+    const pool = varie ? varier(evenementsDispos()) : evenementsDispos();
     if (!pool.length) return null;
     const pondere = [];
     pool.forEach((e) => { const p = e.service ? 3 : 2; for (let i = 0; i < p; i++) pondere.push(e); });

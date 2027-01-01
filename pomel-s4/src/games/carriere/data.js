@@ -7,6 +7,7 @@
    ═══════════════════════════════════════════════════════════════════ */
 
 import { EVENEMENTS_LORE, BADGES_LORE, FINS_LORE } from './lore.js';
+import { EVENEMENTS_VARIE } from './varie.js';
 
 const BOITE = {
   nom: "POMEL",
@@ -1980,7 +1981,7 @@ const FINS = {
   regne:     { tampon: "TOUJOURS EN PLACE",   texte: "Vingt-deux exercices de l'autre côté de la cloison. Tu as vu passer quatre générations d'opérateurs et tu ne connais le prénom d'aucun. Ton dossier à toi n'a jamais existé." }
 };
 
-EVENEMENTS.push(...EVENEMENTS_LORE);
+EVENEMENTS.push(...EVENEMENTS_LORE, ...EVENEMENTS_VARIE);
 Object.assign(BADGES, BADGES_LORE);
 Object.assign(FINS, FINS_LORE);
 
