@@ -10,6 +10,7 @@ import { bus, confirmBox, toast, modal } from '../lib/ui.js';
 import { SHOP, SHOP_BY_ID, NAME_STYLES, BANNERS, BADGES, shopExpired } from '../data/catalog.js';
 import { rarityOf, rarityTag, RARITIES } from '../lib/rarity.js';
 import { unbox } from '../lib/unbox.js';
+import { carPreview, carKind, carEquip } from '../lib/car-item.js';
 
 const TABS = [['title', 'Titres'], ['name', 'Pseudo'], ['banner', 'Bannières'], ['frame', 'Cadres animés'], ['badge', 'Badges']];
 const KIND = { title: 'Titre', name: 'Effet de pseudo', banner: 'Bannière', frame: 'Cadre animé', badge: 'Badge' };
@@ -22,6 +23,7 @@ const coin = (s = 15) => icon('coin').replace('class="ico ', `style="width:${s}p
 
 // Aperçu d'un objet sur la carte du joueur
 export function previewHtml(i, me, big = false) {
+  if (i.type === 'car') return carPreview(i);
   const t = big ? 'font-size:14px;height:28px' : 'font-size:12px;height:24px';
   if (i.type === 'title') return `<span class="nameplate">${avatarHtml(me, 'sm')}<span class="np-txt"><b>${esc(me.pseudo)}</b><span class="title-badge r-${rarityOf(i)}" style="${t}">${esc(i.name)}</span></span></span>`;
   if (i.type === 'name') return `<span class="${NAME_STYLES[i.style]?.css || ''}" style="font-size:${big ? 30 : 24}px">${esc(me.pseudo)}</span>`;
@@ -82,7 +84,7 @@ export default {
           <article class="vit-card mystery" style="--d:.24s">
             <span class="vit-off">1 / jour</span>
             <div class="mys-box" aria-hidden="true"><div class="ub-box mystery small"><div class="ub-lid"><i></i></div><div class="ub-body"><i></i><span>?</span></div></div></div>
-            <div class="stack" style="--gap:2px"><span class="label">Colis mystère</span><b class="vit-name">Un objet au hasard que tu n’as pas</b><span class="muted xsmall">Valeur de 3 000 à 25 000 Pomels.</span></div>
+            <div class="stack" style="--gap:2px"><span class="label">Colis mystère</span><b class="vit-name">Un objet au hasard que tu n’as pas</b><span class="muted xsmall">${isOpen('drive_garage') ? 'Pour ton profil ou pour ta voiture. ' : ''}Valeur de 3 000 à 25 000 Pomels.</span></div>
             <div class="row-between"><b class="tnum">${coin()} ${nf(deals.mystery_price || 7500)}</b>${mysteryDone ? '<span class="tag">Demain</span>' : `<button class="btn btn-primary btn-sm" data-mystery ${me.balance >= (deals.mystery_price || 7500) ? '' : 'disabled'}>Ouvrir</button>`}</div></article>
         </div>`;
     };
@@ -132,7 +134,8 @@ export default {
         if (r?.item) {
           mysteryDone = true;
           const it = SHOP_BY_ID[r.item];
-          await unbox({ preview: previewHtml(it, store.me, true), name: it.name, rarity: rarityOf(it), kind: `${KIND[it.type]} · valeur ${nf(basePrice(it))}`, mystery: true, onEquip: () => act('equip', { slot: it.type, item_id: it.id }).catch(() => null) });
+          const car = it.type === 'car' ? carEquip(it) : null; // pièce du garage : se monte sur la voiture, pas sur le profil
+          await unbox({ preview: previewHtml(it, store.me, true), name: it.name, rarity: rarityOf(it), kind: `${car ? carKind(it) : KIND[it.type]} · valeur ${nf(basePrice(it))}`, mystery: true, equipLabel: car?.label, onEquip: car ? car.run : () => act('equip', { slot: it.type, item_id: it.id }).catch(() => null) });
           draw();
         }
         return;

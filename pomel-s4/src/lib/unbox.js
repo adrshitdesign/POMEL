@@ -1,11 +1,11 @@
 // Animation d'achat (déc. 2026) : un colis kraft tombe, tremble, s'ouvre, et l'objet sort avec la couleur de sa rareté.
-// unbox({ preview, name, rarity, kind, onEquip }) → Promise (résolue à la fermeture)
+// unbox({ preview, name, rarity, kind, onEquip, equipLabel }) → Promise (résolue à la fermeture)
 import { esc } from './dom.js';
 import { icon } from './icons.js';
 import { zestBurst } from './ui.js';
 import { RARITIES } from './rarity.js';
 
-export function unbox({ preview = '', name = '', rarity = 'commun', kind = 'Nouvel objet', mystery = false, onEquip = null }) {
+export function unbox({ preview = '', name = '', rarity = 'commun', kind = 'Nouvel objet', mystery = false, onEquip = null, equipLabel = 'Équiper' }) {
   return new Promise((resolve) => {
     const reduce = document.documentElement.dataset.motion === 'reduce';
     const R = RARITIES[rarity] || RARITIES.commun;
@@ -20,7 +20,7 @@ export function unbox({ preview = '', name = '', rarity = 'commun', kind = 'Nouv
           <div class="ub-preview">${preview}</div>
           <span class="label">${esc(kind)}</span>
           <b class="ub-name">${esc(name)}</b>
-          <div class="row" style="justify-content:center;gap:10px">${onEquip ? `<button class="btn btn-primary" data-ub="equip">${icon('check')}Équiper</button>` : ''}<button class="btn ${onEquip ? 'btn-ghost' : 'btn-primary'}" data-ub="close">Super !</button></div>
+          <div class="row" style="justify-content:center;gap:10px">${onEquip ? `<button class="btn btn-primary" data-ub="equip">${icon('check')}${esc(equipLabel)}</button>` : ''}<button class="btn ${onEquip ? 'btn-ghost' : 'btn-primary'}" data-ub="close">Super !</button></div>
         </div>
       </div>`;
     document.body.appendChild(ov);

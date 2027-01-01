@@ -1003,6 +1003,17 @@ ok((await db.query(`select cap from games where id = 'g2048'`)).rows[0].cap === 
   await as('Adr', 'admin_feature', { id: 'drive_garage', mode: 'open' });
   await as('EcA', 'game_start', { game: 'drivedrift' }, 'pas encore ouvert'); await as('EcA', 'game_start', { game: 'drivepomelo' }, 'pas encore ouvert'); await as('EcA', 'ecurie_board', {}, 'pas encore ouvert');
   await as('EcA', 'shop_buy', { id: 'car_d_num' }).then((r) => ok(r.owned.includes('car_d_num'), 'déco : numéro acheté'));
+  { // colis mystère : pièces du garage, une fois sur deux, seulement quand il est ouvert
+    const open = async (n) => { const got = []; for (let i = 0; i < n; i++) { await run(`delete from tx where user_id = '${ids.EcB}'; update profiles set balance = 20000, owned = '[]' where id = '${ids.EcB}'`); got.push((await as('EcB', 'shop_mystery')).item); } return got; };
+    const car = (x) => x.startsWith('car_'), price = async (l) => (await db.query('select id, price, hidden, req from catalog where id = any($1)', [[...new Set(l)]])).rows;
+    const a = await open(200), k = a.filter(car).length; ok(k > 65 && k < 135, `colis mystère : environ une pièce du garage sur deux (${k} sur 200)`);
+    ok((await price(a)).every((x) => x.price >= 3000 && x.price <= 25000 && !x.hidden && !x.req) && a.filter(car).every((x) => /^car_[dk]_/.test(x)), 'colis mystère : ni voiture, ni kit, ni autocollant à gagner');
+    await run(`delete from tx where user_id = '${ids.EcB}'; update profiles set balance = 20000, owned = (select jsonb_agg(id) from catalog where id <> 'car_k_afanion' and id <> 'car_k_tcanard') where id = '${ids.EcB}'`);
+    ok((await as('EcB', 'shop_mystery')).item === 'car_k_tcanard', 'colis mystère : famille épuisée, l’autre prend la suite');
+    await run(`delete from tx where user_id = '${ids.EcB}'`); await as('EcB', 'shop_mystery', {}, 'Tu as déjà tout'); // le fanion d'écurie attend la guerre des écuries
+    await as('Adr', 'admin_feature', { id: 'drive_garage', mode: 'closed' }); ok(!(await open(40)).some(car), 'colis mystère : aucune pièce tant que le garage est fermé'); await as('Adr', 'admin_feature', { id: 'drive_garage', mode: 'open' });
+    await run(`delete from tx where user_id = '${ids.EcB}'; update profiles set balance = 0, owned = '[]' where id = '${ids.EcB}'`);
+  }
   await as('Adr', 'admin_feature', { id: 'drive_ecuries', mode: 'open' });
   for (const [s, p] of [[0, 0], [10, 1], [400, 1], [20000, 50], [40000, 100], [99999, 100]]) ok((await q1(`select _ecurie_pts('drivedrift', ${s}) p`)).p === p, `écurie : ${s} points de drift = ${p}`);
   await drift('EcA', 20000).then((r) => ok(r.reward > 0 && r.ecurie.pts === 50 && !r.ecurie.name && r.record === true, 'drift sans groupe : gains, pas d’écurie'));

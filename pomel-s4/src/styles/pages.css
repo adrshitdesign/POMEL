@@ -807,6 +807,15 @@ html.game-fs-on, html.game-fs-on body { overflow: hidden; overscroll-behavior: n
 .unbox.open .ub-item { animation: ubPop .55s .18s cubic-bezier(.2, 1.4, .5, 1) forwards; pointer-events: auto; }
 .ub-preview { min-height: 96px; width: 100%; display: grid; place-items: center; padding: 12px; border-radius: 16px; background: var(--bg-deep); border: 1px solid var(--line); }
 .ub-name { font-size: 22px; letter-spacing: -.01em; }
+/* pièces du garage dans le colis (lib/car-item.js) */
+.ub-preview:has(.car-pic) { padding: 0; overflow: hidden; }
+.car-pic { position: relative; width: 100%; aspect-ratio: 1.6; display: grid; place-items: center; color: var(--faint); }
+.car-pic .ico { width: 44px; height: 44px; }
+.car-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.car-stk { max-width: 78%; height: 118px; object-fit: contain; }
+.car-ico { color: var(--zest); } .car-ico .ico { width: 54px; height: 54px; }
+.car-num { display: grid; place-items: center; width: 92px; height: 92px; border-radius: 50%; background: #F4EFE6; color: #16171B; border: 5px solid #16171B; outline: 3px solid #F4EFE6; font-size: 44px; font-weight: 800; letter-spacing: -.03em; }
+.car-plq { padding: 10px 20px; border-radius: 8px; background: #F4EFE6; color: #16171B; border: 2px solid #16171B; outline: 3px solid #F4EFE6; font-size: 28px; font-weight: 800; letter-spacing: .1em; }
 .unbox.r-legendaire .ub-name { background: linear-gradient(100deg, #E8B83A 20%, #FFF0B4 45%, #F5CF4A 55%, #D9A92A 80%) 0 0 / 260% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: rarSheen 3s linear infinite; }
 .unbox.reduce .ub-stage .ub-box { display: none; }
 .unbox.reduce .ub-item, .unbox.reduce.open .ub-item { animation: none; opacity: 1; transform: none; }

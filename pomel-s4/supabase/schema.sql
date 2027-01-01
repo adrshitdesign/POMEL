@@ -1545,15 +1545,17 @@ begin
   return jsonb_build_object('day', _day()::text, 'ids', to_jsonb(_shop_deals(_day())), 'off', 25,
     'mystery_price', 7500, 'mystery_done', exists (select 1 from tx where user_id = _uid() and label = 'Colis mystère' and (at at time zone 'Europe/Paris')::date = _day()));
 end $$;
--- Colis mystère : 7 500 Pomels, un objet au hasard que tu n'as pas (valeur 3 000 à 25 000), une fois par jour
+-- Colis mystère : 7 500 Pomels, un objet au hasard que tu n'as pas (valeur 3 000 à 25 000), une fois par jour.
+-- Garage ouvert : une fois sur deux, une pièce esthétique pour la voiture (car_d_*, car_k_*). Une famille épuisée laisse la place à l'autre.
 create or replace function shop_mystery() returns jsonb language plpgsql security definer set search_path = public as $$
-declare u uuid := _uid(); it catalog;
+declare u uuid := _uid(); it catalog; gar boolean := _feature_open('drive_garage'); ecu boolean := _feature_open('drive_ecuries'); auto boolean := random() < 0.5;
 begin
   perform _live();
   perform 1 from profiles where id = u for update;
   if exists (select 1 from tx where user_id = u and label = 'Colis mystère' and (at at time zone 'Europe/Paris')::date = _day()) then perform _err('Un colis mystère par jour : reviens demain.'); end if;
-  select * into it from catalog c where not c.hidden and c.bp is null and c.req is null and c.req_game is null and c.until is null and c.type in ('title', 'name', 'banner', 'frame', 'badge')
-    and c.price between 3000 and 25000 and not exists (select 1 from profiles where id = u and owned @> jsonb_build_array(c.id)) order by random() limit 1;
+  select * into it from catalog c where not c.hidden and c.bp is null and c.req is null and c.req_game is null and c.until is null
+    and (c.type in ('title', 'name', 'banner', 'frame', 'badge') or (gar and (c.id like 'car\_d\_%' or c.id like 'car\_k\_%') and (ecu or c.id <> 'car_k_afanion')))
+    and c.price between 3000 and 25000 and not exists (select 1 from profiles where id = u and owned @> jsonb_build_array(c.id)) order by ((c.type = 'car') = auto) desc, random() limit 1;
   if it.id is null then perform _err('Tu as déjà tout ce que le colis peut contenir. Bravo !'); end if;
   perform _credit(u, -7500, 'shop', 'Colis mystère');
   update profiles set owned = owned || jsonb_build_array(it.id) where id = u;

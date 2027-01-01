@@ -19,7 +19,7 @@ const S = [
   ['rock', 'Pierre-Feuille-Ciseaux', `Une seule partie par jour, que tu lances le défi ou que tu y répondes. Elle rapporte ${PFC_REWARD} Pomels si tu gagnes, 200 si égalité, 100 sinon. Un défi annulé avant la réponse ne compte pas.`],
   ['sprout', 'Le Verger', 'Clique pour récolter des pépins, achète des améliorations, échange 100 pépins contre 1 Pomel ou plante un arbre (10 000 pépins). Classement hebdo des planteurs.'],
   ['gavel', 'Hôtel des Ventes', 'Un titre inventé par jour, en vente 24 h. Chaque achat te rapporte son prix.'],
-  ['bag', 'Monop’', 'La boutique : chaque jour, 3 objets en vitrine à -25 % et un colis mystère (un objet au hasard que tu n’as pas). Les objets ont une rareté : commun, rare, épique, légendaire.'],
+  ['bag', 'Monop’', 'La boutique : chaque jour, 3 objets en vitrine à -25 % et un colis mystère (un objet au hasard que tu n’as pas : pour ton profil, ou pour ta voiture quand le garage de Pomel Drive est ouvert). Les objets ont une rareté : commun, rare, épique, légendaire.'],
   ['shades', 'Marché Noir', 'Revends tes titres. L’acheteur fait une demande, ses Pomels sont bloqués jusqu’à ta réponse.'],
   ['group', 'Groupes', '5 membres max. Score hebdo : places des membres dans les classements des jeux (10, 7, 5 puis 2 points) et duels PFC gagnés (3 points). Cagnotte commune pour la boutique de groupe.'],
   ['lock', 'Anti-triche', 'Tous les gains passent par le serveur, avec des plafonds. Le navigateur ne peut pas modifier ton solde.'],

@@ -624,9 +624,11 @@ const H = {
   shop_mystery: (ctx) => {
     const u = ctx.me;
     ensure(!H.shop_deals(ctx).mystery_done, 'Un colis mystère par jour : reviens demain.');
-    const pool = SHOP.filter((i) => !i.hidden && !i.bp && !i.req && !i.reqGame && !i.until && ['title', 'name', 'banner', 'frame', 'badge'].includes(i.type) && i.price >= 3000 && i.price <= 25000 && !u.owned.includes(i.id));
+    // garage ouvert : une fois sur deux, une pièce esthétique pour la voiture ; une famille épuisée laisse la place à l'autre
+    const gar = featureOpen('drive_garage'), ecu = featureOpen('drive_ecuries'), auto = Math.random() < 0.5;
+    const pool = SHOP.filter((i) => !i.hidden && !i.bp && !i.req && !i.reqGame && !i.until && (['title', 'name', 'banner', 'frame', 'badge'].includes(i.type) || (gar && /^car_[dk]_/.test(i.id) && (ecu || i.id !== 'car_k_afanion'))) && i.price >= 3000 && i.price <= 25000 && !u.owned.includes(i.id));
     ensure(pool.length, 'Tu as déjà tout ce que le colis peut contenir. Bravo !');
-    const it = pool[Math.floor(Math.random() * pool.length)];
+    const fam = pool.filter((i) => (i.type === 'car') === auto), from = fam.length ? fam : pool, it = from[Math.floor(Math.random() * from.length)];
     credit(u, -7500, 'shop', 'Colis mystère');
     u.owned.push(it.id);
     if (it.price >= 20000) feed('shop', u, `a trouvé « ${it.name} » dans un colis mystère.`);
