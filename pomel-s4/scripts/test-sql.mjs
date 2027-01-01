@@ -997,8 +997,12 @@ ok((await db.query(`select cap from games where id = 'g2048'`)).rows[0].cap === 
   await as('EcA', 'game_start', { game: 'drivedrift' }, 'pas encore ouvert'); await as('EcA', 'ecurie_board', {}, 'pas encore ouvert'); await as('EcA', 'drive_mode_submit', { mode: 'drivedrift', score: 1 }, 'pas encore ouvert');
   await run(`update profiles set balance = 50000 where id = '${ids.EcA}'`); await as('EcA', 'shop_buy', { id: 'car_d_num' }, 'pas encore ouvert');
   await as('Adr', 'ecurie_board').then((r) => ok(Array.isArray(r.list), 'écuries : un admin regarde avant l’ouverture'));
-  await as('Adr', 'admin_feature', { id: 'drive_ecuries', mode: 'open' });
+  await as('EcA', 'shop_buy', { id: 'car_k_bsport' }, 'pas encore ouvert');
+  // le garage sort seul : il ouvre la déco et les pièces, mais aucun des deux autres modes
+  await as('Adr', 'admin_feature', { id: 'drive_garage', mode: 'open' });
+  await as('EcA', 'game_start', { game: 'drivedrift' }, 'pas encore ouvert'); await as('EcA', 'game_start', { game: 'drivepomelo' }, 'pas encore ouvert'); await as('EcA', 'ecurie_board', {}, 'pas encore ouvert');
   await as('EcA', 'shop_buy', { id: 'car_d_num' }).then((r) => ok(r.owned.includes('car_d_num'), 'déco : numéro acheté'));
+  await as('Adr', 'admin_feature', { id: 'drive_ecuries', mode: 'open' });
   for (const [s, p] of [[0, 0], [10, 1], [400, 1], [20000, 50], [40000, 100], [99999, 100]]) ok((await q1(`select _ecurie_pts('drivedrift', ${s}) p`)).p === p, `écurie : ${s} points de drift = ${p}`);
   await drift('EcA', 20000).then((r) => ok(r.reward > 0 && r.ecurie.pts === 50 && !r.ecurie.name && r.record === true, 'drift sans groupe : gains, pas d’écurie'));
   const gA = await as('EcA', 'group_create', { name: 'Ecurie Alpha' }), gB = await as('EcD', 'group_create', { name: 'Ecurie Beta' });
@@ -1036,8 +1040,8 @@ ok((await db.query(`select cap from games where id = 'g2048'`)).rows[0].cap === 
     const r = await go(4500, '85 seconds'); ok(r && r.ecurie && r.ecurie.pts === 50 && r.reward > 0, 'course : points d’écurie et Pomels');
     const bad = await go(9000, '12 seconds').catch((e) => ({ error: e.message })); ok(!bad?.ecurie, 'course : 9 000 points en 12 s refusés');
     await as('Adr', 'admin_score_reset', { user: ids.EcA, game: 'drivecourse' }); }
-  // la Course aux Pomelos et la carrosserie : leur propre nouveauté, fermée tant qu'un admin ne l'ouvre pas
-  await as('EcA', 'game_start', { game: 'drivepomelo' }, 'pas encore ouvert'); await as('EcA', 'drive_mode_submit', { mode: 'drivepomelo', score: 100 }, 'pas encore ouvert'); await as('EcA', 'shop_buy', { id: 'car_k_bsport' }, 'pas encore ouvert');
+  // la Course aux Pomelos : sa propre nouveauté, fermée tant qu'un admin ne l'ouvre pas
+  await as('EcA', 'game_start', { game: 'drivepomelo' }, 'pas encore ouvert'); await as('EcA', 'drive_mode_submit', { mode: 'drivepomelo', score: 100 }, 'pas encore ouvert');
   await as('Adr', 'admin_feature', { id: 'drive_pomelos', mode: 'open' });
   for (const [s, p] of [[0, 0], [80, 1], [4000, 50], [8000, 100], [10500, 100]]) ok((await q1(`select _ecurie_pts('drivepomelo', ${s}) p`)).p === p, `écurie : ${s} points de Course aux Pomelos = ${p}`);
   { const go = async (score, age) => { const g = await as('EcA', 'game_start', { game: 'drivepomelo' }); await run(`update game_sessions set started_at = now() - interval '${age}' where id = '${g.token}'`); return as('EcA', 'drive_mode_submit', { mode: 'drivepomelo', score, token: g.token }); };

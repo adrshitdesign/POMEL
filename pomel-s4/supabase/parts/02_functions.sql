@@ -588,7 +588,7 @@ begin
   if it.id is null or it.hidden then perform _err('Objet introuvable.'); end if;
   if it.until is not null and _day() > it.until then perform _err('Édition limitée terminée : cet objet n’est plus en vente.'); end if;
   if exists (select 1 from profiles where id = u and owned @> jsonb_build_array(p_id)) then perform _err('Tu possèdes déjà cet objet.'); end if;
-  if it.type = 'car' then perform _need(case when it.id like 'car\_k\_%' then 'drive_pomelos' when it.id like 'car\_d\_%' then 'drive_ecuries' else 'drive' end); end if;
+  if it.type = 'car' then perform _need(case when it.id like 'car\_k\_%' or it.id like 'car\_d\_%' then 'drive_garage' else 'drive' end); end if;
   if it.req is not null and not exists (select 1 from profiles where id = u and owned @> jsonb_build_array(it.req)) then
     perform _err('Il te faut d’abord « ' || coalesce((select name from catalog where id = it.req), it.req) || ' ».');
   end if;

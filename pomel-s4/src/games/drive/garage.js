@@ -113,15 +113,15 @@ const CSS = `
 .dg.narrow .dg-top { top: 8px; right: 8px; }
 `;
 
-export function mountGarage(host, { me, act, confirmBox, toast, best, engine, onClose, play, team = () => null, deco: decoOn = () => false, kit: kitOn = () => false }) {
-  const cars = () => (decoOn() ? CARS : SHOP_CARS); // la voiture de championne se montre avec la guerre des écuries
+export function mountGarage(host, { me, act, confirmBox, toast, best, engine, onClose, play, team = () => null, deco: decoOn = () => false, kit: kitOn = () => false, ecuries: ecOn = () => false }) {
+  const cars = () => (ecOn() ? CARS : SHOP_CARS); // la voiture de championne se montre avec la guerre des écuries
   if (!document.getElementById('dg-css')) { const s = document.createElement('style'); s.id = 'dg-css'; s.textContent = CSS; document.head.appendChild(s); }
   const frame = host.closest('[data-frame]') || host.parentElement;
   const sheet = document.createElement('div'); sheet.className = 'dg-sheet'; sheet.hidden = true;
   frame.after(sheet);
   host.className = 'dg hidden';
   let setup = loadSetup(ownedCars(me())), view = setup.car, myBest = 0, preview = null, open = false, narrow = false, tab = 'meca', tryD = null, look = null, keep = true; const sub = { deco: 'peinture', kit: 'caisse' }; // tryD : déco essayée, pas encore achetée
-  const shown = (i) => kitOn() || !i.id.startsWith('car_k_'); // les nouveautés de la Course aux Pomelos sortent avec elle
+  const shown = (i) => (kitOn() || !i.id.startsWith('car_k_')) && (ecOn() || !['car_k_afanion', 'car_k_s_champion'].includes(i.id)); // ce qui parle des écuries attend leur ouverture
   const paints = SHOP.filter((i) => i.type === 'car' && i.cat === 'paint' && shown(i));
   const item = (id) => SHOP.find((i) => i.id === id);
   // état d'achat d'un objet à prérequis : 'owned' | 'buy' | 'req' (objet d'avant manquant) | 'permis'
@@ -140,7 +140,7 @@ export function mountGarage(host, { me, act, confirmBox, toast, best, engine, on
       ${numHtml(owned)}
       ${sws('jantes', 'Jantes')}${sws('neon', 'Néon')}${sws('fumee', 'Fumée')}`;
   };
-  // ── Version complète (drive_pomelos) : Déco, Pièces et Effets, rangés par petites familles ──
+  // ── Version complète (drive_garage) : Déco, Pièces et Effets, rangés par petites familles ──
   const SUBS = { deco: [['peinture', 'Peinture', 'cote'], ['motif', 'Motif', null], ['collants', 'Autocollants', 'cote'], ['plaque', 'Numéro et plaque', 'av'], ['lum', 'Lumières', 'av']], kit: [['caisse', 'Carrosserie', null], ['roues', 'Roues', 'cote'], ['toit', 'Toit', 'haut'], ['int', 'Habitacle', 'in']] };
   const LOOK = { aileron: 'ar', arriere: 'ar', avant: 'av', bas: 'cote', hauteur: 'cote', neon: 'cote', vitres: 'cote', phares: 'av', antenne: 'ar', traces: 'haut', fumee: 'ar', trainee: 'ar', victoire: 'fete', klaxon: 'av' };
   const DEMO = ['fumee', 'traces', 'trainee', 'victoire', 'klaxon'], now = () => ({ ...setup.deco, ...tryD });

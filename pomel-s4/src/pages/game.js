@@ -16,7 +16,7 @@ import { GAMES, gameReward, WEEKLY_PRIZES, scoreText } from '../data/catalog.js'
 import { isPrelaunch, msToLaunch, gameClosed, isOpen } from '../lib/features.js';
 import { earnStatus, meterHtml } from '../lib/earn.js';
 import { CARS, ownedCars } from '../games/drive/cars.js';
-import { modesHtml, ecuriesShown, pomelosShown } from '../games/drive/modes.js';
+import { modesHtml, ecuriesShown, garageShown } from '../games/drive/modes.js';
 import { hold } from '../games/common.js';
 import { mountPicker, medalDot, medalOfScore } from '../games/drive/circuits.js';
 
@@ -182,7 +182,7 @@ export default {
     const tracePause = (on) => { if (!tr || !!tr.pausedAt === on) return; if (on) { tr.pauses++; tr.pausedAt = now(); } else { tr.pausedMs += now() - tr.pausedAt; tr.pausedAt = 0; } };
     let team = null; // mon écurie (couleurs portées par la voiture)
     const eng = E.create(canvas, {
-      team: () => team, kit: pomelosShown,
+      team: () => team, kit: garageShown,
       owned: () => ownedCars(store.me),
       restart: () => start(), // recommencer tout de suite (Pomel Drive : bouton, Entrée, manette)
       paused: (on) => tracePause(on), // pause demandée par le jeu (réglages du son de Pomel Drive)
@@ -349,7 +349,7 @@ export default {
     const garage = E.garage ? await E.garage($('[data-garage]'), {
       me: () => store.me, act, confirmBox, toast, engine: eng, play: start,
       best: async () => (await api.call('profile_get', { id: store.me.id }).catch(() => null))?.best?.drive || 0, // le permis se passe au chrono, même depuis le drift
-      team: () => team, deco: ecuriesShown, kit: pomelosShown,
+      team: () => team, deco: garageShown, kit: garageShown, ecuries: ecuriesShown,
       onClose: (toRace) => { if (!toRace) { overlay.classList.remove('hidden'); $('[data-garage-open]')?.focus({ preventScroll: true }); } },
     }) : null;
     $('[data-garage-open]')?.addEventListener('click', () => { overlay.classList.add('hidden'); garage?.open(); });

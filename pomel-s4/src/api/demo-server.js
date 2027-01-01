@@ -637,7 +637,7 @@ const H = {
     ensure(it && !it.hidden, 'Objet introuvable.');
     ensure(!shopExpired(it), 'Édition limitée terminée : cet objet n’est plus en vente.');
     ensure(!u.owned.includes(id), 'Tu possèdes déjà cet objet.');
-    if (it.type === 'car') need(id.startsWith('car_k_') ? 'drive_pomelos' : id.startsWith('car_d_') ? 'drive_ecuries' : 'drive');
+    if (it.type === 'car') need(/^car_[dk]_/.test(id) ? 'drive_garage' : 'drive');
     if (it.req) ensure(u.owned.includes(it.req), `Il te faut d’abord « ${SHOP_BY_ID[it.req]?.name || it.req} ».`);
     if (it.reqGame) ensure((u.scores[it.reqGame]?.best || 0) >= it.reqScore, `Permis requis : ${GAMES[it.reqGame].name} en ${scoreText(it.reqGame, it.reqScore)} ou mieux.`);
     const deal = shopDeals().includes(id);

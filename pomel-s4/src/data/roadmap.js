@@ -44,10 +44,12 @@ export const FEATURES = [
   // later : prêt mais sans date. Invisible pour les joueurs (même dans « La saison ») tant qu'un admin ne l'ouvre pas (Admin, Ouvertures).
   { id: 'tcg', later: true, hint: 'Cinq cartes, une déchiqueteuse.', name: 'TCG Pomel', icon: 'cards', day: 3650, goal: 999999999999, routes: ['tcg'],
     pitch: '138 cartes sur la vie de bureau à collectionner, des decks à monter et des duels de cinq minutes.' },
+  { id: 'drive_garage', later: true, hint: 'Ça sent la peinture fraîche.', name: 'Drive : le nouveau garage', icon: 'car', day: 3650, goal: 999999999999, routes: [], after: 'drive',
+    pitch: 'Peintures, pièces, objets de toit, autocollants, klaxons : décore ta voiture comme tu veux.' },
   { id: 'drive_ecuries', later: true, hint: 'Ça sent le pneu chaud.', name: 'Drive : la guerre des écuries', icon: 'car', day: 3650, goal: 999999999999, routes: ['pomel-drive-course', 'pomel-drive-drift', 'pomel-drive-poursuite', 'pomel-drive-ecuries'], after: 'drive',
-    pitch: 'Le mode Drift, des voitures à décorer, et ton groupe qui devient une écurie de course.' },
+    pitch: 'Le mode Drift, la course en direct, la poursuite, et ton groupe qui devient une écurie de course.' },
   { id: 'drive_pomelos', later: true, hint: 'Attention où tu roules.', name: 'Drive : la Course aux Pomelos', icon: 'car', day: 3650, goal: 999999999999, routes: ['pomel-drive-pomelos'], after: 'drive_ecuries',
-    pitch: 'Des cagettes, des peaux de pomelo et des pépins sur la piste. Et des ailerons au garage.' },
+    pitch: 'Des cagettes, des peaux de pomelo et des pépins sur la piste.' },
 ];
 // Tant qu'une nouveauté est fermée, on ne montre ni son nom ni sa description
 export const teaserName = (f) => `Nouveauté n°${FEATURES.findIndex((x) => x.id === f.id) + 1}`;

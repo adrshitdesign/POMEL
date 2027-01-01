@@ -965,8 +965,9 @@ insert into features (id, name, day, goal, ord, after) values
   ('pokepom_r3', 'PokePom : la Grande Ceinture', 27, 3000000, 12, 'pokepom'),
   ('legendaires', 'PokePom : les légendaires', 28, 3100000, 13, 'pokepom_r3'),
   ('tcg', 'TCG Pomel', 3650, 999999999999, 14, null),
-  ('drive_ecuries', 'Drive : la guerre des écuries', 3650, 999999999999, 15, 'drive'),
-  ('drive_pomelos', 'Drive : la Course aux Pomelos', 3650, 999999999999, 16, 'drive_ecuries');
+  ('drive_garage', 'Drive : le nouveau garage', 3650, 999999999999, 15, 'drive'),
+  ('drive_ecuries', 'Drive : la guerre des écuries', 3650, 999999999999, 16, 'drive'),
+  ('drive_pomelos', 'Drive : la Course aux Pomelos', 3650, 999999999999, 17, 'drive_ecuries');
 insert into meta (key, value) values ('collective_excluded', '["transfer","welcome","veteran","noel","marche","hotel","coffre"]'::jsonb) on conflict (key) do update set value = excluded.value;
 -- Jour J : fixé au premier passage du script (un admin peut le changer ensuite)
 insert into meta (key, value) values ('launch_at', to_jsonb(now())) on conflict (key) do nothing;
@@ -1567,7 +1568,7 @@ begin
   if it.id is null or it.hidden then perform _err('Objet introuvable.'); end if;
   if it.until is not null and _day() > it.until then perform _err('Édition limitée terminée : cet objet n’est plus en vente.'); end if;
   if exists (select 1 from profiles where id = u and owned @> jsonb_build_array(p_id)) then perform _err('Tu possèdes déjà cet objet.'); end if;
-  if it.type = 'car' then perform _need(case when it.id like 'car\_k\_%' then 'drive_pomelos' when it.id like 'car\_d\_%' then 'drive_ecuries' else 'drive' end); end if;
+  if it.type = 'car' then perform _need(case when it.id like 'car\_k\_%' or it.id like 'car\_d\_%' then 'drive_garage' else 'drive' end); end if;
   if it.req is not null and not exists (select 1 from profiles where id = u and owned @> jsonb_build_array(it.req)) then
     perform _err('Il te faut d’abord « ' || coalesce((select name from catalog where id = it.req), it.req) || ' ».');
   end if;

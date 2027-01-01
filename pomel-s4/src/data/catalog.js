@@ -237,7 +237,7 @@ export const SHOP = [
   { id: 'car_kit_1', type: 'car', cat: 'kit', name: 'Kit Rue', price: 2000 },
   { id: 'car_kit_2', type: 'car', cat: 'kit', name: 'Kit Sport', price: 6000, req: 'car_kit_1' },
   { id: 'car_kit_3', type: 'car', cat: 'kit', name: 'Kit Course', price: 15000, req: 'car_kit_2' },
-  // Déco des voitures (nouveauté « drive_ecuries ») : purement esthétique, valable sur toutes les voitures (dessins : games/drive/livery.js)
+  // Déco des voitures (nouveauté « drive_garage ») : purement esthétique, valable sur toutes les voitures (dessins : games/drive/livery.js)
   { id: 'car_d_num', type: 'car', cat: 'num', name: 'Numéro de course', price: 3000 },
   { id: 'car_d_bandes', type: 'car', cat: 'motif', value: 'bandes', name: 'Bandes rallye', price: 4000 },
   { id: 'car_d_virgule', type: 'car', cat: 'motif', value: 'virgule', name: 'Virgule latérale', price: 4000 },
@@ -256,7 +256,7 @@ export const SHOP = [
   { id: 'car_d_frose', type: 'car', cat: 'fumee', value: '#FF8FB0', name: 'Fumée rose', price: 10000 },
   { id: 'car_d_fzeste', type: 'car', cat: 'fumee', value: '#FFD966', name: 'Fumée zeste', price: 10000 },
   { id: 'car_d_fviolet', type: 'car', cat: 'fumee', value: '#B58CFF', name: 'Fumée violette', price: 10000 },
-  // Carrosserie (nouveauté « drive_pomelos ») : pièces dessinées dans games/drive/kit.js, sur toutes les voitures. Purement esthétique, la finition est gratuite.
+  // Carrosserie (nouveauté « drive_garage ») : pièces dans games/drive/kit.js et toit.js, sur toutes les voitures. Purement esthétique, la finition est gratuite.
   { id: 'car_k_bsport', type: 'car', cat: 'bas', value: 'sport', name: 'Bas de caisse Sport', price: 4000 },
   { id: 'car_k_bcourse', type: 'car', cat: 'bas', value: 'course', name: 'Bas de caisse Course', price: 9000 },
   { id: 'car_k_abecquet', type: 'car', cat: 'aileron', value: 'becquet', name: 'Becquet', price: 4000 },
@@ -269,7 +269,7 @@ export const SHOP = [
   { id: 'car_k_ttaxi', type: 'car', cat: 'toit', value: 'taxi', name: 'Lumineux Pomel', price: 6000 },
   { id: 'car_k_tarchives', type: 'car', cat: 'toit', value: 'archives', name: 'Cartons d’archives', price: 12000 },
   { id: 'car_k_tpomelo', type: 'car', cat: 'toit', value: 'pomelo', name: 'Demi-pomelo géant', price: 25000 },
-  // Grande personnalisation (drive_pomelos) : accessoires (extras.js), autocollants (stickers.js ; les « hidden » se gagnent), traînées et effets d'arrivée (bits.js)
+  // Grande personnalisation (drive_garage) : accessoires (extras.js), autocollants (stickers.js ; les « hidden » se gagnent), traînées et effets d'arrivée (bits.js)
   { id: 'car_k_bmarche', type: 'car', cat: 'bas', value: 'marchepied', name: 'Marchepieds', price: 6000 },
   { id: 'car_k_bbicolore', type: 'car', cat: 'bas', value: 'bicolore', name: 'Bas de caisse bicolore', price: 7000 },
   { id: 'car_k_acanard', type: 'car', cat: 'aileron', value: 'canard', name: 'Queue de canard', price: 6000 },
