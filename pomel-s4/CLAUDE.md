@@ -92,6 +92,7 @@ Pas de variables `vars.*` sur GitHub : l'URL et la clé sont écrites directemen
   - Une route fermée renvoie à l'accueil.
   - `#/saison` et la page `bientot.js` sont réservées aux admins.
   - À l'ouverture d'une nouveauté : toast, plus une annonce dans le fil.
+  - **Trailer** (`lib/trailer.js`, vidéos dans `public/trailers/`) : fenêtre montrée une seule fois par compte, quand la nouveauté est vraiment ouverte. Vu = `stats.vu_<id>` (`trailer_seen`), donc pas deux fois sur un autre appareil. Jamais pendant une partie.
 - **Calendrier sur 4 semaines** (`src/data/roadmap.js`, compté en jours depuis le lancement d'un vendredi, pour tomber en semaine). Chaque nouveauté peut aussi s'ouvrir plus tôt si l'objectif collectif de Pomels gagnés est atteint.
 
   | Nouveauté | Jour | Objectif collectif |

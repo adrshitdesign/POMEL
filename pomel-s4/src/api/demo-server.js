@@ -803,6 +803,7 @@ const H = {
     const u = ctx.me; ensure(u.chest_day !== dayKey(), 'Coffre déjà ouvert aujourd’hui.'); ensure(dayItems(u).every((i) => i.done), 'Termine d’abord ta journée.');
     u.chest_day = dayKey(); credit(u, 750, 'coffre', 'Coffre du jour'); return { reward: 750, balance: u.balance };
   },
+  trailer_seen: (ctx, { id }) => { ensure(['garage'].includes(id), 'Trailer inconnu.'); ctx.me.stats[`vu_${id}`] = 1; return { ok: true }; },
   starter_pick: (ctx, { id }) => {
     const u = ctx.me; ensure(['t_pausedej', 't_mug', 't_trafic'].includes(id), 'Choisis un des trois titres.'); ensure(!u.stats.starter, 'Tu as déjà choisi ton titre.');
     ensure(Date.now() - Date.parse(u.created_at) < 14 * DAY_MS, 'Réservé aux nouveaux comptes.'); ensure(!u.owned.includes(id), 'Tu as déjà ce titre : prends-en un autre.');

@@ -353,6 +353,7 @@ export default {
       onClose: (toRace) => { if (!toRace) { overlay.classList.remove('hidden'); $('[data-garage-open]')?.focus({ preventScroll: true }); } },
     }) : null;
     $('[data-garage-open]')?.addEventListener('click', () => { overlay.classList.add('hidden'); garage?.open(); });
+    try { if (garage && game === 'drive' && sessionStorage.getItem('pomel-garage')) { sessionStorage.removeItem('pomel-garage'); $('[data-garage-open]')?.click(); } } catch {} // arrivé depuis le trailer
     return () => { gone = true; playing(false); LAND.removeEventListener('change', onLand); setFs(false); document.removeEventListener('fullscreenchange', onFsChange); document.removeEventListener('webkitfullscreenchange', onFsChange); garage?.dispose(); window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); document.removeEventListener('visibilitychange', vis); eng.dispose(); };
   },
 };

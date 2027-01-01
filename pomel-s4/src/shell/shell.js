@@ -12,6 +12,7 @@ import { bellHtml, bellActions, refreshInbox, setupPwa } from '../lib/inbox.js';
 import { prefs, setPref, THEME_LABEL } from '../lib/prefs.js';
 import { sfx } from '../lib/sfx.js';
 import { countVisit } from '../lib/install.js';
+import { maybeTrailer } from '../lib/trailer.js';
 import '../lib/help.js';
 
 let current = { name: null, cleanup: null };
@@ -101,7 +102,7 @@ export function renderShell(root) {
   });
   bus.on('chat:seen', () => { notifs.chat = 0; updateBadges(); });
   let nt; bus.on('acted', () => { clearTimeout(nt); nt = setTimeout(pollNotifs, 400); });
-  window.addEventListener('hashchange', () => route());
+  window.addEventListener('hashchange', () => { route(); if (parseHash().name === 'accueil') maybeTrailer(); });
   const sub = root.querySelector('[data-subnav]');
   sub.addEventListener('scroll', subnavEdges, { passive: true });
   sub.addEventListener('wheel', (e) => { if (sub.scrollWidth > sub.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { sub.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
@@ -111,7 +112,7 @@ export function renderShell(root) {
   route();
   pollNotifs();
   setInterval(pollNotifs, 45000);
-  setupPwa(); countVisit();
+  setupPwa(); countVisit(); maybeTrailer();
   prefLabels();
   // petit clic sonore sur les boutons d'action (si les sons sont activés)
   root.addEventListener('pointerdown', (e) => { if (e.target.closest('.btn-primary, .pill')) sfx('click'); });

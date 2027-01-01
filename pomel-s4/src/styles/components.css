@@ -224,6 +224,14 @@
 .modal.wide { width: min(860px, 100%); }
 .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 
+/* ═══════════ Trailer d'une nouveauté (lib/trailer.js) ═══════════ */
+.modal.tr-modal { padding: 22px; gap: 14px; width: min(980px, 100%, calc((100dvh - 210px) * 16 / 9 + 44px)); }
+.modal.tr-modal:has(.tall) { padding: 16px; width: min(460px, 100%, calc((100dvh - 230px) * 9 / 16 + 32px)); min-width: min(300px, 100%); }
+.tr-pop { position: relative; display: grid; place-items: center; border-radius: var(--r-lg, 18px); overflow: hidden; background: #0D1712; }
+.tr-pop video { display: block; width: 100%; max-height: calc(100dvh - 210px); aspect-ratio: 16 / 9; } .tr-pop.tall video { aspect-ratio: 9 / 16; max-height: calc(100dvh - 230px); }
+.tr-play { position: absolute; bottom: 18px; left: 0; right: 0; width: max-content; margin: 0 auto; box-shadow: var(--shadow); } .tr-play[hidden] { display: none; }
+.tr-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; } .tr-foot p { flex: 1 1 200px; margin: 0; }
+
 /* ═══════════ Toasts ═══════════ */
 .toasts { position: fixed; z-index: 200; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 10px; align-items: flex-end; pointer-events: none; }
 .toast {

@@ -839,6 +839,7 @@ ok((await db.query(`select cap from games where id = 'g2048'`)).rows[0].cap === 
   ok(+(await q1(`select count(*) n from profiles p where won <> coalesce((select sum(_won(type, amount, label)) from tx where user_id = p.id), 0)`)).n === 0, 'gagnés : le compteur suit l’historique');
   const lb = await as('Nova', 'lb_general', { by: 'won' }); ok(lb.every((p, i) => !i || lb[i - 1].won >= p.won) && 'won' in lb[0], 'classement par Pomels gagnés');
   // titre offert
+  await as('Nova', 'trailer_seen', { id: 'autre' }, 'Trailer inconnu'); await as('Nova', 'trailer_seen', { id: 'garage' }); { const t = await as('Nova', 'me'), o = await as('Rival', 'me'); ok(t.stats.vu_garage === 1 && !o.stats.vu_garage && 'games' in t.stats, 'trailer : vu une fois, par compte'); }
   await as('Nova', 'starter_pick', { id: 't_mythe' }, 'trois titres');
   const v = await as('Nova', 'starter_pick', { id: 't_mug' }); ok(v?.owned.includes('t_mug') && v.equip.title === 't_mug' && v.stats.starter === 't_mug', 'titre offert et porté');
   await as('Nova', 'starter_pick', { id: 't_trafic' }, 'déjà choisi');

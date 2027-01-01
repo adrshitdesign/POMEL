@@ -1963,6 +1963,15 @@ begin
   return jsonb_build_object('reward', 750, 'balance', b);
 end $$;
 
+-- Trailer d'une nouveauté : montré une seule fois par compte (src/lib/trailer.js)
+create or replace function trailer_seen(p_id text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare u uuid := _uid();
+begin
+  if p_id is null or p_id not in ('garage') then perform _err('Trailer inconnu.'); end if;
+  update profiles set stats = coalesce(stats, '{}'::jsonb) || jsonb_build_object('vu_' || p_id, 1) where id = u;
+  return jsonb_build_object('ok', true);
+end $$;
+
 -- ── Titre offert aux nouveaux (une fois, compte de moins de 14 jours) ──
 create or replace function starter_pick(p_id text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); p profiles;
