@@ -118,7 +118,7 @@ export async function loadCar(loader, cfg, url) {
     groups[i].forEach((o) => spin.attach(o));
     wheels.push({ steer, spin, front: i < 2 });
   }
-  return { root, body, model, wheels, radius, paints, dims, num: cfg.num, defaultColors: paints.map((m) => m.color.clone()) };
+  return { root, body, model, wheels, radius, paints, dims, cfg, num: cfg.num, defaultColors: paints.map((m) => m.color.clone()) };
 }
 
 // Fantôme : copie translucide, sans ombres

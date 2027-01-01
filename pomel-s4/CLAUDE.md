@@ -310,6 +310,12 @@ Pas de variables `vars.*` sur GitHub : l'URL et la clé sont écrites directemen
   - En local : `__driveAuto = 'fuite'` ou `'glisse'` ou `'1'` (pilote automatique), `__driveStorm = 10` (orage à 10 s), `__chase` (état de la poursuite).
   - Ajouter un mode : chercher `drivechase` partout (ecuries, modes, engine, pictos, game, routes, catalog, roadmap, demo-server, SQL, tests).
   - **Déco** (`livery.js`, objets `car_d_*`, réglage `setup.deco`) : motif, numéro et couleurs d'écurie dessinés au canvas puis projetés sur la carrosserie (dessus et côtés) dans le shader des peintures, donc valable pour n'importe quel modèle. Jantes = rond intérieur de la roue. Un nouveau motif = une entrée dans `MOTIFS` + un objet du catalogue + son prix en SQL (`npm run sql`).
+- **La Course aux Pomelos** (`#/pomel-drive-pomelos`, jeu `drivepomelo`, nouveauté `drive_pomelos`, `later`, après `drive_ecuries`) : la course en direct (`api.pomelos` dans engine.js, même salon, même peloton) avec des cagettes à ramasser et des objets.
+  - `race/items.js` : toutes les règles (tirage selon la place, effets, barrage, points ; sans Three.js, testable avec node). Chacun décide pour sa voiture, le meneur pour les pilotes du jeu ; tout passe par de courts évènements (`take`, `put`, `hit`…) nettoyés par `cleanEvent`. `race/items3d.js` montre la piste, `race/items-hud.js` la case d'objet et les mails.
+  - Aucun objet n'accélère : ils ralentissent, font glisser, gênent ou protègent. Toutes les voitures ont la même fiche (Compacte d'origine, `EVEN` dans `setSheet`) : le garage n'y change que le style. Le jus baisse l'adhérence sur la fiche, jamais dans `physics.js`.
+  - Pas de chrono ni de médaille : place + 150 par adversaire touché (10 au plus) + collègues battus. Maximum d'écurie à 8 000 points. Niveau des pilotes du jeu : 4e argument de `makeGrid`.
+  - En local : `__itemForce = 'peau'` force mon tirage, `__items` = état des objets. Un onglet jamais affiché ne démarre pas sa course : le montrer une fois avant un test à deux.
+- **Carrosserie** (`kit.js`, objets `car_k_*`, même nouveauté) : bas de caisse, aileron, avant, arrière, toit. Pièces dessinées par le code à partir des mesures `kit` de chaque voiture (cars.js), finition gratuite (`setup.deco.fini`). Esthétique seulement. Nouvelle pièce = `KIT_IDS` + son dessin + un objet du catalogue + `npm run sql`.
 
 ## Économie (repères)
 

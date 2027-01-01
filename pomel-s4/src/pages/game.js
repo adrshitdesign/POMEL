@@ -16,7 +16,7 @@ import { GAMES, gameReward, WEEKLY_PRIZES, scoreText } from '../data/catalog.js'
 import { isPrelaunch, msToLaunch, gameClosed, isOpen } from '../lib/features.js';
 import { earnStatus, meterHtml } from '../lib/earn.js';
 import { CARS, ownedCars } from '../games/drive/cars.js';
-import { modesHtml, ecuriesShown } from '../games/drive/modes.js';
+import { modesHtml, ecuriesShown, pomelosShown } from '../games/drive/modes.js';
 import { hold } from '../games/common.js';
 import { mountPicker, medalDot, medalOfScore } from '../games/drive/circuits.js';
 
@@ -29,14 +29,15 @@ const ENGINES = {
   drive: () => import('../games/drive/engine.js'),
   drivedefi: () => import('../games/drive/engine.js'),
   drivecourse: () => import('../games/drive/engine.js'),
+  drivepomelo: () => import('../games/drive/engine.js'),
   drivechase: () => import('../games/drive/engine.js'),
   drivedrift: () => import('../games/drive/engine.js'),
 };
-const DRIVE = ['drive', 'drivedefi', 'drivedrift', 'drivechase', 'drivecourse']; // pages de Pomel Drive, reliées par des onglets (games/drive/modes.js)
+const DRIVE = ['drive', 'drivedefi', 'drivedrift', 'drivechase', 'drivecourse', 'drivepomelo']; // pages de Pomel Drive, reliées par des onglets (games/drive/modes.js)
 
 export default {
   async mount(el, { game, mode = null, arg = null }) {
-    const trial = () => GAMES[game].feature === 'drive_ecuries' && !isOpen('drive_ecuries'); // admin qui essaie avant l'ouverture : rien n'est compté
+    const trial = () => ['drive_ecuries', 'drive_pomelos'].includes(GAMES[game].feature) && !isOpen(GAMES[game].feature); // admin qui essaie avant l'ouverture : rien n'est compté
     const libre = mode === 'libre'; // Pomel Drive, entraînement : ni gains ni classement de la semaine
     const G = GAMES[game];
     const M = (await ENGINES[game]()).default, E0 = M.variant ? M.variant(game, mode, arg) : M;
@@ -186,7 +187,7 @@ export default {
       restart: () => start(), // recommencer tout de suite (Pomel Drive : bouton, Entrée, manette)
       paused: (on) => tracePause(on), // pause demandée par le jeu (réglages du son de Pomel Drive)
       room: (n, on, ready) => api.room(n, on, ready), pseudo: () => store.me?.pseudo, // course en direct : le salon, mon nom
-      invite: trial() ? null : (track) => act('chat_send', { channel: 'jeux', text: `Course en direct sur Pomel Drive (${track}) : le départ est dans 45 secondes. Qui vient ? Onglet « En direct ».` }, { refresh: false }).then(() => toast('Appel envoyé dans le salon Jeux.', { ico: 'chat' })).catch(() => null), // pas d'appel dans le chat tant que la nouveauté est cachée
+      invite: trial() ? null : (track) => act('chat_send', { channel: 'jeux', text: `${game === 'drivepomelo' ? 'Course aux Pomelos' : 'Course en direct'} sur Pomel Drive (${track}) : le départ est dans 45 secondes. Qui vient ? Onglet « ${game === 'drivepomelo' ? 'Pomelos' : 'En direct'} ».` }, { refresh: false }).then(() => toast('Appel envoyé dans le salon Jeux.', { ico: 'chat' })).catch(() => null), // pas d'appel dans le chat tant que la nouveauté est cachée
       call: (fn, args) => api.call(fn, args), meId: () => store.me?.id, // Pomel Drive : fantôme du n°1
       toggleFs: () => { autoFs = false; setFs(!stage.classList.contains('fs')); }, // bouton plein écran dans l'image du jeu
       score: (n) => { if (tr && !G.timeBase && tr.pts.length < 400) tr.pts.push(Math.round((now() - tr.t0) / 100) / 10); $('[data-score]').textContent = G.timeBase ? fmt(n) : nf(n); chase(n); $('[data-earn]').textContent = '+' + nf(Math.floor(gameReward(game, n) / (msToLaunch() > 0 ? 2 : 1))); }, // avant l'ouverture : gains / 2 (comme le serveur)
@@ -348,7 +349,7 @@ export default {
     const garage = E.garage ? await E.garage($('[data-garage]'), {
       me: () => store.me, act, confirmBox, toast, engine: eng, play: start,
       best: async () => (await api.call('profile_get', { id: store.me.id }).catch(() => null))?.best?.drive || 0, // le permis se passe au chrono, même depuis le drift
-      team: () => team, deco: ecuriesShown,
+      team: () => team, deco: ecuriesShown, kit: pomelosShown,
       onClose: (toRace) => { if (!toRace) { overlay.classList.remove('hidden'); $('[data-garage-open]')?.focus({ preventScroll: true }); } },
     }) : null;
     $('[data-garage-open]')?.addEventListener('click', () => { overlay.classList.add('hidden'); garage?.open(); });

@@ -36,6 +36,7 @@ export function createField(track, list, { rnd = Math.random } = {}) {
     const f = a.f * (1 + (humans.length ? clamp(((lead - a.s) * ds) / 1400, -0.05, 0.05) : 0)), slow = a.stun > 0 ? 0.5 : 1;
     let v = a.fin ? Math.min(F.vc[i] * 0.55, 24) : F.vc[i] * f * slow * (R.wet ? 0.965 : 1), off = clamp(F.line[i] + a.bias + Math.sin(R.t * 0.5 + a.wob) * 0.5, -5, 5);
     if (R.t < 2.5 + a.go) off = gridSlot(a.slot, ds).off; // départ : chacun dans sa file
+    if (R.aim) [off, v] = R.aim(a, off, v); // Course aux Pomelos : cagettes, pièges, barrage (items.js)
     for (const c of cars) {
       if (c === a || c.gone) continue;
       const gap = (c.s - a.s) * ds, d = a.off - c.off;

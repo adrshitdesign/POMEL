@@ -8,8 +8,8 @@ import { modal, toast } from '../lib/ui.js';
 import { avatarHtml, groupEmblem } from '../lib/people.js';
 import { helpBtn } from '../lib/help.js';
 import { isOpen } from '../lib/features.js';
-import { modesHtml } from '../games/drive/modes.js';
-import { ECURIE_MODES, PRIZE, KEEP, ACCENTS, TEAM_STYLES, teamColors } from '../games/drive/ecuries.js';
+import { modesHtml, modeShown } from '../games/drive/modes.js';
+import { ECURIE_MODES as ALL_MODES, PRIZE, KEEP, ACCENTS, TEAM_STYLES, teamColors } from '../games/drive/ecuries.js';
 
 const BASES = ['#1C2340', '#7A1F33', '#12402E', '#2A1B52', '#F4EFE6', '#101317', '#B8442C', '#1F5C8A'];
 const ord = (n) => (n === 1 ? '1re' : `${n}e`);
@@ -24,6 +24,7 @@ export function carSvg(c, cls = '') {
 
 export default {
   async mount(el) {
+    const ECURIE_MODES = ALL_MODES.filter((m) => modeShown(m.route));
     let B = null, vit = null; // vit : la vitrine 3D affichée
     const show3d = () => {
       vit?.then((v) => v?.dispose()); const cv = el.querySelector('[data-vit]'), c = B.champion; if (!cv) return;

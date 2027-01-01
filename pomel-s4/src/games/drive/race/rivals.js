@@ -4,6 +4,7 @@ import { CARS } from '../cars.js';
 import { loadCar } from '../car.js';
 import { mergeCar } from '../light.js';
 import { createLivery } from '../livery.js';
+import { twirl } from './items.js';
 
 export function nameTag(name, color, big = false) {
   const c = document.createElement('canvas'), g = c.getContext('2d'), font = '700 40px system-ui, sans-serif'; g.font = font;
@@ -38,7 +39,7 @@ export async function createRivals({ scene, loader, base, sit, night, list }) {
     update(dt, cars, cam) {
       for (const [u, r] of by) {
         const c = cars.find((q) => (q.u || q.id) === u); r.g.visible = !!c && !c.gone; if (!r.g.visible) continue;
-        sit(r.g, c.idx, c.x, c.z, c.head); const d = Math.hypot(c.x - cam.x, c.z - cam.z);
+        sit(r.g, c.idx, c.x, c.z, c.head + twirl(c.tw)); const d = Math.hypot(c.x - cam.x, c.z - cam.z);
         if (r.x != null) { const m = (c.x - r.x) * Math.sin(c.head) + (c.z - r.z) * Math.cos(c.head); if (Math.abs(m) < 5) r.roll += m / r.radius; } r.x = c.x; r.z = c.z;
         for (const w of r.wheels) w.spin.rotation.x = r.roll;
         r.tag.visible = d > 5 && d < 90; r.tag.material.opacity = Math.min(1, (d - 5) / 4, (90 - d) / 25);

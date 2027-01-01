@@ -493,6 +493,18 @@ insert into catalog (id, type, name, price, hidden, bp, req, req_game, req_score
   ('car_d_frose', 'car', 'Fumée rose', 10000, false, null, null, null, null, null),
   ('car_d_fzeste', 'car', 'Fumée zeste', 10000, false, null, null, null, null, null),
   ('car_d_fviolet', 'car', 'Fumée violette', 10000, false, null, null, null, null, null),
+  ('car_k_bsport', 'car', 'Bas de caisse Sport', 4000, false, null, null, null, null, null),
+  ('car_k_bcourse', 'car', 'Bas de caisse Course', 9000, false, null, null, null, null, null),
+  ('car_k_abecquet', 'car', 'Becquet', 4000, false, null, null, null, null, null),
+  ('car_k_agt', 'car', 'Aileron GT', 10000, false, null, null, null, null, null),
+  ('car_k_adouble', 'car', 'Double aileron', 18000, false, null, null, null, null, null),
+  ('car_k_vlame', 'car', 'Lame avant', 4000, false, null, null, null, null, null),
+  ('car_k_vcourse', 'car', 'Lame de course', 9000, false, null, null, null, null, null),
+  ('car_k_rdiff', 'car', 'Diffuseur', 5000, false, null, null, null, null, null),
+  ('car_k_rquad', 'car', 'Quadruple échappement', 12000, false, null, null, null, null, null),
+  ('car_k_ttaxi', 'car', 'Lumineux Pomel', 6000, false, null, null, null, null, null),
+  ('car_k_tarchives', 'car', 'Cartons d’archives', 12000, false, null, null, null, null, null),
+  ('car_k_tpomelo', 'car', 'Demi-pomelo géant', 25000, false, null, null, null, null, null),
   ('t_corresp', 'title', 'Correspondance ratée', 3000, false, null, null, null, null, null),
   ('t_sens', 'title', 'Assis dans le sens de la marche', 4000, false, null, null, null, null, null),
   ('t_cafe3', 'title', 'Café n°3 de la journée', 7000, false, null, null, null, null, null),
@@ -561,6 +573,7 @@ insert into games (id, name, unit, per_point, cap, time_base, max_score, feature
   ('drive', 'Pomel Drive', 'chrono', 0.036, 6500, 12000, 9000, 'drive'),
   ('drivedefi', 'Drive · défi du jour', 'chrono', 0.024, 2600, 12000, 9000, 'drive'),
   ('drivecourse', 'Drive · course en direct', 'points', 0.03, 4000, null, 12000, 'drive_ecuries'),
+  ('drivepomelo', 'Drive · Course aux Pomelos', 'points', 0.03, 4000, null, 12000, 'drive_pomelos'),
   ('drivechase', 'Drive · poursuite', 'points', 0.02, 4000, null, 40000, 'drive_ecuries'),
   ('drivedrift', 'Drive · drift', 'points', 0.008, 4000, null, 250000, 'drive_ecuries');
 insert into drive_tracks (id, name) values
@@ -822,7 +835,8 @@ insert into features (id, name, day, goal, ord, after) values
   ('pokepom_r3', 'PokePom : la Grande Ceinture', 27, 3000000, 12, 'pokepom'),
   ('legendaires', 'PokePom : les légendaires', 28, 3100000, 13, 'pokepom_r3'),
   ('tcg', 'TCG Pomel', 3650, 999999999999, 14, null),
-  ('drive_ecuries', 'Drive : la guerre des écuries', 3650, 999999999999, 15, 'drive');
+  ('drive_ecuries', 'Drive : la guerre des écuries', 3650, 999999999999, 15, 'drive'),
+  ('drive_pomelos', 'Drive : la Course aux Pomelos', 3650, 999999999999, 16, 'drive_ecuries');
 insert into meta (key, value) values ('collective_excluded', '["transfer","welcome","veteran","noel","marche","hotel","coffre"]'::jsonb) on conflict (key) do update set value = excluded.value;
 -- Jour J : fixé au premier passage du script (un admin peut le changer ensuite)
 insert into meta (key, value) values ('launch_at', to_jsonb(now())) on conflict (key) do nothing;
@@ -1423,7 +1437,7 @@ begin
   if it.id is null or it.hidden then perform _err('Objet introuvable.'); end if;
   if it.until is not null and _day() > it.until then perform _err('Édition limitée terminée : cet objet n’est plus en vente.'); end if;
   if exists (select 1 from profiles where id = u and owned @> jsonb_build_array(p_id)) then perform _err('Tu possèdes déjà cet objet.'); end if;
-  if it.type = 'car' then perform _need(case when it.id like 'car\_d\_%' then 'drive_ecuries' else 'drive' end); end if;
+  if it.type = 'car' then perform _need(case when it.id like 'car\_k\_%' then 'drive_pomelos' when it.id like 'car\_d\_%' then 'drive_ecuries' else 'drive' end); end if;
   if it.req is not null and not exists (select 1 from profiles where id = u and owned @> jsonb_build_array(it.req)) then
     perform _err('Il te faut d’abord « ' || coalesce((select name from catalog where id = it.req), it.req) || ' ».');
   end if;
@@ -1531,7 +1545,7 @@ end $$;
 -- Rythme maximum crédible par jeu (points par seconde), avec une petite marge au démarrage
 -- (Drive : score = base − chrono ; un tour prend au moins 30 s, d'où 9 000 au plus en 30 s)
 create or replace function _score_rate(p_game text) returns numeric language sql immutable as $$
-  select case p_game when 'snake' then 2.5 when 'rer' then 5 when 'flappy' then 1.2 when 'tetris' then 1.2 when 'g2048' then 260 when 'drive' then 300 when 'drivedefi' then 300 when 'drivedrift' then 2000 when 'drivechase' then 250 when 'drivecourse' then 300 else 5 end
+  select case p_game when 'snake' then 2.5 when 'rer' then 5 when 'flappy' then 1.2 when 'tetris' then 1.2 when 'g2048' then 260 when 'drive' then 300 when 'drivedefi' then 300 when 'drivedrift' then 2000 when 'drivechase' then 250 when 'drivecourse' then 300 when 'drivepomelo' then 300 else 5 end
 $$;
 -- Score lisible : chrono « 2:58,40 » pour les contre-la-montre, « 1 234 fruits » sinon
 create or replace function _score_txt(p_game text, p_score bigint) returns text language plpgsql stable as $$
@@ -1560,7 +1574,7 @@ begin
 end $$;
 -- Au-delà de ce score, la partie est gelée : rien n'est payé ni classé tant qu'un admin n'a pas validé
 create or replace function _suspect_limit(p_game text) returns bigint language sql immutable as $$
-  select case p_game when 'snake' then 150 when 'rer' then 1500 when 'drivedrift' then 130000 when 'drivechase' then 30000 when 'drivecourse' then 13000 else (_score_rate(p_game) * 1200 + 400)::bigint end
+  select case p_game when 'snake' then 150 when 'rer' then 1500 when 'drivedrift' then 130000 when 'drivechase' then 30000 when 'drivecourse' then 13000 when 'drivepomelo' then 13000 else (_score_rate(p_game) * 1200 + 400)::bigint end
 $$;
 create or replace function _session_check(u uuid, p_game text, p_token uuid, p_score bigint, p_min int default 0) returns text language plpgsql security definer set search_path = public as $$
 declare gs game_sessions; secs int;
@@ -1622,7 +1636,7 @@ begin
   if (select count(*) from duels where from_id = u and status = 'open') >= 3 then perform _err('Trois défis en cours au maximum.'); end if;
   if p_stake > 0 then perform _credit(u, -p_stake, 'duel', 'Défi lancé — mise'); end if;
   insert into duels (from_id, to_id, game, target, stake) values (u, p_to, p_game, best, p_stake) returning * into d;
-  perform _notify(p_to, 'defi', (select pseudo from profiles where id = u) || ' te défie : bats ' || _score_txt(p_game, best) || ' à ' || (select name from games where id = p_game) || ' d’ici demain.', '#/' || case p_game when 'g2048' then 'jeu-2048' when 'rer' then 'rer-runner' when 'snake' then 'serpent' when 'drive' then 'pomel-drive' when 'drivedefi' then 'pomel-drive-defi' when 'drivedrift' then 'pomel-drive-drift' when 'drivechase' then 'pomel-drive-poursuite' when 'drivecourse' then 'pomel-drive-course' else p_game end);
+  perform _notify(p_to, 'defi', (select pseudo from profiles where id = u) || ' te défie : bats ' || _score_txt(p_game, best) || ' à ' || (select name from games where id = p_game) || ' d’ici demain.', '#/' || case p_game when 'g2048' then 'jeu-2048' when 'rer' then 'rer-runner' when 'snake' then 'serpent' when 'drive' then 'pomel-drive' when 'drivedefi' then 'pomel-drive-defi' when 'drivedrift' then 'pomel-drive-drift' when 'drivechase' then 'pomel-drive-poursuite' when 'drivecourse' then 'pomel-drive-course' when 'drivepomelo' then 'pomel-drive-pomelos' else p_game end);
   return jsonb_build_object('id', d.id, 'target', best);
 end $$;
 create or replace function _duel_check(u uuid, p_game text, p_score bigint) returns void language plpgsql security definer set search_path = public as $$
@@ -1663,7 +1677,7 @@ begin
     perform _flag(u, p_game, p_score, null, 'au-delà du maximum');
     return jsonb_build_object('error', 'Score refusé : impossible sur ce circuit. L’équipe est prévenue.', 'cheat', true);
   end if;
-  bad := _session_check(u, p_game, p_token, p_score, case when g.time_base is not null then 30 when p_game in ('drivedrift', 'drivecourse') then 35 else 0 end); -- Drive : un tour, 30 s au moins
+  bad := _session_check(u, p_game, p_token, p_score, case when g.time_base is not null then 30 when p_game in ('drivedrift', 'drivecourse', 'drivepomelo') then 35 else 0 end); -- Drive : un tour, 30 s au moins
   if bad is not null then return jsonb_build_object('error', bad || ' L’équipe est prévenue.', 'cheat', true); end if;
   -- Serpent : le serveur rejoue la partie (graine + virages) et compte lui-même les fruits.
   -- Un score envoyé sans avoir joué (console, appli externe) ne correspond à aucune partie possible.
@@ -1695,7 +1709,7 @@ begin
   return _score_apply(u, p_game, p_score);
 end $$;
 create or replace function _game_route(g text) returns text language sql immutable as $$
-  select case g when 'snake' then 'serpent' when 'rer' then 'rer-runner' when 'g2048' then 'jeu-2048' when 'drive' then 'pomel-drive' when 'drivedefi' then 'pomel-drive-defi' when 'drivedrift' then 'pomel-drive-drift' when 'drivechase' then 'pomel-drive-poursuite' when 'drivecourse' then 'pomel-drive-course' else g end
+  select case g when 'snake' then 'serpent' when 'rer' then 'rer-runner' when 'g2048' then 'jeu-2048' when 'drive' then 'pomel-drive' when 'drivedefi' then 'pomel-drive-defi' when 'drivedrift' then 'pomel-drive-drift' when 'drivechase' then 'pomel-drive-poursuite' when 'drivecourse' then 'pomel-drive-course' when 'drivepomelo' then 'pomel-drive-pomelos' else g end
 $$;
 -- « On t'a dépassé » : prévient ceux du top 5 de la semaine qui viennent de perdre une place. Une fois par jeu et par jour au plus.
 create or replace function _passed(u uuid, p_game text, p_old bigint, p_new bigint) returns void language plpgsql as $$
@@ -3824,7 +3838,7 @@ update profiles p set won = coalesce((select sum(_won(t.type, t.amount, t.label)
 -- et les 3 meilleurs pilotes de l'écurie (un groupe de 5 ne gagne pas juste parce qu'il est plus nombreux).
 -- Mêmes règles que src/games/drive/ecuries.js. Un résultat reste à l'écurie pour laquelle il a été couru.
 create or replace function _ecurie_pts(p_mode text, p_score bigint) returns int language sql immutable as $$
-  select case when coalesce(p_score, 0) <= 0 then 0 else greatest(1, least(100, round(p_score / case p_mode when 'drivedrift' then 400.0 when 'drivechase' then 150.0 when 'drivecourse' then 90.0 else 1e9 end)))::int end
+  select case when coalesce(p_score, 0) <= 0 then 0 else greatest(1, least(100, round(p_score / case p_mode when 'drivedrift' then 400.0 when 'drivechase' then 150.0 when 'drivecourse' then 90.0 when 'drivepomelo' then 80.0 else 1e9 end)))::int end
 $$;
 create or replace function _ecurie_table(p_week text) returns table (group_id uuid, mode text, user_id uuid, pts int, n int, counted boolean) language sql stable as $$
   select x.group_id, x.mode, x.user_id, x.pts, x.n, row_number() over (partition by x.group_id, x.mode order by x.pts desc, x.at, x.user_id) <= 3
@@ -3841,8 +3855,8 @@ $$;
 create or replace function drive_mode_submit(p_mode text, p_score bigint, p_token uuid default null, p_trace jsonb default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare u uuid := _uid(); r jsonb; gid uuid; v int; before int; after int; rk int;
 begin
-  if coalesce(p_mode, '') not in ('drivedrift', 'drivechase', 'drivecourse') then perform _err('Mode inconnu.'); end if;
-  perform _need('drive_ecuries');
+  if coalesce(p_mode, '') not in ('drivedrift', 'drivechase', 'drivecourse', 'drivepomelo') then perform _err('Mode inconnu.'); end if;
+  perform _need(case when p_mode = 'drivepomelo' then 'drive_pomelos' else 'drive_ecuries' end);
   r := score_submit(p_mode, p_score, p_token, p_trace);
   if r ? 'error' then return r; end if;
   select group_id into gid from profiles where id = u;

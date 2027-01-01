@@ -12,9 +12,10 @@ export const BOTS = [
 ];
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 // Grille de départ, décidée par le meneur : les joueurs partent derrière, les pilotes du jeu tournent autour du niveau des joueurs
-export function makeGrid(humans, size, medals) {
+// even : Course aux Pomelos, toutes les voitures se valent, les records personnels ne comptent pas
+export function makeGrid(humans, size, medals, even = 0) {
   const M = Object.fromEntries(medals), recs = humans.map((h) => h.look.b).filter(Boolean).sort((a, b) => a - b);
-  const ref = Math.max(M.or * 0.97, Math.min(M.bronze * 1.08, recs.length ? recs[recs.length >> 1] : M.argent * 1.03)), n = size - humans.length;
+  const ref = even ? M.argent * even : Math.max(M.or * 0.97, Math.min(M.bronze * 1.08, recs.length ? recs[recs.length >> 1] : M.argent * 1.03)), n = size - humans.length;
   const bots = shuffle(BOTS.map((_, i) => i)).slice(0, n), slots = shuffle(bots.map((_, i) => i));
   return [
     ...bots.map((i, k) => ({ u: `bot${i}`, slot: slots[k], time: Math.round(ref * (n > 1 ? 0.97 + 0.11 * (k / (n - 1)) : 1.01) * 100) / 100 })),

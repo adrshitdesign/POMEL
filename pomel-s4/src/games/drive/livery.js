@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { icon } from '../../lib/icons.js';
 import { ACCENTS, teamColors } from './ecuries.js';
+import { createKit } from './kit.js';
 import { BADGES, GROUP_SHOP_BY_ID } from '../../data/catalog.js';
 
 const TW = 512, TH = 1024, SW = 1024, SH = 512; // dessus (avant en haut) ; côtés (moitié haute : côté gauche de la voiture, avant à gauche)
@@ -67,7 +68,7 @@ function emblemOf(team) {
 // Voiture chargée (car.js) → déco réglable. set({ motif, c2, num, team, jantes, neon })
 export function createLivery(car) {
   const dim = car.dims, mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return { c, g: c.getContext('2d'), t }; };
-  let top = null, side = null, neon = null, sig = '', tok = 0;
+  const kit = createKit(car, car.cfg); let top = null, side = null, neon = null, sig = '', tok = 0;
   const U = { lvTop: { value: null }, lvSide: { value: null }, lvDim: { value: new THREE.Vector3(dim.x, dim.y, dim.z) }, lvOn: { value: 0 } };
   const R = { rimCol: { value: new THREE.Color() }, rimOn: { value: 0 } };
   const m4 = new THREE.Matrix4(), v = new THREE.Vector3();
@@ -137,6 +138,7 @@ export function createLivery(car) {
     get motif() { return sig; },
     async set(o = {}, power = 1) {
       const { motif = null, c2 = ACCENTS[0], num = null, team = null, jantes = null, neon: nc = null, service = false } = o;
+      kit.set(o.kit, { body: team ? teamColors(team).c1 : `#${car.paints[0]?.color.getHexString() || 'd9dbe0'}`, accent: team ? teamColors(team).c2 : c2 });
       const s = JSON.stringify([motif, c2, num, team && [team.name, team.livery, team.equip?.badge], jantes, nc, power, service]); if (s === sig) return; sig = s;
       const on = !!(motif || team || num != null || service);
       if (nc) { neon ||= glow(); neon.visible = true; neon.material.color.set(nc).multiplyScalar(1.6 * power); } else if (neon) neon.visible = false;

@@ -2,7 +2,8 @@
 // Mêmes règles en SQL : _ecurie_pts, _ecurie_table, _ecurie_rank.
 export const ECURIE_MODES = [{ id: 'drivedrift', name: 'Drift', route: 'pomel-drive-drift', full: 40000, unit: 'points' },
   { id: 'drivechase', name: 'Poursuite', route: 'pomel-drive-poursuite', full: 15000, unit: 'points' },
-  { id: 'drivecourse', name: 'Course en direct', route: 'pomel-drive-course', full: 9000, unit: 'points' }];
+  { id: 'drivecourse', name: 'Course en direct', route: 'pomel-drive-course', full: 9000, unit: 'points' },
+  { id: 'drivepomelo', name: 'Course aux Pomelos', route: 'pomel-drive-pomelos', full: 8000, unit: 'points' }]; // montrée une fois la nouveauté « drive_pomelos » ouverte
 export const PRIZE = 10000, KEEP = 3; // prime en cagnotte ; résultats par pilote et pilotes par écurie qui comptent
 export const ecuriePts = (mode, score) => { const m = ECURIE_MODES.find((x) => x.id === mode); return !m || !(score > 0) ? 0 : Math.max(1, Math.min(100, Math.round((score * 100) / m.full))); };
 // runs : { group_id, user_id, mode, pts, at } d'une semaine → une ligne par pilote et par mode, avec « compte pour l'écurie »

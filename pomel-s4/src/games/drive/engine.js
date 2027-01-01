@@ -18,6 +18,10 @@ import { createLivery } from './livery.js';
 import { ecuriePts, teamColors } from './ecuries.js';
 import { createField, gridSlot, racePoints, SIZE } from './race/field.js';
 import { createSalon, cleanLook } from './race/salon.js';
+import { createItems, itemPoints, twirl, ITEMS } from './race/items.js';
+import { createItems3d } from './race/items3d.js';
+import { createItemHud } from './race/items-hud.js';
+import { KIT_SLOTS } from './kit.js';
 import { makeGrid, BOTS } from './race/pilots.js';
 import { createRivals, colorOf } from './race/rivals.js';
 import { createPodium } from './race/podium.js';
@@ -75,7 +79,7 @@ const ENGINE = {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(60, W / H, 0.1, 6000);
-    const D = api.defi ? defiOfDay() : null, DR = !!api.drift, CH = !!api.chase, RC = !!api.course, EC = DR || CH || RC; // DR : Drift ; CH : Poursuite ; RC : Course en direct ; EC : guerre des écuries (des points, pas de chrono)
+    const D = api.defi ? defiOfDay() : null, DR = !!api.drift, CH = !!api.chase, PO = !!api.pomelos, RC = !!api.course || PO, EC = DR || CH || RC; // PO : Course aux Pomelos (une course en direct avec des objets, voitures toutes égales) ; DR : Drift ; CH : Poursuite ; RC : Course en direct ; EC : guerre des écuries (des points, pas de chrono)
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const TRK = D ? D.track : api.libre || trackOfWeek(), amb = { ...AMBIANCES[TRK.amb], ...TRK.light };
     GHOST_KEY = D ? `pomel-drive-defi-${D.key}-v4` : ghostKey(TRK.id);
@@ -339,6 +343,7 @@ const ENGINE = {
       const s0 = P[0], n0 = NR[0]; g.strokeStyle = '#F5CF4A'; g.lineWidth = 7; g.beginPath(); g.moveTo(s0.x - n0.x * 12, s0.z - n0.z * 12); g.lineTo(s0.x + n0.x * 12, s0.z + n0.z * 12); g.stroke();
       if (CH) { for (const a of CHS.cars) { g.fillStyle = '#ff8a3c'; g.beginPath(); g.arc(a.x, a.z, 9, 0, 7); g.fill(); } for (const b of CHS.blocks) { const p = P[b.idx], n = NR[b.idx]; g.strokeStyle = '#ff5a6a'; g.lineWidth = 8; g.beginPath(); for (const c of b.parked) { g.moveTo(p.x + n.x * (c.off - 2.4), p.z + n.z * (c.off - 2.4)); g.lineTo(p.x + n.x * (c.off + 2.4), p.z + n.z * (c.off + 2.4)); } g.stroke(); } }
       if (RC && FLD) for (const a of FLD.cars) if (a !== FLD.me && !a.gone) { g.fillStyle = colorOf(a.look); g.strokeStyle = '#16191a'; g.lineWidth = 3; g.beginPath(); g.arc(a.x, a.z, 10, 0, 7); g.fill(); g.stroke(); }
+      if (PO && ITM) { for (const c of ITM.crates) if (c.back <= ITM.t) { g.fillStyle = '#F5CF4A'; g.fillRect(c.x - 5, c.z - 5, 10, 10); } for (const q of ITM.things.values()) { g.fillStyle = q.k === 'pepin' ? '#FFF3D2' : '#FF7A5C'; g.beginPath(); g.arc(q.x, q.z, 6, 0, 7); g.fill(); } for (const b of ITM.blocks) { const p = P[b.idx]; g.fillStyle = '#ff5a6a'; g.beginPath(); g.arc(p.x, p.z, 13, 0, 7); g.fill(); } }
       if (ghostMesh?.visible) { g.fillStyle = 'rgba(159,224,255,.95)'; g.beginPath(); g.arc(ghostMesh.position.x, ghostMesh.position.z, 9, 0, 7); g.fill(); }
       g.restore();
       g.fillStyle = '#FF7C86'; g.strokeStyle = '#16191a'; g.lineWidth = 3; g.beginPath(); g.moveTo(c, c + 26 - 14); g.lineTo(c + 9, c + 26 + 10); g.lineTo(c, c + 26 + 5); g.lineTo(c - 9, c + 26 + 10); g.closePath(); g.stroke(); g.fill();
@@ -421,10 +426,12 @@ const ENGINE = {
     // déco choisie au garage : objets achetés seulement (ou celle qu'on essaie au garage), couleurs de l'écurie si on en a une
     function decoOf(setup, owned) {
       const d = garage?.deco || setup.deco || {}, free = !!garage?.deco, val = (slot) => { const i = d[slot] && SHOP.find((x) => x.id === d[slot] && x.cat === slot); return i && (free || owned.includes(i.id)) ? i.value : null; };
-      return { motif: val('motif'), c2: d.c2, num: d.num != null && (free || owned.includes('car_d_num')) ? d.num : null, jantes: val('jantes'), neon: val('neon'), fumee: val('fumee'), team: d.team ? api.team?.() || null : null };
+      return { motif: val('motif'), c2: d.c2, kit: { ...Object.fromEntries(KIT_SLOTS.map((s) => [s, val(s)])), fini: d.fini }, num: d.num != null && (free || owned.includes('car_d_num')) ? d.num : null, jantes: val('jantes'), neon: val('neon'), fumee: val('fumee'), team: d.team ? api.team?.() || null : null };
     }
     // fiche de conduite : l'orage enlève un peu d'adhérence
-    const setSheet = () => { const c = carStatsCur || CARS[0], g = c.grip * (1 - (storm && !D ? (wetStep || 0) * 0.05 : 0)); VP = (DR ? driftSheet : vehicle)({ ...c, grip: g }); };
+    // Course aux Pomelos : la même fiche pour tout le monde (la compacte d'origine), quels que soient la voiture et ses réglages ; une flaque de jus enlève de l'adhérence
+    const EVEN = CARS.find((c) => c.id === 'compacte');
+    const setSheet = () => { const c = PO ? { ...EVEN, grip: EVEN.grip * (TRK.grip || 1) * (st.slick > 0 ? 0.42 : 1) } : carStatsCur || CARS[0], g = c.grip * (1 - (storm && !D ? (wetStep || 0) * 0.05 : 0)); VP = (DR ? driftSheet : vehicle)({ ...c, grip: g }); };
     async function setupCar(force = true) {
       const setup = D ? { car: SHOP_CARS[D.car % SHOP_CARS.length].id, tune: ZERO, paint: {} } : loadSetup(api.owned?.() || []);
       const cfg = CARS.find((c) => c.id === (garage ? garage.car : setup.car)) || CARS[0];
@@ -469,7 +476,7 @@ const ENGINE = {
     for (const t of ['pointerup', 'pointercancel']) canvas.addEventListener(t, () => (drag.on = false));
     // la voiture se décale à gauche quand le panneau du garage occupe la droite de l'image
     viewOffset = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (garage && w >= 620) camera.setViewOffset(w, h, w * 0.16, 0, w, h); else camera.clearViewOffset(); };
-    Promise.all([setupCar(), CH ? createBrigade({ scene, loader, base: BASE, track, sit, night: !!(amb.night || amb.headlights) }).then((b) => { brig = b; }) : null, loadScenery(loader, BASE, scene, track, amb, renderer, theme, TRK.amb)]).then(([, , city]) => {
+    Promise.all([setupCar(), CH || PO ? createBrigade({ scene, loader, base: BASE, track, sit, night: !!(amb.night || amb.headlights) }).then((b) => { brig = b; }) : null, loadScenery(loader, BASE, scene, track, amb, renderer, theme, TRK.amb)]).then(([, , city]) => {
       if (disposed) return;
       sceneryUpdate = city.update || null;
       // de nuit, les façades s'allument (la texture sert aussi de lumière : fenêtres claires)
@@ -491,9 +498,10 @@ const ENGINE = {
       const thr = b(7), brk = b(6);
       const edge = (i, fn) => { const on = b(i) > 0.5; if (on && !padBtn[i]) fn(); padBtn[i] = on; };
       edge(3, () => { if (st.phase === 'race') { if (DR) drift(DRV.hit()); if (CH) CHS.meter += 0.08; place(st.idx); flash('VOITURE REPLACÉE', 1); } });
+      edge(1, useItem); edge(4, useItem);
       edge(2, () => (camMode = (camMode + 1) % 3));
       if (st.phase === 'race' || st.phase === 'count') { edge(12, toggleRadio); edge(15, () => radio.next()); edge(14, () => radio.next(-1)); }
-      if (thr > 0.05 || brk > 0.05 || steer || b(0) || b(5)) padOn = true;
+      if (thr > 0.05 || brk > 0.05 || steer || b(0) || b(1) || b(4) || b(5)) padOn = true;
       if (!padOn) return null;
       if (st.phase === 'intro' && (thr > 0.3 || b(0) > 0.5)) st.introT = 0;
       return { gas: thr > 0.05, throttle: thr, brake: brk > 0.05, brakeV: brk, hand: b(0) > 0.5 || b(5) > 0.5, left: false, right: false, axis: -steer };
@@ -524,7 +532,8 @@ const ENGINE = {
       const live = racing || st.phase === 'count' ? input() : null;
       // après un vrai choc contre un muret, le moteur cafouille un instant (on ne repart pas pied au plancher)
       st.stun = Math.max(0, (st.stun || 0) - dt);
-      const inp = racing ? (st.stun > 0 && live.gas ? { ...live, throttle: (live.throttle ?? 1) * 0.25 } : live) : { gas: false, brake: st.phase === 'done', left: false, right: false, hand: false };
+      if (PO) itemPhysics(dt, racing);
+      const inp = racing ? (st.stun > 0 && live.gas ? { ...live, throttle: (live.throttle ?? 1) * (st.out > 0 ? 0 : 0.25) } : live) : { gas: false, brake: st.phase === 'done', left: false, right: false, hand: false };
       if (!VP) setSheet(); const V = VP;
       // compte à rebours : l'accélérateur fait monter le régime à l'arrêt
       const env = { racing, curb: st.curb, rev: st.phase === 'count' ? !!(live?.gas || keys.gas) : st.phase === 'race' || st.phase === 'done' ? undefined : false };
@@ -572,8 +581,8 @@ const ENGINE = {
       st.along += st.vl * dt; st.inp = inp;
       if (DR && racing) DRV.step(dt, { vx: st.vx, vz: st.vz, head: st.head, tx: T[bi].x, tz: T[bi].z, prog: st.prog, gap: Math.max(0, gap) }).forEach(drift);
       if (CH && racing) { st.off = Math.max(-lim, Math.min(lim, off)); CHS.wet = storm?.k > 0.5 ? 1 : 0; CHS.step(dt, st).forEach(chase); }
-      if (RC && racing && FLD) { st.off = Math.max(-lim, Math.min(lim, off)); FLD.wet = storm?.k > 0.5 ? 1 : 0; FLD.step(dt, raceT(), st, SAL.io.owner()).forEach((e) => { chW += e.v / 4; bang(e); }); }
-      if (EC && racing) { const v = DR ? DRV.live() : chW; rep.rec(dt, st, DR ? Math.max(0, v - (st.liveW || 0)) : v, CH ? actors : RC ? () => ({ cars: copyCars(FLD.cars.filter((c) => c !== FLD.me && !c.gone).map((c) => ({ ...c, id: c.u }))), blocks: [] }) : null); st.liveW = v; chW = 0; }
+      if (RC && racing && FLD) { st.off = Math.max(-lim, Math.min(lim, off)); FLD.wet = storm?.k > 0.5 ? 1 : 0; FLD.step(dt, raceT(), st, SAL.io.owner()).forEach((e) => { chW += e.v / 4; bang(e); }); ITM?.step(dt, raceT(), st, SAL.io.owner()).forEach((e) => { chW += 2; bang(e); st.stun = Math.max(st.stun || 0, 0.5); }); }
+      if (EC && racing) { const v = DR ? DRV.live() : chW; rep.rec(dt, st, DR ? Math.max(0, v - (st.liveW || 0)) : v, CH ? actors : RC ? () => ({ cars: copyCars(FLD.cars.filter((c) => c !== FLD.me && !c.gone).map((c) => ({ ...c, id: c.u, head: c.head + twirl(c.tw) }))), blocks: ITM ? ITM.blocks.map((b) => ({ ...b, parked: b.parked.map((c) => ({ ...c, idx: b.idx })) })) : [], items: ITM && itemView() }) : null); st.liveW = v; chW = 0; }
     }
     // choc avec une autre voiture : bruit, secousse, étincelles
     function bang(e) {
@@ -581,16 +590,17 @@ const ENGINE = {
       for (let i = 0; i < Math.min(26, e.v * 3); i++) sparks.emit(e.x, gy + 0.6, e.z, st.vx * 0.5 + (Math.random() - 0.5) * 8, 1.5 + Math.random() * 4, st.vz * 0.5 + (Math.random() - 0.5) * 8, { floor: gy - 0.2, life: 0.35, size: 0.16, grow: -0.1, alpha: 1 });
     }
     // ── Course en direct : le salon (race/salon.js), le peloton (race/field.js), le podium (race/podium.js) ──
-    let FLD = null, GO = null, riv = null, pod = null, rivTok = 0;
+    let FLD = null, GO = null, riv = null, pod = null, rivTok = 0, ITM = null, itm3 = null, itHud = null;
     const SAL = { io: null, alone: true, busy: 0, html: '', called: 0 }, raceT = () => (GO ? (performance.now() - GO.t0) / 1000 : 0);
     const myLook = () => {
       const owned = api.owned?.() || [], setup = loadSetup(owned), it = setup.paint?.[setup.car] && owned.includes(setup.paint[setup.car]) ? SHOP.find((i) => i.id === setup.paint[setup.car]) : null, d = decoOf(setup, owned), T0 = api.team?.();
       return { n: api.pseudo?.() || 'Pilote', c: setup.car, p: it?.value || null, g: T0?.name || '', b: loadGhost()?.time || 0, d: { ...d, team: d.team ? teamColors(d.team) : null } };
     };
     if (RC && api.room) {
-      SAL.io = createSalon({ room: api.room, look: myLook, on: {
+      SAL.io = createSalon({ name: PO ? 'drive-pomelos' : 'drive-course', room: api.room, look: myLook, on: {
+        item: (e, u, host) => ITM?.receive(e, u, host),
         list: drawSalon, join: (n) => { beep(880, 0.12); SAL.news = n; }, busy: (n) => { if (n !== SAL.busy) { SAL.busy = n; busyChip(); } },
-        make: (L) => ({ grid: makeGrid(L, SIZE, medalTimes(TRK.id)), storm: Math.random() < 0.5 ? Math.round(12 + Math.random() * 28) : 0 }),
+        make: (L) => ({ grid: makeGrid(L, SIZE, medalTimes(TRK.id), PO ? 1.06 : 0), storm: Math.random() < (PO ? 0.25 : 0.5) ? Math.round(12 + Math.random() * 28) : 0 }),
         go: (m) => { GO = m; begin(); }, row: (row, t) => FLD?.unpack(row, t),
         bye: (u) => { const c = FLD?.cars.find((x) => x.u === u); if (c && !c.fin && !c.gone) { c.gone = true; if (st.phase === 'race') flash(`${c.look.n.toUpperCase()} A QUITTÉ LA COURSE`, 1.6); } },
       } });
@@ -609,7 +619,7 @@ const ENGINE = {
     }
     function busyChip() { const e = extraEl?.querySelector('[data-busy]'); if (e) { e.textContent = SAL.busy ? `${SAL.busy} ${SAL.busy > 1 ? 'pilotes attendent' : 'pilote attend'} dans le salon` : ''; e.style.display = SAL.busy ? '' : 'none'; } }
     function openSalon() { SAL.html = ''; SAL.bip = 0; closeRace(); st.phase = 'salon'; touch.id = null; st.rid = (st.rid || 0) + 1; place(4); showRaceHud(false); showTouch(); $h('salon').classList.add('on'); SAL.io.join(); }
-    function closeRace() { rivTok++; riv?.dispose(); riv = null; pod?.hide(); FLD = null; if (car) car.root.visible = true; $h('salon').classList.remove('on'); $h('bd').style.visibility = 'hidden'; $h('asp').style.opacity = 0; }
+    function closeRace() { rivTok++; riv?.dispose(); riv = null; pod?.hide(); FLD = null; ITM = null; itm3?.hide(); itHud?.mail(false); itHud?.meet(false); if (car) car.root.visible = true; $h('salon').classList.remove('on'); $h('bd').style.visibility = 'hidden'; $h('asp').style.opacity = 0; }
     // la grille est connue : on pose tout le monde, les voitures se chargent pendant le survol
     function setGrid() {
       closeRace(); const me = SAL.io.uid;
@@ -617,6 +627,7 @@ const ENGINE = {
       FLD = createField(track, list); SAL.place = FLD.me.slot + 1; SAL.bdT = SAL.plT = 0; const tok = rivTok;
       createRivals({ scene, loader, base: BASE, sit, night: !!(amb.night || amb.headlights), list: list.filter((c) => c.kind !== 'me') }).then((r) => { if (disposed || tok !== rivTok) r.dispose(); else riv = r; }).catch((e) => console.error(e));
       const s = gridSlot(FLD.me.slot, FLD.ds), i = ((Math.round(s.s) % N) + N) % N; place(i); st.x += NR[i].x * s.off; st.z += NR[i].z * s.off; st.prog = Math.round(s.s); st.off = s.off;
+      if (PO) { ITM = createItems(track, FLD, { emit: (e) => SAL.io.item(e), on: itemEvent }); FLD.aim = ITM.aim; (itm3 ||= createItems3d({ scene, sit, night: !!(amb.night || amb.headlights), calm })).show(); Object.assign(st, { out: 0, slick: 0, twirl: 0, tw: null }); if (import.meta.env.DEV) window.__items = ITM; }
       if (import.meta.env.DEV) window.__field = FLD;
     }
     const ord = (n) => (n === 1 ? '1RE' : `${n}E`);
@@ -631,6 +642,7 @@ const ENGINE = {
     }
     function finishRace() {
       const me = FLD.me; me.fin = st.t; const L = FLD.order(), pl = L.indexOf(me) + 1, M = Object.fromEntries(medalTimes(TRK.id)), beaten = L.slice(pl).filter((c) => c.kind === 'peer' && !c.gone).length;
+      if (PO) { const q = itemPoints({ place: pl, beaten, touched: ITM.touched }); lastRace = { score: q.total, place: pl, n: L.length }; itHud?.mail(false); itHud?.meet(false); return endParty(q.total, pl === 1 ? 'VICTOIRE !' : `${pl}e PLACE`, `${ITM.touched} adversaire${ITM.touched > 1 ? 's' : ''} touché${ITM.touched > 1 ? 's' : ''}${ITM.parried ? ` · ${ITM.parried} attaque${ITM.parried > 1 ? 's' : ''} parée${ITM.parried > 1 ? 's' : ''}` : ''}`, `place ${nfr(q.place)}${q.hits ? ` · objets ${nfr(q.hits)}` : ''}${q.duel ? ` · ${beaten} collègue${beaten > 1 ? 's' : ''} derrière toi ${nfr(q.duel)}` : ''}`, 'drivepomelo', false); }
       const r = racePoints({ place: pl, beaten, time: st.t, gold: M.or, bronze: M.bronze }); lastRace = { score: r.total, place: pl, n: L.length };
       endParty(r.total, pl === 1 ? 'VICTOIRE !' : `${pl}e PLACE`, `${fmt(st.t)} au tour`, `place ${nfr(r.place)} · chrono ${nfr(r.clock)}${r.duel ? ` · ${beaten} collègue${beaten > 1 ? 's' : ''} derrière toi ${nfr(r.duel)}` : ''}`, 'drivecourse', false);
     }
@@ -643,10 +655,44 @@ const ENGINE = {
     // hors course (bandeau, ralenti, podium) : le peloton continue, et les autres savent que je suis arrivé
     function raceTick(dt) {
       if (!RC || !FLD || !GO) return; const t = raceT(), io = SAL.io;
-      if (st.phase !== 'race' && t > 0) for (let q = 0; q < 3; q++) FLD.step(dt / 3, t, null, io.owner());
+      if (st.phase !== 'race' && t > 0) for (let q = 0; q < 3; q++) { FLD.step(dt / 3, t, null, io.owner()); ITM?.step(dt / 3, t, null, io.owner()); }
       for (const c of FLD.cars) if (c.kind === 'peer' && !c.gone && !c.fin && t > 0 && io.lost(c.u)) c.gone = true;
       if (t > -1) io.send(dt, t, () => FLD.cars.filter((c) => c === FLD.me || (c.kind === 'bot' && io.owner())).map(FLD.pack));
       if (st.phase === 'podium') { pod.update(dt, camera); if ((st.podT -= dt) <= 0) endOver?.(); }
+    }
+    // ── La Course aux Pomelos : objets (race/items.js décide, items3d.js et items-hud.js montrent) ──
+    const useItem = () => { if (PO && st.phase === 'race' && ITM && !(st.out > 0) && ITM.use()) beep(740, 0.07); };
+    if (PO) itHud = createItemHud(hud, { touch, onUse: () => useItem() });
+    const itemView = () => ({ up: ITM.crates.map((c) => c.back <= ITM.t), things: [...ITM.things.values()].map((q) => ({ k: q.k, x: +q.x.toFixed(2), z: +q.z.toFixed(2), idx: q.idx, head: Math.atan2(T[q.idx].x, T[q.idx].z) })), fx: FLD.cars.map((c) => [c.u, (ITM.shield.get(c.u) || 0) > ITM.t ? 1 : 0, (c.meet || 0) > ITM.t ? 'reunion' : (c.mail || 0) > ITM.t && c !== FLD.me ? 'mail' : '']) });
+    // ce que les objets font à ma voiture : gaz coupés et vitesse perdue pendant une glissade, adhérence réduite sur le jus, réunion au ralenti. Le volant reste à moi.
+    function itemPhysics(dt, racing) {
+      const me = FLD?.me; st.out = Math.max(0, (st.out || 0) - dt); st.twirl = twirl(me?.tw, pov.on);
+      if (racing && me && ITM) for (const q of ITM.things.values()) if (q.k === 'jus' && Math.hypot(q.x - st.x, q.z - st.z) < 2.7) st.slick = 0.9;
+      const was = st.slick > 0; st.slick = Math.max(0, (st.slick || 0) - dt); if (was !== !!st.slickOn || (was && !st.slick)) { st.slickOn = st.slick > 0; setSheet(); }
+      if (racing && me && (me.meet || 0) > raceT() && Math.hypot(st.vx, st.vz) > 15) { const k = Math.exp(-0.75 * dt); st.vx *= k; st.vz *= k; }
+    }
+    const lose = (k) => { st.vx *= k; st.vz *= k; st.yaw *= 0.3; st.dq = 0; };
+    const nameOf = (u) => FLD.cars.find((c) => c.u === u)?.look.n.toUpperCase() || '';
+    function itemEvent(e) {
+      const me = FLD?.me, c = FLD?.cars.find((x) => x.u === e.u); if (!me || !c) return; const mine = c === me, far = Math.hypot(c.x - st.x, c.z - st.z) > 90, y = roadY(c.idx, c.x, c.z);
+      if (e.e === 'take') { if (!far) itm3?.burst(c.x, y, c.z, ['#FFC24A', '#FF9E57', '#FFD35E'], 7, 0.2); if (mine) { beep(880, 0.07); setTimeout(() => beep(1180, 0.1), 80); } }
+      else if (e.e === 'put') { if (!far) { if (e.k === 'pepin') beep(mine ? 1500 : 1300, 0.05); else if (!mine) beep(300, 0.06); } }
+      else if (e.e === 'badge') { if (mine) { flash('BADGE ACTIF · PROCHAINE ATTAQUE BLOQUÉE', 1.5, 'good'); beep(660, 0.1); } }
+      else if (e.e === 'mail') { if (mine) flash('MAIL ENVOYÉ À TOUS', 1.2, 'good'); }
+      else if (e.e === 'reunion') { if (mine) flash('TOUT LE MONDE EN RÉUNION', 1.5, 'good'); if (!muted) sound.chime(); }
+      else if (e.e === 'block') { if (!muted) sound.horn(0.7); const g = ITM?.blocks[0]?.gap ?? e.gap; if (mine) flash(`LA BRIGADE ATTEND ${nameOf(e.to[0])}`, 1.8, 'good'); else if (e.s > me.s) flash(`${e.to[0] === me.u ? 'CONTRÔLE SURPRISE' : 'BARRAGE'} · PASSE ${g < -1 ? 'À GAUCHE' : g > 1 ? 'À DROITE' : 'AU MILIEU'}`, 2.6, 'warn'); }
+      else if (e.e === 'hit') {
+        if (e.sh) { if (!far) itm3?.burst(c.x, y, c.z, ['#F4EFE6', '#1f9d6c'], 8, 0.12); if (mine) { flash('ATTAQUE PARÉE', 1.2, 'good'); beep(1320, 0.14); } else if (e.by === me.u) flash(`${nameOf(e.u)} A MONTRÉ SON BADGE`, 1.3, 'warn'); return; }
+        if (!far && e.k !== 'mail' && e.k !== 'reunion') itm3?.burst(c.x, y, c.z, e.k === 'pepin' ? ['#FFF3D2', '#FF7C86'] : ['#FF7A5C', '#FFA93A'], 9, 0.13);
+        if (!mine) { if (e.by === me.u) { flash(`${nameOf(e.u)} TOUCHÉ · +150`, 1.1, 'good'); beep(1040, 0.09); chW += e.k === 'peau' ? 6 : 3; } return; }
+        flash(ITEMS[e.k].hit, 1.5, 'bad'); chW += e.k === 'peau' ? 9 : 4;
+        if (e.k === 'peau') { lose(0.5); st.out = 0.95; st.stun = Math.max(st.stun || 0, 0.95); thump(7); } else if (e.k === 'pepin') { lose(0.62); st.out = 0.55; st.stun = Math.max(st.stun || 0, 0.7); st.yaw += (Math.random() < 0.5 ? -1 : 1) * 0.9; thump(9); } else if (e.k === 'jus') thump(3); else if (e.k === 'mail') beep(980, 0.08);
+      }
+    }
+    function drawItems(dt) {
+      const on = st.phase === 'race' && !!ITM, t = raceT(), rp = repActors?.items; itHud.draw(dt, on || (st.phase === 'count' && !!ITM), ITM?.ready(FLD?.me.u)); itHud.mail(on && (FLD.me.mail || 0) > t); itHud.meet(on && (FLD.me.meet || 0) > t);
+      if (!ITM || !itm3) return; const v = rp || itemView(), C = repActors?.cars || FLD.cars, fx = v.fx.map(([u, sh, tag]) => { if (!sh && !tag) return null; const me = u === FLD.me.u, c = me ? { x: st.x, z: st.z, idx: st.idx, head: st.head } : C.find((q) => (q.u || q.id) === u); return c && !c.gone && !(me && pov.on) ? { x: c.x, z: c.z, idx: c.idx, head: c.head, sh, tag: me ? '' : tag } : null; }).filter(Boolean);
+      itm3.root.visible = st.phase !== 'podium'; itm3.update(paused ? 0 : dt, { ...v, crates: ITM.crates }, fx);
     }
     // ── Mode Poursuite : la Brigade des Contrôleurs (chase/brain.js décide, chase/brigade.js montre) ──
     let CHS = CH ? createChase(track) : null, chW = 0, hpT = 0, hpN = 0, stormAt = Infinity, repActors = null;
@@ -754,7 +800,7 @@ const ENGINE = {
         st.count -= dt;
         const n = Math.ceil(st.count);
         if (n !== st.lastN && n >= 1 && n <= 3) { st.lastN = n; beep(620, 0.14); pop(String(n)); }
-        if (st.count <= 0) { st.phase = 'race'; st.t = 0; st.lastN = 0; beep(1240, 0.38); pop('GO !', true); if (touch.on) flash('JOYSTICK POUR TOURNER · BAS POUR FREINER · ÇA ACCÉLÈRE TOUT SEUL', 3); else if (DR) flash('TOURNE + ESPACE POUR PARTIR EN GLISSE', 3); else if (CH) flash('FUIS ! ILS ARRIVENT DERRIÈRE', 2.4, 'warn'); else if (RC) flash('COLLE-TOI DERRIÈRE POUR L’ASPIRATION', 3); }
+        if (st.count <= 0) { st.phase = 'race'; st.t = 0; st.lastN = 0; beep(1240, 0.38); pop('GO !', true); if (touch.on) flash('JOYSTICK POUR TOURNER · BAS POUR FREINER · ÇA ACCÉLÈRE TOUT SEUL', 3); else if (DR) flash('TOURNE + ESPACE POUR PARTIR EN GLISSE', 3); else if (CH) flash('FUIS ! ILS ARRIVENT DERRIÈRE', 2.4, 'warn'); else if (PO) flash('FONCE DANS LES CAGETTES', 3); else if (RC) flash('COLLE-TOI DERRIÈRE POUR L’ASPIRATION', 3); }
         return;
       }
       if (st.phase !== 'race') return;
@@ -965,7 +1011,7 @@ const ENGINE = {
         camera.lookAt(st.x, gy + 0.8, st.z); camera.fov = 45; camera.updateProjectionMatrix();
         camPos.copy(camera.position);
       } else {
-        const [back, up, ahead] = [CH ? [8.2, 3, 3] : [6.6, 2.35, 3], [4.8, 1.75, 3]][camMode] || [4.8, 1.75, 3]; // 3e vue : povCamera ; poursuite : plus de recul, pour voir la Brigade sur les côtés
+        const [back, up, ahead] = [CH ? [8.2, 3, 3] : PO ? [7.4, 2.9, 3] : [6.6, 2.35, 3], [4.8, 1.75, 3]][camMode] || [4.8, 1.75, 3]; // 3e vue : povCamera ; poursuite : plus de recul, pour voir la Brigade sur les côtés
         // Caméra poursuite : elle suit le cap avec un léger retard et glisse vers la trajectoire réelle
         // quand la voiture dérape (on voit l'angle de la glisse au lieu d'une caméra collée au capot).
         const sp = Math.hypot(st.vx, st.vz), velYaw = sp > 3 ? Math.atan2(st.vx, st.vz) : st.head;
@@ -1068,9 +1114,10 @@ const ENGINE = {
         if (st.phase === 'replay') { acc = 0; const q = rep.step(dt, st); if (q) repActors = q.actors; else endOver(); }
         while (acc >= 1 / 120 && steps < 2400) { physics(1 / 120); race(1 / 120); acc -= 1 / 120; steps++; }
       }
-      if (st.phase !== 'podium') sit(car.root, st.idx, st.x, st.z, st.head);
+      if (st.phase !== 'podium') sit(car.root, st.idx, st.x, st.z, st.head + (PO ? st.twirl || 0 : 0));
       if (RC) { raceTick(dt); if (riv && FLD && st.phase !== 'podium') riv.update(dt, repActors?.cars || FLD.cars, camera.position); }
-      if (brig && st.phase !== 'idle') { brig.update(paused ? 0 : dt, { ...(repActors || CHS), player: st, flash: !calm }); if (st.phase === 'done' && CHS.over === 'caught' && Math.abs(st.vl) < 0.6) brig.arrest(st); else brig.arrest(st, false); }
+      if (PO) { drawItems(dt); if (brig && st.phase !== 'idle' && st.phase !== 'salon') brig.update(dt, { cars: [], blocks: st.phase === 'podium' ? [] : repActors?.blocks || ITM?.blocks || [], player: st, flash: !calm }); }
+      if (CH && brig && st.phase !== 'idle') { brig.update(paused ? 0 : dt, { ...(repActors || CHS), player: st, flash: !calm }); if (st.phase === 'done' && CHS.over === 'caught' && Math.abs(st.vl) < 0.6) brig.arrest(st); else brig.arrest(st, false); }
       if (!paused) stormTick(dt);
       if (st.phase !== 'podium') car.body.rotation.set(st.pitch, 0, st.roll);
       skidMarks();
@@ -1175,7 +1222,7 @@ const ENGINE = {
       },
       // envoi du chrono : avec le circuit et la voiture, pour les records par circuit
       async submit(act, { score, token, trace }) {
-        if (EC) return act('drive_mode_submit', { mode: RC ? 'drivecourse' : DR ? 'drivedrift' : 'drivechase', score, token, trace }, { quiet: true });
+        if (EC) return act('drive_mode_submit', { mode: PO ? 'drivepomelo' : RC ? 'drivecourse' : DR ? 'drivedrift' : 'drivechase', score, token, trace }, { quiet: true });
         const car = lastRun?.car || CARS[0].id;
         try { return await act('drive_submit', { mode: GGAME, track: TRK.id, car, score, token, trace }, { quiet: true }); }
         catch (e) { // base pas encore à jour : la course compte quand même pour la semaine ou le défi
@@ -1216,6 +1263,7 @@ const ENGINE = {
         if (st.phase === 'intro' && !RC) st.introT = 0; // n'importe quelle touche passe le survol
         if (k === 'KeyR' && (!RC || st.phase === 'race')) { if (DR) drift(DRV.hit()); if (CH) CHS.meter += 0.08; place(st.idx); flash('VOITURE REPLACÉE', 1); }
         if (k === 'Enter' || k === 'NumpadEnter' || k === 'Backspace') { restart(); return; }
+        if (PO && !e.repeat && ['KeyE', 'KeyX'].includes(k)) useItem();
         if (k === 'KeyC') camMode = (camMode + 1) % 3;
         if (k === 'KeyM') setMuted(!muted);
         if (k === 'KeyT' && !e.repeat) toggleRadio();
@@ -1225,7 +1273,7 @@ const ENGINE = {
       live: RC, // course en direct : jamais en pause, même onglet caché
       pause() { if (RC && st.phase !== 'idle') return false; const txt = matchMedia('(pointer: coarse)').matches ? 'PAUSE · TOUCHE POUR REPRENDRE' : 'PAUSE · P POUR REPRENDRE'; if (resumeT) { clearTimeout(resumeT); resumeT = 0; demo.by = 0; flash(txt, 9999); } if (!paused) { paused = true; flash(txt, 9999); } return !demo.by; }, togglePause() { if (RC) { if (st.phase === 'race') flash('EN DIRECT : PAS DE PAUSE', 1.4); return false; } if (demo.by) { resume(); return false; } paused = !paused; flash(paused ? 'PAUSE' : '', paused ? 9999 : 0.01); return paused; },
       dispose() {
-        disposed = true; SAL.io?.close(); riv?.dispose(); cancelAnimationFrame(raf); ro.disconnect(); ro2.disconnect(); hud.remove();
+        disposed = true; SAL.io?.close(); riv?.dispose(); itm3?.dispose(); cancelAnimationFrame(raf); ro.disconnect(); ro2.disconnect(); hud.remove();
         clearTimeout(resumeT); clearTimeout(demo.bipT); demo.by = 0; mixer.dispose(); sound.close(); radio.close(); clearTimeout(nowT);
         if (document.fullscreenElement === frame) document.exitFullscreen?.();
         scene.traverse((o) => { o.geometry?.dispose?.(); [].concat(o.material || []).forEach((m) => { Object.values(m).forEach((v) => v?.isTexture && v.dispose()); m.dispose?.(); }); });
@@ -1291,9 +1339,19 @@ const COURSE = {
   overTitle: (score) => (lastRace?.score === score ? `<b>${lastRace.place === 1 ? 'Victoire' : `${lastRace.place}e sur ${lastRace.n}`}</b> · ${Math.round(score).toLocaleString('fr-FR')} points` : `<b>${Math.round(score).toLocaleString('fr-FR')}</b> points`),
   create: (canvas, api) => ENGINE.create(canvas, { ...api, course: true }),
 };
+// La Course aux Pomelos (#/pomel-drive-pomelos) : la course en direct, avec des objets à ramasser et des voitures toutes égales
+const POMELOS = {
+  ...COURSE,
+  title: 'La Course aux <b>Pomelos</b>', kicker: 'Course aux Pomelos · à armes égales',
+  get intro() { return `<b>${trackOfWeek().name}</b>, un tour, six voitures qui roulent toutes pareil. Traverse les cagettes pour gagner un objet, et lance-le au bon moment : peau de pomelo, pépin, jus renversé… Plus tu es loin derrière, plus l’objet est fort. Dans ce mode, le garage ne change que ton style.`; },
+  controls: '↑ ACCÉLÉRER · ↓ FREINER · ← → DIRIGER · E LANCER L’OBJET · ESPACE FREIN À MAIN · R REPLACER · C CAMÉRA · M SON · MANETTE : B POUR L’OBJET · PAS DE PAUSE EN DIRECT',
+  rewardText: 'Des points pour ta place, chaque adversaire touché et chaque collègue battu. Environ 30 Pomels pour 1 000 points, et 1 à 100 points pour ton écurie : le maximum est à 8 000.',
+  create: (canvas, api) => ENGINE.create(canvas, { ...api, pomelos: true }),
+};
+Object.defineProperty(POMELOS, 'track', { get: () => trackOfWeek() });
 Object.defineProperty(COURSE, 'track', { get: () => trackOfWeek() });
 Object.defineProperty(CHASE, 'track', { get: () => trackOfWeek() });
 Object.defineProperty(DRIFT, 'track', { get: () => trackOfWeek() });
 Object.defineProperty(ENGINE, 'track', { get: () => trackOfWeek() });
-ENGINE.variant = (game, mode, arg) => (mode === 'libre' ? libre(trackById(arg) || trackOfWeek()) : game === 'drivedefi' ? { ...DEFI, track: defiOfDay().track } : game === 'drivedrift' ? DRIFT : game === 'drivechase' ? CHASE : game === 'drivecourse' ? COURSE : ENGINE);
+ENGINE.variant = (game, mode, arg) => (mode === 'libre' ? libre(trackById(arg) || trackOfWeek()) : game === 'drivedefi' ? { ...DEFI, track: defiOfDay().track } : game === 'drivedrift' ? DRIFT : game === 'drivechase' ? CHASE : game === 'drivecourse' ? COURSE : game === 'drivepomelo' ? POMELOS : ENGINE);
 export default ENGINE;

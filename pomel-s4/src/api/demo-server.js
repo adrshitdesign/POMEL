@@ -637,7 +637,7 @@ const H = {
     ensure(it && !it.hidden, 'Objet introuvable.');
     ensure(!shopExpired(it), 'Édition limitée terminée : cet objet n’est plus en vente.');
     ensure(!u.owned.includes(id), 'Tu possèdes déjà cet objet.');
-    if (it.type === 'car') need(id.startsWith('car_d_') ? 'drive_ecuries' : 'drive');
+    if (it.type === 'car') need(id.startsWith('car_k_') ? 'drive_pomelos' : id.startsWith('car_d_') ? 'drive_ecuries' : 'drive');
     if (it.req) ensure(u.owned.includes(it.req), `Il te faut d’abord « ${SHOP_BY_ID[it.req]?.name || it.req} ».`);
     if (it.reqGame) ensure((u.scores[it.reqGame]?.best || 0) >= it.reqScore, `Permis requis : ${GAMES[it.reqGame].name} en ${scoreText(it.reqGame, it.reqScore)} ou mieux.`);
     const deal = shopDeals().includes(id);
@@ -665,7 +665,7 @@ const H = {
     // trace de la partie (8 ko au plus), gardée avec les alertes pour comprendre une triche
     TRACE = trace && typeof trace === 'object' && !Array.isArray(trace) && JSON.stringify(trace).length <= 8000 ? trace : null;
     if (g.max && score > g.max) { flag(u, game, score, 0, 'au-delà du maximum'); return { error: 'Score refusé : impossible sur ce circuit. L’équipe est prévenue.', cheat: true }; }
-    const bad = sessionCheck(u, game, token, score, g.timeBase ? 30 : ['drivedrift', 'drivecourse'].includes(game) ? 35 : 0); // Drive : un tour, 30 s au moins
+    const bad = sessionCheck(u, game, token, score, g.timeBase ? 30 : ['drivedrift', 'drivecourse', 'drivepomelo'].includes(game) ? 35 : 0); // Drive : un tour, 30 s au moins
     if (bad) return { error: bad + ' L’équipe est prévenue.', cheat: true };
     // Serpent : on rejoue la partie (graine + virages) pour compter nous-mêmes les fruits
     if (game === 'snake') {
@@ -736,7 +736,7 @@ const H = {
   },
   // La guerre des écuries : mêmes règles que les fonctions ecurie_* du SQL
   drive_mode_submit: (ctx, { mode, score, token, trace = null }) => {
-    const u = ctx.me; ensure(['drivedrift', 'drivechase', 'drivecourse'].includes(mode), 'Mode inconnu.'); need('drive_ecuries');
+    const u = ctx.me; ensure(['drivedrift', 'drivechase', 'drivecourse', 'drivepomelo'].includes(mode), 'Mode inconnu.'); need(mode === 'drivepomelo' ? 'drive_pomelos' : 'drive_ecuries');
     const r = H.score_submit(ctx, { game: mode, score, token, trace }); if (r.error) return r;
     const g = DB.groups.find((x) => x.id === u.group_id), pts = ecuriePts(mode, score);
     if (!g || !pts) return { ...r, ecurie: g ? null : { pts } };
@@ -1606,7 +1606,7 @@ function p2p(from, to, amount) {
 }
 function adminLog(me, target, action, detail = null) { DB.adminLog = DB.adminLog || []; DB.adminLog.unshift({ action, detail, at: nowIso(), admin_id: me.id, target_id: target?.id || null }); DB.adminLog.length = Math.min(DB.adminLog.length, 300); }
 function flag(u, game, score, secs, reason, status = null) { DB.flags = DB.flags || []; DB.flags.unshift({ id: (DB.flags[0]?.id || 0) + 1, user_id: u.id, game, score, secs, reason, details: TRACE, status, at: nowIso() }); DB.flags.length = Math.min(DB.flags.length, 300); }
-const SCORE_RATE = { snake: 2.5, rer: 5, flappy: 1.2, tetris: 1.2, g2048: 260, drive: 300, drivedefi: 300, drivedrift: 2000, drivechase: 250, drivecourse: 300 };
+const SCORE_RATE = { snake: 2.5, rer: 5, flappy: 1.2, tetris: 1.2, g2048: 260, drive: 300, drivedefi: 300, drivedrift: 2000, drivechase: 250, drivecourse: 300, drivepomelo: 300 };
 // « On t'a dépassé » : top 5 de la semaine, une fois par jeu et par jour (comme _passed en SQL)
 function passed(u, game, old, score) {
   if (score <= old) return;
@@ -1642,7 +1642,7 @@ function scoreApply(u, game, score) {
     return { reward, capped: reward < full, best: s.best, week_best: s.week_best, record, bp, balance: u.balance };
 }
 // Au-delà de ce score, la partie est gelée jusqu'à validation par un admin
-const suspectLimit = (game) => (game === 'snake' ? 150 : game === 'rer' ? 1500 : game === 'drivedrift' ? 130000 : game === 'drivechase' ? 30000 : game === 'drivecourse' ? 13000 : (SCORE_RATE[game] || 5) * 1200 + 400);
+const suspectLimit = (game) => (game === 'snake' ? 150 : game === 'rer' ? 1500 : game === 'drivedrift' ? 130000 : game === 'drivechase' ? 30000 : game === 'drivecourse' || game === 'drivepomelo' ? 13000 : (SCORE_RATE[game] || 5) * 1200 + 400);
 // graine d'une partie (place des fruits du Serpent), tirée du jeton
 const seedOf = (tok) => { let h = 7; for (const ch of String(tok)) h = (h * 31 + ch.charCodeAt(0)) % 2147483629; return (h % 2147483646) + 1; };
 let TRACE = null; // trace de la partie en cours d'envoi (voir score_submit)
@@ -1821,7 +1821,7 @@ function seed() {
     const t = titles[Math.floor(r() * titles.length)]; u.owned.push(t.id); u.equip.title = t.id;
     if (i % 3 === 0) { const n2 = ['n_zest', 'n_flesh', 'n_leaf', 'n_peel'][i % 4]; u.owned.push(n2); u.equip.name = n2; }
     if (i % 4 === 1) { u.owned.push('b_segments'); u.equip.banner = 'b_segments'; }
-    for (const g of Object.keys(GAMES)) if (r() > 0.3) { const best = GAMES[g].timeBase ? Math.floor(4000 + r() * 2600) : Math.floor(({ snake: 40, rer: 300, flappy: 25, tetris: 30, g2048: 9000, drivedrift: 24000, drivechase: 9000, drivecourse: 6000 })[g] * (0.2 + r())); u.scores[g] = { best, week: db.week, week_best: Math.floor(best * (0.4 + r() * 0.6)) }; }
+    for (const g of Object.keys(GAMES)) if (r() > 0.3) { const best = GAMES[g].timeBase ? Math.floor(4000 + r() * 2600) : Math.floor(({ snake: 40, rer: 300, flappy: 25, tetris: 30, g2048: 9000, drivedrift: 24000, drivechase: 9000, drivecourse: 6000, drivepomelo: 5500 })[g] * (0.2 + r())); u.scores[g] = { best, week: db.week, week_best: Math.floor(best * (0.4 + r() * 0.6)) }; }
     u.team = TEAM_IDS[i % 4];
     u.conquete.captures = Math.floor(r() * 6);
     db.users[u.id] = u;

@@ -46,6 +46,8 @@ export const FEATURES = [
     pitch: '138 cartes sur la vie de bureau à collectionner, des decks à monter et des duels de cinq minutes.' },
   { id: 'drive_ecuries', later: true, hint: 'Ça sent le pneu chaud.', name: 'Drive : la guerre des écuries', icon: 'car', day: 3650, goal: 999999999999, routes: ['pomel-drive-course', 'pomel-drive-drift', 'pomel-drive-poursuite', 'pomel-drive-ecuries'], after: 'drive',
     pitch: 'Le mode Drift, des voitures à décorer, et ton groupe qui devient une écurie de course.' },
+  { id: 'drive_pomelos', later: true, hint: 'Attention où tu roules.', name: 'Drive : la Course aux Pomelos', icon: 'car', day: 3650, goal: 999999999999, routes: ['pomel-drive-pomelos'], after: 'drive_ecuries',
+    pitch: 'Des cagettes, des peaux de pomelo et des pépins sur la piste. Et des ailerons au garage.' },
 ];
 // Tant qu'une nouveauté est fermée, on ne montre ni son nom ni sa description
 export const teaserName = (f) => `Nouveauté n°${FEATURES.findIndex((x) => x.id === f.id) + 1}`;

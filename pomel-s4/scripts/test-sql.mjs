@@ -1036,6 +1036,15 @@ ok((await db.query(`select cap from games where id = 'g2048'`)).rows[0].cap === 
     const r = await go(4500, '85 seconds'); ok(r && r.ecurie && r.ecurie.pts === 50 && r.reward > 0, 'course : points d’écurie et Pomels');
     const bad = await go(9000, '12 seconds').catch((e) => ({ error: e.message })); ok(!bad?.ecurie, 'course : 9 000 points en 12 s refusés');
     await as('Adr', 'admin_score_reset', { user: ids.EcA, game: 'drivecourse' }); }
+  // la Course aux Pomelos et la carrosserie : leur propre nouveauté, fermée tant qu'un admin ne l'ouvre pas
+  await as('EcA', 'game_start', { game: 'drivepomelo' }, 'pas encore ouvert'); await as('EcA', 'drive_mode_submit', { mode: 'drivepomelo', score: 100 }, 'pas encore ouvert'); await as('EcA', 'shop_buy', { id: 'car_k_bsport' }, 'pas encore ouvert');
+  await as('Adr', 'admin_feature', { id: 'drive_pomelos', mode: 'open' });
+  for (const [s, p] of [[0, 0], [80, 1], [4000, 50], [8000, 100], [10500, 100]]) ok((await q1(`select _ecurie_pts('drivepomelo', ${s}) p`)).p === p, `écurie : ${s} points de Course aux Pomelos = ${p}`);
+  { const go = async (score, age) => { const g = await as('EcA', 'game_start', { game: 'drivepomelo' }); await run(`update game_sessions set started_at = now() - interval '${age}' where id = '${g.token}'`); return as('EcA', 'drive_mode_submit', { mode: 'drivepomelo', score, token: g.token }); };
+    const r = await go(6000, '75 seconds'); ok(r && r.ecurie && r.ecurie.pts === 75 && r.reward > 0, 'Course aux Pomelos : points d’écurie et Pomels');
+    const bad = await go(6000, '10 seconds').catch((e) => ({ error: e.message })); ok(!bad?.ecurie, 'Course aux Pomelos : finie en 10 s, refusée');
+    await run(`update profiles set balance = 100000 where id = '${ids.EcA}'`); const b = await as('EcA', 'shop_buy', { id: 'car_k_bsport' }); ok(b.owned.includes('car_k_bsport') && +b.balance === 96000, 'carrosserie : achat');
+    await as('Adr', 'admin_score_reset', { user: ids.EcA, game: 'drivepomelo' }); }
   await drift('EcA', 20000); await as('Adr', 'admin_score_reset', { user: ids.EcA, game: 'drivedrift' }); ok((await q1(`select count(*)::int n from ecurie_runs where user_id = '${ids.EcA}'`)).n === 0, 'triche : points d’écurie effacés avec les scores');
   ok((await q1("select count(*)::int n from information_schema.role_table_grants where table_name in ('ecurie_runs', 'ecurie_champions') and grantee in ('anon', 'authenticated')")).n === 0, 'écuries : tables fermées au navigateur');
 }

@@ -1,6 +1,6 @@
 // Ralenti télé de fin de partie : la partie est enregistrée 20 fois par seconde, puis on rejoue son meilleur moment
 // au bord de la piste, au ralenti. Le ralenti remplit l'état de la voiture (st), le reste du jeu l'affiche comme d'habitude.
-const HZ = 0.05, LEN = 3.4, SLOW = 0.55, KEYS = ['x', 'z', 'vx', 'vz', 'vl', 'steer', 'pitch', 'roll', 'slip', 'along', 'rpmN', 'erpm'];
+const HZ = 0.05, LEN = 3.4, SLOW = 0.55, KEYS = ['x', 'z', 'vx', 'vz', 'vl', 'steer', 'pitch', 'roll', 'slip', 'along', 'rpmN', 'erpm', 'twirl'];
 const lerp = (a, b, k) => a + (b - a) * k, turn = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 
 // calm (« animations réduites ») : caméra fixe seulement, pas de mouvement autour de la voiture
@@ -29,7 +29,7 @@ export function createReplay(track, calm = false) {
       const i = q.from + Math.floor(q.t), k = q.t % 1, A = F[i], B = F[Math.min(F.length - 1, i + 1)], far = Math.hypot(B.x - A.x, B.z - A.z) > 8;
       for (const x of KEYS) st[x] = far ? A[x] : lerp(A[x], B[x], k); st.head = turn(A.head, B.head, k); st.idx = A.idx;
       const mix = (a, b) => (b && Math.hypot(b.x - a.x, b.z - a.z) < 8 ? { ...a, x: lerp(a.x, b.x, k), z: lerp(a.z, b.z, k), head: turn(a.head, b.head, k) } : a);
-      const act = A.a && { cars: A.a.cars.map((c) => mix(c, B.a?.cars.find((d) => d.id === c.id))), blocks: A.a.blocks.map((b) => ({ ...b, parked: b.parked.map((c, j) => mix(c, B.a?.blocks.find((d) => d.id === b.id)?.parked[j])) })) };
+      const act = A.a && { cars: A.a.cars.map((c) => mix(c, B.a?.cars.find((d) => d.id === c.id))), blocks: A.a.blocks.map((b) => ({ ...b, parked: b.parked.map((c, j) => mix(c, B.a?.blocks.find((d) => d.id === b.id)?.parked[j])) })), items: A.a.items };
       return { f: q.t / q.n, actors: act };
     },
     // première moitié : caméra fixe au bord de la piste, au téléobjectif ; seconde : caméra basse qui recule devant la voiture
