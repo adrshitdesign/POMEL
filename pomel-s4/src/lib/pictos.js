@@ -17,7 +17,7 @@ const P = {
 };
 P.drivedefi = P.drive;
 P.drivecourse = [[P.drive[0][0], 'Prends l’aspiration'], [P.drive[1][0], 'Déboîte et dépasse'], [P.drive[2][0], 'Vise le podium']];
-P.drivepomelo = [[P.drive[0][0], 'Traverse les cagettes'], [P.drive[1][0], 'Lance l’objet avec E'], [P.drive[2][0], 'Évite les peaux']];
+P.drivepomelo = [[P.drive[0][0], 'Traverse les cagettes'], [P.drive[1][0], 'Lance ton objet'], [P.drive[2][0], 'Évite les peaux']];
 P.drivechase = [[P.drive[0][0], 'Ne te laisse pas coincer'], [P.drive[1][0], 'Vise le trou des barrages'], [P.drive[2][0], 'Tiens jusqu’à la fin du service']];
 P.drivedrift = [[P.drive[2][0], 'Tourne + frein à main : ça glisse'], [P.drive[0][0], 'Garde les gaz et tourne pour tenir'], [P.drive[1][0], 'Un mur casse ta série']];
 export const pictosHtml = (game) => (P[game] ? `<ul class="pictos">${P[game].map(([s, t], i) => `<li class="k${i}"><svg viewBox="0 0 66 48" aria-hidden="true">${s}</svg><span>${t}</span></li>`).join('')}</ul>` : '');

@@ -936,3 +936,8 @@ html.game-fs-on, html.game-fs-on body { overflow: hidden; overscroll-behavior: n
 .ec-prev { display: grid; place-items: center; padding: 14px; border-radius: 16px; background: var(--surface-2); } .ec-prev .ec-car { width: 240px; }
 .ec-sws { display: flex; flex-wrap: wrap; gap: 8px; } .ec-sws button { width: 40px; height: 40px; border-radius: 12px; border: 2px solid var(--line-2); cursor: pointer; } .ec-sws button.on { outline: 3px solid var(--zest); outline-offset: 2px; }
 @media (max-width: 760px) { .ec-list li { gap: 10px; padding: 9px 12px 9px 8px; } .ec-list .ec-car { width: 68px; } .ec-champ { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 20px 22px; } .ec-vit { height: 230px; margin: 0 -20px; } .ec-car { width: 92px; } .ec-pts { font-size: 30px; } }
+
+/* Pomel Drive, « En direct » : course classique ou Course aux Pomelos */
+.live-pick { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); align-self: flex-start; }
+.live-pick .pill { border-radius: 10px; min-width: 110px; text-align: center; justify-content: center; }
+@media (max-width: 720px) { .live-pick { display: grid; grid-template-columns: 1fr 1fr; align-self: stretch; } }
